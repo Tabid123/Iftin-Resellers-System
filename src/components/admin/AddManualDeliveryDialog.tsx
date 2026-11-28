@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Dialog,
@@ -40,19 +40,6 @@ function normalizePhoneForUssd(phone: string): string {
   return digits;
 }
 
-/** Format amount for USSD: integer→"1", decimal<1→"009", decimal≥1→"0*99" */
-function formatAmountForUssd(amount: number): string {
-  if (Number.isInteger(amount)) return String(amount);
-  const str = amount.toFixed(2);
-  if (amount < 1) return str.replace('.', '').replace(/^0+/, '0');
-  return str.replace('.', '*');
-}
-
-/** "Hormuud EVC Plus" → "hormuud" */
-function normalizeProviderSlug(name: string): string {
-  return name.toLowerCase().split(/\s+/)[0];
-}
-
 /** Format phone for storage: ensure 252 prefix */
 function formatPhoneForStorage(phone: string): string {
   let p = phone.replace(/\D/g, '');
@@ -73,8 +60,7 @@ interface DataPackage {
   package_name: string;
   data_amount: string;
   selling_price: number;
-  cost_price: number;
-  ussd_code: string | null;
+  bundles: DeliveryRule[];
   category_id: string | null;
 }
 
@@ -86,20 +72,15 @@ interface PackageCategory {
 
 interface DeliveryRule {
   id: string;
-  target_package_id: string;
   delivery_count: number;
   delay_minutes: number;
-  execution_order: number;
-  target_package?: DataPackage;
+  target_package: { package_name: string };
 }
 
-interface DeliveryInstruction {
-  id: string;
-  code_template: string | null;
-  sim_password: string | null;
-  provider_id: string | null;
-  category_id: string | null;
-  package_id: string | null;
+interface ManualCatalog {
+  providers: Provider[];
+  packages: DataPackage[];
+  categories: PackageCategory[];
 }
 
 interface AddManualDeliveryDialogProps {
@@ -127,7 +108,6 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
   const [packages, setPackages] = useState<DataPackage[]>([]);
   const [categories, setCategories] = useState<PackageCategory[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(false);
-  const [bundleRules, setBundleRules] = useState<DeliveryRule[]>([]);
 
   // Mode: true = auto-deliver, false = record only
   const [autoDeliver, setAutoDeliver] = useState(true);
@@ -141,191 +121,53 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
   const [deliveryDate, setDeliveryDate] = useState<Date>(new Date());
   const [notes, setNotes] = useState('');
 
-  // Load providers on mount
   useEffect(() => {
-    const loadProviders = async () => {
-      const { data } = await supabase
-        .from('providers_config')
-        .select('id, provider_name')
-        .eq('is_active', true)
-        .order('display_order');
-
-      if (data) {
-        setProviders(data);
-        const matchingProvider = data.find(
-          p => p.provider_name.toLowerCase() === providerName.toLowerCase()
-        );
-        if (matchingProvider) {
-          setSelectedProviderId(matchingProvider.id);
-        }
-      }
-    };
-
-    if (open) {
-      loadProviders();
-    }
-  }, [open, providerName]);
-
-  // Load categories and packages only for the selected provider.
-  // Prevent an earlier provider request from overwriting a later selection.
-  useEffect(() => {
-    if (!open || !selectedProviderId) {
-      setPackages([]);
-      setCategories([]);
-      setLoadingPackages(false);
-      return;
-    }
-
+    if (!open) return;
     let cancelled = false;
     setLoadingPackages(true);
     setPackages([]);
     setCategories([]);
-    void (async () => {
-      const [packageResult, categoryResult] = await Promise.all([
-        supabase.from('data_packages_config')
-          .select('id, provider_id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id')
-          .eq('provider_id', selectedProviderId)
-          .eq('is_active', true)
-          .order('selling_price'),
-        supabase.from('package_categories')
-          .select('id, category_name, provider_id')
-          .eq('provider_id', selectedProviderId)
-          .order('display_order'),
-      ]);
+    void supabase.rpc('manual_delivery_catalog', { p_provider: selectedProviderId || null }).then(({ data, error }) => {
       if (cancelled) return;
-      if (packageResult.error || categoryResult.error) {
+      setLoadingPackages(false);
+      if (error) {
         toast({
           title: language === 'so' ? 'Xirmooyinka lama soo qaadi karo' : 'Unable to load packages',
-          description: packageResult.error?.message || categoryResult.error?.message,
+          description: error.message,
           variant: 'destructive',
         });
-      }
-      setPackages(packageResult.data || []);
-      setCategories(categoryResult.data || []);
-      setLoadingPackages(false);
-    })();
-
-    return () => { cancelled = true; };
-  }, [open, selectedProviderId, language]);
-
-  const filteredPackages = packagesForSystemCode(packages, selectedProviderId, selectedCategoryId);
-
-  // Check bundle rules when package changes
-  useEffect(() => {
-    const checkBundleRules = async () => {
-      if (!selectedPackageId) {
-        setBundleRules([]);
         return;
       }
-      const { data: rules } = await supabase
-        .from('package_delivery_rules')
-        .select('*')
-        .eq('source_package_id', selectedPackageId)
-        .eq('is_active', true)
-        .order('execution_order');
-
-      if (rules && rules.length > 0) {
-        const enrichedRules = await Promise.all(
-          rules.map(async (rule) => {
-            const { data: targetPkg } = await supabase
-              .from('data_packages_config')
-              .select('id, provider_id, package_name, data_amount, selling_price, cost_price, ussd_code, category_id')
-              .eq('id', rule.target_package_id)
-              .single();
-            return { ...rule, target_package: targetPkg || undefined };
-          })
-        );
-        setBundleRules(enrichedRules as DeliveryRule[]);
-      } else {
-        setBundleRules([]);
+      const catalog = data as unknown as ManualCatalog;
+      setProviders(catalog.providers);
+      setCategories(catalog.categories);
+      setPackages(catalog.packages);
+      if (!selectedProviderId) {
+        const matching = catalog.providers.find(provider =>
+          provider.provider_name.trim().toLowerCase() === providerName.trim().toLowerCase());
+        if (matching) setSelectedProviderId(matching.id);
       }
-    };
-    checkBundleRules();
-  }, [selectedPackageId]);
+    });
+    return () => { cancelled = true; };
+  }, [open, selectedProviderId, providerName, language]);
+
+  const filteredPackages = packagesForSystemCode(packages, selectedProviderId, selectedCategoryId);
+  const selectedPackage = filteredPackages.find(pkg => pkg.id === selectedPackageId);
+  const bundleRules = selectedPackage?.bundles ?? [];
 
   // Reset form when dialog closes
   useEffect(() => {
     if (!open) {
+      setSelectedProviderId('');
       setSelectedCategoryId('');
       setSelectedPackageId('');
       setReceiverPhone('');
       setSenderPhone('');
       setDeliveryDate(new Date());
       setNotes('');
-      setBundleRules([]);
       setAutoDeliver(true);
     }
   }, [open]);
-
-  /**
-   * Cascading USSD template lookup:
-   * 1. Package-specific
-   * 2. Category-level
-   * 3. Provider default
-   */
-  const lookupUssdTemplate = useCallback(async (
-    providerId: string,
-    pkg: DataPackage,
-    receiverRaw: string,
-  ): Promise<string | null> => {
-    // 1. Package-specific
-    const { data: pkgLevel } = await supabase
-      .from('delivery_instructions')
-      .select('code_template, sim_password')
-      .eq('provider_id', providerId)
-      .eq('package_id', pkg.id)
-      .limit(1)
-      .maybeSingle();
-
-    let template = pkgLevel?.code_template;
-    let simPassword = pkgLevel?.sim_password || '';
-
-    // 2. Category-level
-    if (!template && pkg.category_id) {
-      const { data: catLevel } = await supabase
-        .from('delivery_instructions')
-        .select('code_template, sim_password')
-        .eq('provider_id', providerId)
-        .eq('category_id', pkg.category_id)
-        .is('package_id', null)
-        .limit(1)
-        .maybeSingle();
-      template = catLevel?.code_template;
-      simPassword = catLevel?.sim_password || simPassword;
-    }
-
-    // 3. Provider default
-    if (!template) {
-      const { data: provLevel } = await supabase
-        .from('delivery_instructions')
-        .select('code_template, sim_password')
-        .eq('provider_id', providerId)
-        .is('category_id', null)
-        .is('package_id', null)
-        .limit(1)
-        .maybeSingle();
-      template = provLevel?.code_template;
-      simPassword = provLevel?.sim_password || simPassword;
-    }
-
-    // 4. Fallback to package ussd_code
-    if (!template && pkg.ussd_code) {
-      return pkg.ussd_code;
-    }
-
-    if (!template) return null;
-
-    // Replace placeholders
-    const normalizedPhone = normalizePhoneForUssd(receiverRaw);
-    const formattedAmount = formatAmountForUssd(pkg.cost_price);
-    const packageCode = pkg.ussd_code || '';
-
-    return template
-      .replace(/\{receiver_phone\}/g, normalizedPhone)
-      .replace(/\{package_code\}/g, packageCode)
-      .replace(/\{cost_price\}/g, formattedAmount)
-      .replace(/\{sim_password\}/g, simPassword);
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -350,30 +192,20 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
     setLoading(true);
 
     try {
-      const selectedPackage = filteredPackages.find(p => p.id === selectedPackageId);
-      const selectedProvider = providers.find(p => p.id === selectedProviderId);
-      if (!selectedPackage || !selectedProvider) throw new Error('Package or provider not found');
-
-      // For manual deliveries, use any payment provider (active or not)
-      const { data: paymentProvider } = await supabase
-        .from('payment_providers_config')
-        .select('id')
-        .order('is_active', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const paymentProviderId = paymentProvider?.id || null;
-
+      if (!selectedPackage) throw new Error('Package not found');
       const receiverNumber = normalizePhoneForUssd(receiverPhone);
-      const formattedReceiverPhone = receiverNumber.length === 9
-        ? `252${receiverNumber}`
-        : receiverNumber;
-      const formattedSenderPhone = senderPhone ? formatPhoneForStorage(senderPhone) : null;
-
-      if (autoDeliver) {
-        await handleAutoDeliver(selectedPackage, selectedProvider, paymentProviderId, formattedReceiverPhone, formattedSenderPhone);
-      } else {
-        await handleRecordOnly(selectedPackage, selectedProvider, paymentProviderId, formattedReceiverPhone, formattedSenderPhone);
-      }
+      const formattedReceiverPhone = receiverNumber.length === 9 ? `252${receiverNumber}` : receiverNumber;
+      const { error } = await supabase.rpc('submit_manual_device_delivery', {
+        p_provider: selectedProviderId,
+        p_package: selectedPackage.id,
+        p_device: deviceId,
+        p_sim: simSlot - 1,
+        p_receiver: receiverNumber,
+        p_sender: senderPhone ? formatPhoneForStorage(senderPhone) : null,
+        p_notes: notes || null,
+        p_delivered_at: autoDeliver ? null : deliveryDate.toISOString(),
+      });
+      if (error) throw error;
 
       toast({
         title: language === 'so' ? 'Dalabka waa la keydiyay' : 'Delivery saved successfully',
@@ -391,154 +223,6 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
       });
     } finally {
       setLoading(false);
-    }
-  };
-
-  /** Auto-deliver: create order as pending, build USSD, queue for Android */
-  const handleAutoDeliver = async (
-    pkg: DataPackage,
-    provider: Provider,
-    paymentProviderId: string | null,
-    receiverFormatted: string,
-    senderFormatted: string | null,
-  ) => {
-    // Determine packages to deliver (bundle or single)
-    const packagesToDeliver: { pkg: DataPackage; count: number; delayMinutes: number }[] = [];
-
-    if (bundleRules.length > 0) {
-      for (const rule of bundleRules) {
-        if (rule.target_package) {
-          packagesToDeliver.push({
-            pkg: rule.target_package,
-            count: rule.delivery_count,
-            delayMinutes: rule.delay_minutes,
-          });
-        }
-      }
-    } else {
-      packagesToDeliver.push({ pkg, count: 1, delayMinutes: 0 });
-    }
-
-    // Create order
-    const { data: order, error: orderError } = await supabase
-      .from('orders')
-      .insert({
-        provider_id: selectedProviderId,
-        package_id: selectedPackageId,
-        package_name: pkg.package_name,
-        data_amount: pkg.data_amount,
-        selling_price: pkg.selling_price,
-        receiver_phone: receiverFormatted,
-        sender_phone: senderFormatted,
-        customer_phone: senderFormatted || receiverFormatted,
-        payment_number: 'MANUAL',
-        payment_provider_id: paymentProviderId,
-        status: 'completed',
-        delivery_status: 'pending',
-        payment_source: 'manual',
-        is_manual: true,
-        delivery_notes: notes || null,
-      })
-      .select('id')
-      .single();
-    if (orderError) throw orderError;
-
-    // Build delivery_queue entries with USSD codes
-    const queueEntries: any[] = [];
-    const now = new Date();
-
-    for (const item of packagesToDeliver) {
-      const ussdCode = await lookupUssdTemplate(selectedProviderId, item.pkg, receiverPhone);
-      if (!ussdCode) {
-        throw new Error(`USSD code not found for ${item.pkg.package_name}. Add delivery_instructions first.`);
-      }
-
-      for (let i = 0; i < item.count; i++) {
-        const scheduledAt = item.delayMinutes > 0
-          ? new Date(now.getTime() + item.delayMinutes * 60 * 1000).toISOString()
-          : null;
-
-        queueEntries.push({
-          order_id: order.id,
-          receiver_phone: receiverFormatted,
-          provider_name: normalizeProviderSlug(provider.provider_name),
-          ussd_code: ussdCode,
-          android_device_id: deviceId,
-          sim_slot: simSlot === 1 ? 0 : 1,
-          status: 'pending',
-          scheduled_at: scheduledAt,
-        });
-      }
-    }
-
-    const { error: queueError } = await supabase.from('delivery_queue').insert(queueEntries);
-    if (queueError) throw queueError;
-  };
-
-  /** Record Only: mark as already delivered */
-  const handleRecordOnly = async (
-    pkg: DataPackage,
-    provider: Provider,
-    paymentProviderId: string | null,
-    receiverFormatted: string,
-    senderFormatted: string | null,
-  ) => {
-    const selectedDateISO = deliveryDate.toISOString();
-
-    const { data: order, error: orderError } = await supabase
-      .from('orders')
-      .insert({
-        provider_id: selectedProviderId,
-        package_id: selectedPackageId,
-        package_name: pkg.package_name,
-        data_amount: pkg.data_amount,
-        selling_price: pkg.selling_price,
-        receiver_phone: receiverFormatted,
-        sender_phone: senderFormatted,
-        customer_phone: senderFormatted || receiverFormatted,
-        payment_number: 'MANUAL',
-        payment_provider_id: paymentProviderId,
-        status: 'completed',
-        delivery_status: 'delivered',
-        delivered_at: selectedDateISO,
-        created_at: selectedDateISO,
-        updated_at: selectedDateISO,
-        payment_source: 'manual',
-        is_manual: true,
-        delivery_notes: notes || null,
-      })
-      .select('id')
-      .single();
-    if (orderError) throw orderError;
-
-    // Bundle or single delivery_queue entries (record only)
-    if (bundleRules.length > 0) {
-      const queueEntries = bundleRules.flatMap(rule =>
-        Array.from({ length: rule.delivery_count }, () => ({
-          order_id: order.id,
-          receiver_phone: receiverFormatted,
-          provider_name: normalizeProviderSlug(provider.provider_name),
-          ussd_code: 'MANUAL',
-          android_device_id: deviceId,
-          sim_slot: simSlot === 1 ? 0 : 1,
-          status: 'completed',
-          completed_at: selectedDateISO,
-          created_at: selectedDateISO,
-        }))
-      );
-      await supabase.from('delivery_queue').insert(queueEntries);
-    } else {
-      await supabase.from('delivery_queue').insert({
-        order_id: order.id,
-        receiver_phone: receiverFormatted,
-        provider_name: normalizeProviderSlug(provider.provider_name),
-        ussd_code: 'MANUAL',
-        android_device_id: deviceId,
-        sim_slot: simSlot === 1 ? 0 : 1,
-        status: 'completed',
-        completed_at: selectedDateISO,
-        created_at: selectedDateISO,
-      });
     }
   };
 
@@ -587,8 +271,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
               setSelectedProviderId(providerId);
               setSelectedCategoryId('');
               setSelectedPackageId('');
-              setBundleRules([]);
-            }}>
+                    }}>
               <SelectTrigger>
                 <SelectValue placeholder={language === 'so' ? 'Dooro provider' : 'Select provider'} />
               </SelectTrigger>
@@ -610,8 +293,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
               onValueChange={(categoryId) => {
                 setSelectedCategoryId(categoryId === '__all__' ? '' : categoryId);
                 setSelectedPackageId('');
-                setBundleRules([]);
-              }}
+                        }}
               disabled={!selectedProviderId || loadingPackages}
             >
               <SelectTrigger>
