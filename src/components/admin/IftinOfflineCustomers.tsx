@@ -1,3 +1,4 @@
+import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Loader2, Pencil, Power, RefreshCw, Search, Trash2, UserPlus, WifiOff, X, Info } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -54,6 +55,8 @@ type Row = TenantOfflineRegistration & { __local?: boolean };
 type Tab = 'all' | 'active' | 'inactive' | 'today';
 
 const IftinOfflineCustomers: React.FC = () => {
+  const { can } = useAdminPermissions();
+  const canManage = can('manage_users');
   const [rows, setRows] = useState<Row[]>([]);
   const [page, setPage] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
@@ -341,9 +344,9 @@ const IftinOfflineCustomers: React.FC = () => {
               <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={() => void load()}>
                 <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               </Button>
-              <Button size="sm" className="h-9 flex-1 sm:flex-initial" onClick={openAdd}>
+              {canManage && <Button size="sm" className="h-9 flex-1 sm:flex-initial" onClick={openAdd}>
                 <UserPlus className="h-4 w-4 mr-1" /> Cusub
-              </Button>
+              </Button>}
             </div>
           </div>
 
@@ -424,15 +427,15 @@ const IftinOfflineCustomers: React.FC = () => {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <Button variant="outline" size="sm" className="h-9 flex-1" onClick={() => openEdit(r)}>
+                          {canManage && <Button variant="outline" size="sm" className="h-9 flex-1" onClick={() => openEdit(r)}>
                             <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
-                          </Button>
-                          <Button variant="outline" size="sm" className="h-9 flex-1" onClick={() => void handleToggle(r)}>
+                          </Button>}
+                          {canManage && <Button variant="outline" size="sm" className="h-9 flex-1" onClick={() => void handleToggle(r)}>
                             <Power className="h-3.5 w-3.5 mr-1.5" /> {active ? 'Deactivate' : 'Activate'}
-                          </Button>
-                          <Button variant="destructive" size="icon" className="h-9 w-9 shrink-0" onClick={() => setDeleteTarget(r)}>
+                          </Button>}
+                          {canManage && <Button variant="destructive" size="icon" className="h-9 w-9 shrink-0" onClick={() => setDeleteTarget(r)}>
                             <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          </Button>}
                         </div>
                       </div>
                     )}
@@ -486,15 +489,15 @@ const IftinOfflineCustomers: React.FC = () => {
                         <td className="px-4 py-3 text-muted-foreground">{shortDate(r.created_at)}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-2">
-                            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => openEdit(r)}>
+                            {canManage && <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => openEdit(r)}>
                               <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => void handleToggle(r)}>
+                            </Button>}
+                            {canManage && <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => void handleToggle(r)}>
                               <Power className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button variant="destructive" size="icon" className="h-8 w-8" onClick={() => setDeleteTarget(r)}>
+                            </Button>}
+                            {canManage && <Button variant="destructive" size="icon" className="h-8 w-8" onClick={() => setDeleteTarget(r)}>
                               <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            </Button>}
                           </div>
                         </td>
                       </tr>

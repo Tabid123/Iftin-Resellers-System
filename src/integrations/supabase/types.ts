@@ -3458,6 +3458,14 @@ export type Database = {
           trial_ends_at: string
         }[]
       }
+      replace_tenant_staff_permissions: {
+        Args: { p_tenant: string; p_user: string; p_keys: string[] }
+        Returns: undefined
+      }
+      staff_resolve_unmatched: {
+        Args: { p_tenant: string; p_receipt: string; p_provider: string; p_receiver: string; p_package: string | null }
+        Returns: string
+      }
       get_tenant_delivery_instructions: {
         Args: never
         Returns: {

@@ -41,6 +41,10 @@ Deno.serve(async (req) => {
     const password = (body.password || "").trim();
     const full_name = (body.full_name || "").trim();
     const permissions = body.permissions || [];
+    if (!Array.isArray(permissions) || permissions.some((value: unknown) => typeof value !== "string")) {
+      throw new Error("Permissions-ka shaqaalaha ma saxna.");
+    }
+    const explicitPermissions = [...new Set<string>(["restricted_access", ...(permissions.length ? permissions : ["no_access"])])];
 
     if (!tenantId) throw new Error("Tenant lama helin. Fadlan bogga dib u fur.");
 
@@ -59,16 +63,16 @@ Deno.serve(async (req) => {
         .maybeSingle(),
     ]);
 
-    let canManage = membership?.role === "owner" || platformRole?.role === "super_admin";
-    if (!canManage && membership) {
-      const { data: permission } = await supabaseAdmin
-        .from("admin_permissions")
-        .select("id")
-        .eq("tenant_id", tenantId)
-        .eq("user_id", caller.id)
-        .eq("permission_key", "manage_admins")
-        .maybeSingle();
-      canManage = Boolean(permission);
+    const isOwner = membership?.role === "owner" || platformRole?.role === "super_admin";
+    let canManage = isOwner;
+    if (!isOwner && membership?.role === "admin") {
+      const { data: grants, error } = await supabaseAdmin.from("admin_permissions")
+        .select("permission_key").eq("tenant_id", tenantId).eq("user_id", caller.id);
+      if (error) throw error;
+      const allowed = new Set((grants || []).map(row => row.permission_key));
+      canManage = allowed.has("manage_admins") && explicitPermissions.every(
+        key => key === "restricted_access" || key === "no_access" || allowed.has(key)
+      );
     }
     if (!canManage) {
       return new Response(
@@ -135,10 +139,10 @@ Deno.serve(async (req) => {
     if (roleError) throw roleError;
 
     // Add permissions if provided
-    if (permissions && permissions.length > 0) {
+    if (explicitPermissions.length > 0) {
       const { error: permError } = await supabaseAdmin
         .from("admin_permissions")
-        .insert(permissions.map((key: string) => ({
+        .insert(explicitPermissions.map((key: string) => ({
           user_id: targetUser.id,
           permission_key: key,
           tenant_id: tenantId,
