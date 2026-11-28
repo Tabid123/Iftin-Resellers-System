@@ -1,3 +1,4 @@
+import { useRewardsFeature } from '@/components/rewards/useRewardsFeature';
 import { useShop } from '@/components/shop/useShop';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -90,6 +91,7 @@ const VIEW_PERMISSION: Record<string, string> = {
 export function useTenantCapabilities() {
   const { tenant } = useTenant();
   const shop = useShop();
+  const rewards = useRewardsFeature();
   const { can, loadingPermissions, permissionsError, retryPermissions } = useAdminPermissions();
   const tenantId = tenant?.id ?? null;
   const contextMode: DeliveryMode | null =
@@ -138,6 +140,7 @@ export function useTenantCapabilities() {
     const key = view.replace(/^\/dashboard\/?/, '').split('?')[0];
     if (!key) return true;
     if (key === 'integrations') return false;
+    if (key === 'reward-points') return !loadingPermissions && !permissionsError && !loadingMode && !modeError && !isPartner && rewards.enabled && can('manage_packages');
     if (['shop', 'ecommerce-categories', 'ecommerce-packages', 'ecommerce-stock', 'ecommerce-orders', 'ecommerce-settings'].includes(key)) {
       return !loadingPermissions && !loadingMode && shop.enabled && can('manage_settings');
     }

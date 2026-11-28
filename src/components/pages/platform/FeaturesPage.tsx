@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { RewardsFeatureControl } from '@/components/rewards/RewardsFeatureControl'
 import { Link, useLocation } from '@/lib/router-compat'
 import { platformSupabase as supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -193,6 +194,7 @@ export default function FeaturesPage() {
                 </CardContent>
               </Card>
 
+              {tenant && <RewardsFeatureControl key={tenant.id} tenantId={tenant.id} tenantName={tenant.name} canEnable={canActivateShop(tenant) && tenant.delivery_mode==='android_device'}/>}
               <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
                 <CardHeader><CardTitle className="text-base">3. Plan-ka eCommerce & ON/OFF</CardTitle></CardHeader>
                 <CardContent className="space-y-4">

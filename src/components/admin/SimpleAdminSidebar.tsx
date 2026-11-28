@@ -19,7 +19,7 @@ import {
   XCircle, ListOrdered, History, Send, Megaphone, CreditCard,
   BarChart3, AlertTriangle, Wallet, Package, Briefcase, Grid3x3,
   Star, Layers, Zap, ImageIcon, WifiOff, ShieldCheck, FileText,
-  Receipt, Moon, Sun, Globe, Banknote, Search,
+  Receipt, Moon, Sun, Globe, Banknote, Search, Gift,
 } from 'lucide-react';
 import TenantBrandMark from '@/components/TenantBrandMark';
 import { useTenant } from '@/contexts/TenantContext';
@@ -46,6 +46,7 @@ const menuGroups: MenuItem[] = [
     ],
   },
   { label: 'Dashboard', labelSo: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
+  { label: 'Reward Points', labelSo: 'Reward Points', icon: Gift, path: '/dashboard/reward-points' },
   
   {
     label: 'Payments & Analytics', labelSo: 'Lacagaha & Falanqayn', icon: BarChart3,
