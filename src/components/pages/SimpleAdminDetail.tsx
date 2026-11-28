@@ -15,6 +15,7 @@ import { ArrowLeft, Menu, Globe, Moon, Sun, Loader2 } from 'lucide-react';
 import TenantBrandMark from '@/components/TenantBrandMark';
 import { prefetchAdminViews } from '@/lib/prefetchAdminViews';
 
+const RewardsAdmin = lazy(() => import('@/components/rewards/RewardsAdmin'));
 const ShopAdmin = lazy(() => import('@/components/shop/ShopAdmin'));
 
 // Lazy-loaded custom views (code-split per view)
@@ -77,6 +78,7 @@ interface DetailConfig {
 }
 
 const DETAIL_CONFIGS: Record<string, DetailConfig> = {
+  'reward-points': { title: 'Reward Points', titleSo: 'Reward Points', headerBg: 'from-amber-500 to-amber-700' },
   shop: { title: 'eCommerce', titleSo: 'eCommerce', headerBg: 'from-blue-600 to-indigo-800' },
   'ecommerce-categories': { title: 'eCommerce — Categories', titleSo: 'eCommerce — Categories', headerBg: 'from-blue-600 to-indigo-800' },
   'ecommerce-packages': { title: 'eCommerce — Packages / Products', titleSo: 'eCommerce — Packages / Alaabta', headerBg: 'from-blue-600 to-indigo-800' },
@@ -146,12 +148,12 @@ const SimpleAdminDetail = () => {
   const {
     canSee, isPartner, loadingPermissions, loadingMode,
     permissionsError, modeError, retryPermissions, retryMode,
-    shopLoading, shopError,
+    shopLoading, shopError, rewardsLoading, rewardsError,
   } = useTenantCapabilities();
   const allowed = canSee(type);
   const shopPage = type === 'shop' || type?.startsWith('ecommerce-');
-  const checkingAccess = loadingPermissions || loadingMode || (shopPage && shopLoading);
-  const accessError = permissionsError || modeError || (shopPage && shopError ? String(shopError) : null);
+  const checkingAccess = loadingPermissions || loadingMode || (shopPage && shopLoading) || (type === 'reward-points' && rewardsLoading);
+  const accessError = permissionsError || modeError || (shopPage && shopError ? String(shopError) : null) || (type === 'reward-points' && rewardsError ? String(rewardsError) : null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -209,6 +211,7 @@ const SimpleAdminDetail = () => {
       );
     }
     switch (type) {
+      case 'reward-points': return <RewardsAdmin />;
       case 'shop':
       case 'ecommerce-packages': return <ShopAdmin key="products" section="products" />;
       case 'ecommerce-categories': return <ShopAdmin key="categories" section="categories" />;
