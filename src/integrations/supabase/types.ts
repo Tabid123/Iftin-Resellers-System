@@ -3458,6 +3458,17 @@ export type Database = {
           trial_ends_at: string
         }[]
       }
+      manual_delivery_catalog: {
+        Args: { p_provider: string | null }
+        Returns: Json
+      }
+      submit_manual_device_delivery: {
+        Args: {
+          p_provider: string; p_package: string; p_device: string; p_sim: number
+          p_receiver: string; p_sender: string | null; p_notes: string | null; p_delivered_at: string | null
+        }
+        Returns: string
+      }
       get_tenant_delivery_instructions: {
         Args: never
         Returns: {
