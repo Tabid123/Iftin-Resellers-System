@@ -32,12 +32,12 @@ import { packagesForSystemCode } from '@/lib/packagesForSystemCode';
 
 // --- Helper Functions ---
 
-/** Strip 252, 0, + prefix → 9-digit local number */
+/** Normalize mobile prefixes while preserving short ADSL account numbers. */
 function normalizePhoneForUssd(phone: string): string {
-  let p = phone.replace(/\D/g, '');
-  if (p.startsWith('252')) p = p.slice(3);
-  if (p.startsWith('0')) p = p.slice(1);
-  return p;
+  const digits = phone.replace(/\D/g, '');
+  if (/^252\d{9}$/.test(digits)) return digits.slice(3);
+  if (/^0\d{9}$/.test(digits)) return digits.slice(1);
+  return digits;
 }
 
 /** Format amount for USSD: integer→"1", decimal<1→"009", decimal≥1→"0*99" */
@@ -330,7 +330,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!selectedProviderId || !selectedPackageId || !receiverPhone || receiverPhone.length < 9 || loadingPackages ||
+    if (!selectedProviderId || !selectedPackageId || !receiverPhone || loadingPackages ||
       !filteredPackages.some(pkg => pkg.id === selectedPackageId)) {
       toast({
         title: language === 'so' ? 'Fadlan buuxi dhammaan meelaha' : 'Please fill all required fields',
@@ -363,7 +363,10 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
         .maybeSingle();
       const paymentProviderId = paymentProvider?.id || null;
 
-      const formattedReceiverPhone = formatPhoneForStorage(receiverPhone);
+      const receiverNumber = normalizePhoneForUssd(receiverPhone);
+      const formattedReceiverPhone = receiverNumber.length === 9
+        ? `252${receiverNumber}`
+        : receiverNumber;
       const formattedSenderPhone = senderPhone ? formatPhoneForStorage(senderPhone) : null;
 
       if (autoDeliver) {
@@ -678,7 +681,7 @@ export const AddManualDeliveryDialog: React.FC<AddManualDeliveryDialogProps> = (
           {/* Receiver Phone */}
           <div className="space-y-2">
             <Label>{language === 'so' ? 'Numberka Qaataha' : 'Receiver Phone'}</Label>
-            <Input type="tel" inputMode="numeric" pattern="[0-9]*" placeholder="61XXXXXXX" value={receiverPhone} onChange={(e) => setReceiverPhone(e.target.value)} maxLength={9} />
+            <Input type="tel" inputMode="numeric" pattern="[0-9]*" placeholder={language === 'so' ? 'Lambarka telefoonka ama ADSL' : 'Phone or ADSL number'} value={receiverPhone} onChange={(e) => setReceiverPhone(e.target.value.replace(/\D/g, ''))} />
           </div>
 
           {/* Sender Phone (Optional) */}
