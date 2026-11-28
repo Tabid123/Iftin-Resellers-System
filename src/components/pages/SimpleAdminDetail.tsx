@@ -148,12 +148,12 @@ const SimpleAdminDetail = () => {
   const {
     canSee, isPartner, loadingPermissions, loadingMode,
     permissionsError, modeError, retryPermissions, retryMode,
-    shopLoading, shopError,
+    shopLoading, shopError, rewardsLoading, rewardsError,
   } = useTenantCapabilities();
   const allowed = canSee(type);
   const shopPage = type === 'shop' || type?.startsWith('ecommerce-');
-  const checkingAccess = loadingPermissions || loadingMode || (shopPage && shopLoading);
-  const accessError = permissionsError || modeError || (shopPage && shopError ? String(shopError) : null);
+  const checkingAccess = loadingPermissions || loadingMode || (shopPage && shopLoading) || (type === 'reward-points' && rewardsLoading);
+  const accessError = permissionsError || modeError || (shopPage && shopError ? String(shopError) : null) || (type === 'reward-points' && rewardsError ? String(rewardsError) : null);
 
   useEffect(() => {
     const checkAuth = async () => {

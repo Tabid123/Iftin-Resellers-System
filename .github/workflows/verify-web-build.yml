@@ -100,5 +100,8 @@ jobs:
       - name: Verify Somlink virtual device and secure manual dispatch
         run: bun run test -- tests/somlinkManualDevice.test.ts
 
+      - name: Verify tenant Rewards release guards
+        run: bun run test -- tests/tenantRewards.test.ts
+
       - name: Build
         run: bun run build

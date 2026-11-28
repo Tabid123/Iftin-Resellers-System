@@ -166,6 +166,8 @@ export function useTenantCapabilities() {
       setLookup({ tenantId: null, mode: null, error: null });
       setRetryKey(value => value + 1);
     },
+    rewardsLoading: rewards.loading,
+    rewardsError: rewards.error,
     shopLoading: shop.loading,
     shopError: shop.error,
   };
