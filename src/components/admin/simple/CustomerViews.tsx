@@ -1,3 +1,4 @@
+import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -135,6 +136,8 @@ export const CustomersCustomView = ({ isSo }: { isSo: boolean }) => {
 
 // ========== OFFLINE REGISTRATIONS ==========
 export const OfflineRegistrationsCustomView = ({ isSo }: { isSo: boolean }) => {
+  const { can } = useAdminPermissions();
+  const canManage = can('offline_manage');
   const [regs, setRegs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('all');
@@ -322,10 +325,10 @@ export const OfflineRegistrationsCustomView = ({ isSo }: { isSo: boolean }) => {
         { key: 'today', label: isSo ? 'Maanta' : 'Today', count: stats.today },
       ]} activeKey={filter} onSelect={setFilter} activeColor="bg-orange-500" />
       <SearchInput value={search} onChange={setSearch} placeholder={isSo ? 'Raadi sender ama receiver...' : 'Search...'} />
-      <button onClick={() => setShowAdd(!showAdd)} className="w-full py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
+      {canManage && <button onClick={() => setShowAdd(!showAdd)} className="w-full py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Diiwaangelin Cusub' : 'Add New Registration'}
-      </button>
-      {showAdd && (
+      </button>}
+      {canManage && showAdd && (
         <div className="bg-white dark:bg-gray-800 rounded-xl border p-3 space-y-2 animate-in slide-in-from-top-2">
           <input type="tel" inputMode="numeric" pattern="[0-9]*" value={newReg.sender_phone} onChange={e => setNewReg(p => ({...p, sender_phone: e.target.value.replace(/\D/g, '')}))} placeholder={isSo ? 'Lambarka Diraha' : 'Sender Phone'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           <input type="tel" inputMode="numeric" pattern="[0-9]*" value={newReg.receiver_phone} onChange={e => setNewReg(p => ({...p, receiver_phone: e.target.value.replace(/\D/g, '')}))} placeholder={isSo ? 'Lambarka Qaataha' : 'Receiver Phone'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
@@ -403,7 +406,7 @@ export const OfflineRegistrationsCustomView = ({ isSo }: { isSo: boolean }) => {
                     { icon: Package, label: isSo ? 'Xirmo' : 'Package', value: item.package_name || '—', color: 'text-orange-500' },
                     { icon: Calendar, label: isSo ? 'Taariikhda' : 'Date', value: `${formatDate(item.created_at)} ${formatTime(item.created_at)}`, color: 'text-teal-500' },
                     { icon: Power, label: 'Status', value: item.is_active ? 'Active' : 'Inactive', color: item.is_active ? 'text-green-500' : 'text-red-500' },
-                  ]} actions={
+                  ]} actions={canManage &&
                     <>
                       <ActionBtn onClick={() => toggleStatus(item.id, item.is_active)} icon={Power} label={item.is_active ? 'Disable' : 'Enable'} variant="warning" />
                       <ActionBtn onClick={() => deleteReg(item.id)} icon={Trash2} label={isSo ? 'Tirtir' : 'Delete'} variant="danger" />

@@ -126,15 +126,11 @@ export function AdminManagement() {
   const savePermissions = useMutation({
     mutationFn: async ({ userId, permissions }: { userId: string; permissions: string[] }) => {
       if (!tenantId) throw new Error('Tenant lama helin');
-      const { error: deleteError } = await supabase.from('admin_permissions')
-        .delete().eq('user_id', userId).eq('tenant_id', tenantId);
-      if (deleteError) throw deleteError;
-      const { error: insertError } = await supabase.from('admin_permissions').insert(
-        serializeAdminPermissions(permissions).map(key => ({
-          user_id: userId, permission_key: key, tenant_id: tenantId,
-        }))
-      );
-      if (insertError) throw insertError;
+      if (!tenantId) throw new Error('Tenant lama helin');
+      const { error } = await supabase.rpc('replace_tenant_staff_permissions', {
+        p_tenant: tenantId, p_user: userId, p_keys: serializeAdminPermissions(permissions),
+      });
+      if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users', tenantId] });
@@ -171,7 +167,15 @@ export function AdminManagement() {
   };
 
   const togglePermission = (key: string, list: string[], setter: (v: string[]) => void) => {
-    setter(list.includes(key) ? list.filter(k => k !== key) : [...list, key]);
+    const next = new Set(list);
+    if (next.delete(key)) {
+      if (key === 'view_unmatched' && !next.has('manage_orders')) next.delete('unmatched_resend');
+    } else {
+      next.add(key);
+      if (key === 'unmatched_resend' && !next.has('manage_orders')) next.add('view_unmatched');
+      if (key === 'offline_manage') next.add('offline_registration');
+    }
+    setter([...next]);
   };
 
   return (

@@ -4,8 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Loader2, RotateCcw, UserPlus, X, Send } from 'lucide-react';
 import { toast } from 'sonner';
-import { saveOfflineRegistration } from '@/lib/offlineRegistration';
-import { resendOrder, digits9 } from '@/lib/resendOrder';
+import { digits9 } from '@/lib/resendOrder';
+import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 
 /**
  * Labada tallaabo ee lacag aan match noqon:
@@ -16,6 +16,10 @@ export const UnmatchedPaymentActions: React.FC<{
   payment: any;
   onChanged?: () => void;
 }> = ({ payment, onChanged }) => {
+  const { can } = useAdminPermissions();
+  const canResend = can('unmatched_resend');
+  const canRegister = can('offline_manage');
+  const [registrationChecked, setRegistrationChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [registered, setRegistered] = useState(false);
@@ -36,16 +40,19 @@ export const UnmatchedPaymentActions: React.FC<{
   useEffect(() => {
     let cancelled = false;
     const sender = digits9(payment.sender_phone);
-    if (!sender) return;
+    if (!sender || !canRegister || !payment.tenant_id) return;
+    setRegistrationChecked(false);
+    setRegistered(false);
 
     void supabase
       .from('offline_registrations')
       .select('id')
-      .eq('sender_phone', sender)
-      .eq('is_active', true)
+      .eq('tenant_id', payment.tenant_id)
+      .in('sender_phone', [sender, '0' + sender, '252' + sender, '+252' + sender])
       .limit(1)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (!cancelled && !error) setRegistrationChecked(true);
         if (!cancelled && data?.id) {
           setRegistered(true);
           setShowRegister(false);
@@ -55,59 +62,44 @@ export const UnmatchedPaymentActions: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [payment.sender_phone]);
+  }, [payment.sender_phone, payment.tenant_id, canRegister]);
 
   useEffect(() => {
     if (!showRegister && !showResend) return;
-    supabase.from('providers_config').select('id, provider_name').eq('is_active', true)
+    supabase.from('providers_config').select('id, provider_name').eq('is_active', true).eq('tenant_id', payment.tenant_id)
       .order('display_order')
       .then(({ data }) => setProviders(data || []));
-  }, [showRegister, showResend]);
+  }, [showRegister, showResend, payment.tenant_id]);
 
   useEffect(() => {
     if (!providerId) { setCategories([]); setCategoryId(''); return; }
-    supabase.from('package_categories').select('id, category_name').eq('provider_id', providerId)
+    supabase.from('package_categories').select('id, category_name').eq('tenant_id', payment.tenant_id).eq('provider_id', providerId)
       .eq('is_active', true).order('display_order')
       .then(({ data }) => setCategories(data || []));
-  }, [providerId]);
+  }, [providerId, payment.tenant_id]);
 
   useEffect(() => {
     if (!providerId) { setPackages([]); setPackageId(''); return; }
     let q = supabase.from('data_packages_config')
-      .select('id, package_name, data_amount, selling_price, cost_price, category_id')
-      .eq('provider_id', providerId).eq('is_active', true).order('display_order');
+      .select('id, package_name, data_amount, selling_price, category_id')
+      .eq('tenant_id', payment.tenant_id).eq('provider_id', providerId).eq('is_active', true).order('display_order');
     if (categoryId) q = q.eq('category_id', categoryId);
     q.then(({ data }) => setPackages(data || []));
-  }, [providerId, categoryId]);
+  }, [providerId, categoryId, payment.tenant_id]);
 
-  const chosenPkg = packages.find(p => p.id === packageId);
-  const chosenProvider = providers.find(p => p.id === providerId);
-  const canSend = Boolean(providerId && packageId && target.length === 9);
+  const matchingPackages = packages.filter(pkg => Number(pkg.selling_price) === Number(payment.amount));
+  const chosenPkg = matchingPackages.find(p => p.id === packageId);
+  const canSend = Boolean(providerId && chosenPkg && target.length === 9);
 
   const sendResend = async () => {
-    if (!chosenPkg) return;
+    if (!canResend || busy || !chosenPkg) return;
     setBusy(true);
     try {
-      const res = await resendOrder({
-        tenant_id: payment.tenant_id ?? undefined,
-        category_id: chosenPkg.category_id || categoryId || null,
-        provider_id: providerId,
-        provider_name: chosenProvider?.provider_name,
-        package_id: chosenPkg.id,
-        package_name: chosenPkg.package_name,
-        data_amount: chosenPkg.data_amount,
-        selling_price: chosenPkg.selling_price,
-        cost_price: chosenPkg.cost_price ?? 0,
-        sender_phone: digits9(payment.sender_phone),
-        customer_phone: digits9(payment.sender_phone),
-        payment_number: payment.receiver_sim ?? 'UNMATCHED',
-        payment_source: 'offline',
-        delivery_notes: `Unmatched payment ${payment.id}`,
-      }, target);
-      if (!res.ok) throw new Error(res.message);
-      await supabase.from('payment_receipts')
-        .update({ status: 'matched', matched_order_id: res.orderId, admin_notes: 'Manual dispatch from unmatched' })
-        .eq('id', payment.id);
+      const { error } = await supabase.rpc('staff_resolve_unmatched', {
+        p_tenant: payment.tenant_id, p_receipt: payment.id, p_provider: providerId,
+        p_receiver: target, p_package: chosenPkg.id,
+      });
+      if (error) throw new Error(error.message);
       toast.success('Dalabka waa la diray');
       setShowResend(false);
       setConfirming(false);
@@ -120,17 +112,17 @@ export const UnmatchedPaymentActions: React.FC<{
   };
 
   const register = async () => {
+    if (!canRegister || busy || registered || !registrationChecked) return;
     if (!providerName) { toast.error('Fadlan dooro shirkadda'); return; }
     setBusy(true);
     try {
       const chosen = providers.find(p => p.provider_name === providerName);
-      const res = await saveOfflineRegistration({
-        senderPhone: payment.sender_phone,
-        receiverPhone: receiver,
-        providerName,
-        providerId: chosen?.id ?? null,
+      if (!chosen) throw new Error("Shirkadda lama helin");
+      const { error } = await supabase.rpc('staff_resolve_unmatched', {
+        p_tenant: payment.tenant_id, p_receipt: payment.id, p_provider: chosen.id,
+        p_receiver: receiver, p_package: null,
       });
-      if (!res.ok) throw new Error(res.message ?? 'Khalad');
+      if (error) throw new Error(error.message);
       toast.success('Waa la diiwaan geliyay');
       setRegistered(true);
       setShowRegister(false);
@@ -144,12 +136,12 @@ export const UnmatchedPaymentActions: React.FC<{
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={busy}
+        {canResend && <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={busy}
           onClick={() => { setShowResend(v => !v); setConfirming(false); }}>
           {showResend ? <X className="h-3 w-3" /> : <RotateCcw className="h-3 w-3" />}
           Dib u dir
-        </Button>
-        {!registered && (
+        </Button>}
+        {canRegister && registrationChecked && !registered && (
           <Button size="sm" variant="secondary" className="h-7 text-[11px] gap-1" disabled={busy} onClick={() => setShowRegister(v => !v)}>
             {showRegister ? <X className="h-3 w-3" /> : <UserPlus className="h-3 w-3" />}
             Diiwaan gali
@@ -157,7 +149,7 @@ export const UnmatchedPaymentActions: React.FC<{
         )}
       </div>
 
-      {showResend && (
+      {canResend && showResend && (
         <div className="rounded-md border p-2 space-y-2 bg-muted/40">
           {!confirming ? (
             <>
@@ -177,7 +169,7 @@ export const UnmatchedPaymentActions: React.FC<{
               <select value={packageId} onChange={e => setPackageId(e.target.value)} disabled={!providerId}
                 className="w-full h-8 rounded-md border bg-background px-2 text-xs disabled:opacity-50">
                 <option value="">Dooro xirmada *</option>
-                {packages.map(p => (
+                {matchingPackages.map(p => (
                   <option key={p.id} value={p.id}>
                     {p.package_name} · ${Number(p.selling_price).toFixed(2)}
                   </option>
@@ -210,7 +202,7 @@ export const UnmatchedPaymentActions: React.FC<{
         </div>
       )}
 
-      {showRegister && !registered && (
+      {canRegister && showRegister && !registered && (
         <div className="rounded-md border p-2 space-y-2 bg-muted/40">
           <div className="text-[11px] text-muted-foreground">Diraha: {digits9(payment.sender_phone)}</div>
           <Input
