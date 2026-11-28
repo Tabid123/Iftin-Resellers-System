@@ -137,7 +137,7 @@ export const CustomersCustomView = ({ isSo }: { isSo: boolean }) => {
 // ========== OFFLINE REGISTRATIONS ==========
 export const OfflineRegistrationsCustomView = ({ isSo }: { isSo: boolean }) => {
   const { can } = useAdminPermissions();
-  const canManage = can('offline_manage');
+  const canManage = can('manage_users');
   const [regs, setRegs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('all');

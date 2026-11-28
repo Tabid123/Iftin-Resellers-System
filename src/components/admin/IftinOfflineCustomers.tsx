@@ -56,7 +56,7 @@ type Tab = 'all' | 'active' | 'inactive' | 'today';
 
 const IftinOfflineCustomers: React.FC = () => {
   const { can } = useAdminPermissions();
-  const canManage = can('offline_manage');
+  const canManage = can('manage_users');
   const [rows, setRows] = useState<Row[]>([]);
   const [page, setPage] = useState(0);
   const [totalRows, setTotalRows] = useState(0);

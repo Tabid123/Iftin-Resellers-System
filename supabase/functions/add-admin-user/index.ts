@@ -63,7 +63,17 @@ Deno.serve(async (req) => {
         .maybeSingle(),
     ]);
 
-    const canManage = membership?.role === "owner" || platformRole?.role === "super_admin";
+    const isOwner = membership?.role === "owner" || platformRole?.role === "super_admin";
+    let canManage = isOwner;
+    if (!isOwner && membership?.role === "admin") {
+      const { data: grants, error } = await supabaseAdmin.from("admin_permissions")
+        .select("permission_key").eq("tenant_id", tenantId).eq("user_id", caller.id);
+      if (error) throw error;
+      const allowed = new Set((grants || []).map(row => row.permission_key));
+      canManage = allowed.has("manage_admins") && explicitPermissions.every(
+        key => key === "restricted_access" || key === "no_access" || allowed.has(key)
+      );
+    }
     if (!canManage) {
       return new Response(
         JSON.stringify({ error: "Ma lihid fasax aad admin ugu darto tenant-kan." }),

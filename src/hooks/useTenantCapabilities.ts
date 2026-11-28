@@ -145,8 +145,6 @@ export function useTenantCapabilities() {
     if (loadingPermissions || loadingMode || permissionsError || modeError) return false;
     if (isPartner && PARTNER_HIDDEN.has(key)) return false;
     if (!isPartner && PARTNER_ONLY.has(key)) return false;
-    if (key === 'unmatched') return can('view_unmatched') || can('manage_orders');
-    if (key === 'offline-registrations') return can('offline_registration') || can('offline_manage') || can('manage_users');
     const permission = VIEW_PERMISSION[key];
     return permission ? can(permission) : false;
   };

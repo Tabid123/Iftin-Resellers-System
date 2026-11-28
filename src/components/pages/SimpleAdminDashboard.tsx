@@ -385,7 +385,6 @@ const SimpleAdminDashboard = () => {
   ] as any[]).filter((c) => {
     if (!isPartner && c.partnerOnly) return false;
     if (isPartner && c.deviceOnly) return false;
-    if (c.link === '/dashboard/unmatched') return can('view_unmatched') || can('manage_orders');
     if (c.permission && !can(c.permission)) return false;
     return true;
   });

@@ -17,11 +17,6 @@ import { format } from 'date-fns';
 import { ADMIN_PERMISSION_KEYS, NO_ACCESS_KEY, RESTRICTED_ACCESS_KEY, serializeAdminPermissions } from '@/hooks/useAdminPermissions';
 
 const PERMISSION_KEYS = ADMIN_PERMISSION_KEYS;
-const STAFF_ACTION_KEYS = new Set(['view_unmatched', 'unmatched_resend', 'offline_registration', 'offline_manage']);
-const INVITE_PERMISSION_KEYS = [
-  ...PERMISSION_KEYS.filter(permission => STAFF_ACTION_KEYS.has(permission.key)),
-  ...PERMISSION_KEYS.filter(permission => !STAFF_ACTION_KEYS.has(permission.key)),
-];
 
 interface AdminUser {
   user_id: string;
@@ -167,20 +162,12 @@ export function AdminManagement() {
   const openEditPermissions = (admin: AdminUser) => {
     setEditingUser(admin);
     setEditPermissions(admin.permissions.length === 0
-      ? PERMISSION_KEYS.map(p => p.key)
+      ? []
       : admin.permissions.filter(key => key !== NO_ACCESS_KEY && key !== RESTRICTED_ACCESS_KEY));
   };
 
   const togglePermission = (key: string, list: string[], setter: (v: string[]) => void) => {
-    const next = new Set(list);
-    if (next.delete(key)) {
-      if (key === 'view_unmatched' && !next.has('manage_orders')) next.delete('unmatched_resend');
-    } else {
-      next.add(key);
-      if (key === 'unmatched_resend' && !next.has('manage_orders')) next.add('view_unmatched');
-      if (key === 'offline_manage') next.add('offline_registration');
-    }
-    setter([...next]);
+    setter(list.includes(key) ? list.filter(value => value !== key) : [...list, key]);
   };
 
   return (
@@ -236,11 +223,11 @@ export function AdminManagement() {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
-                        {admin.permissions.length === 0 ? (
+                        {admin.role === 'owner' ? (
                           <Badge variant="outline" className="text-xs">
                             {language === 'so' ? 'Dhamaan (Full)' : 'Full Access'}
                           </Badge>
-                        ) : admin.permissions.includes(NO_ACCESS_KEY) ? (
+                        ) : (admin.permissions.length === 0 || admin.permissions.includes(NO_ACCESS_KEY)) ? (
                           <Badge variant="destructive" className="text-xs">
                             {language === 'so' ? 'Fasax Ma Leh' : 'No Access'}
                           </Badge>
@@ -349,7 +336,7 @@ export function AdminManagement() {
                   : 'Choose what this staff member can access.'}
               </p>
               <div className="divide-y">
-                {INVITE_PERMISSION_KEYS.map(permission => (
+                {PERMISSION_KEYS.map(permission => (
                   <div key={permission.key} className="flex items-center justify-between gap-3 py-2">
                     <Label htmlFor={`invite-${permission.key}`} className="text-sm">
                       {language === 'so' ? permission.labelSo : permission.label}

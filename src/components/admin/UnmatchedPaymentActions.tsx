@@ -17,8 +17,8 @@ export const UnmatchedPaymentActions: React.FC<{
   onChanged?: () => void;
 }> = ({ payment, onChanged }) => {
   const { can } = useAdminPermissions();
-  const canResend = can('unmatched_resend');
-  const canRegister = can('offline_manage');
+  const canResend = can('manage_orders');
+  const canRegister = can('manage_users');
   const [registrationChecked, setRegistrationChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showRegister, setShowRegister] = useState(false);

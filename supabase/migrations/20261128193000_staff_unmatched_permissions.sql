@@ -1,11 +1,3 @@
--- Keep permissions already exercised by existing restricted staff.
-insert into public.admin_permissions (tenant_id, user_id, permission_key)
-select distinct tenant_id, user_id,
-  case permission_key when 'manage_orders' then 'unmatched_resend' else 'offline_manage' end
-from public.admin_permissions
-where permission_key in ('manage_orders', 'manage_users')
-on conflict do nothing;
-
 create function public.tenant_staff_can(p_tenant uuid, p_permission text)
 returns boolean language sql stable security definer set search_path = '' as $$
   select auth.uid() is not null
@@ -15,23 +7,35 @@ returns boolean language sql stable security definer set search_path = '' as $$
       or exists (
         select 1 from public.tenant_members m
         where m.tenant_id = p_tenant and m.user_id = auth.uid()
-          and (m.role = 'owner' or (m.role = 'admin' and p_permission <> 'manage_admins' and (
-            not exists (select 1 from public.admin_permissions a where a.tenant_id = p_tenant and a.user_id = auth.uid())
-            or exists (select 1 from public.admin_permissions a where a.tenant_id = p_tenant and a.user_id = auth.uid() and a.permission_key = p_permission)
+          and (m.role = 'owner' or (m.role = 'admin' and exists (
+            select 1 from public.admin_permissions a
+            where a.tenant_id = p_tenant and a.user_id = auth.uid() and a.permission_key = p_permission
           )))
+
       )
     );
 $$;
 revoke execute on function public.tenant_staff_can(uuid,text) from public, anon;
 grant execute on function public.tenant_staff_can(uuid,text) to authenticated;
 
+create function public.tenant_staff_is_owner(p_tenant uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select auth.uid() is not null and p_tenant = public.effective_tenant_id() and (
+    public.has_role(auth.uid(), 'super_admin') or exists (
+      select 1 from public.tenant_members where tenant_id = p_tenant and user_id = auth.uid() and role = 'owner'
+    )
+  );
+$$;
+revoke execute on function public.tenant_staff_is_owner(uuid) from public, anon;
+grant execute on function public.tenant_staff_is_owner(uuid) to authenticated;
+
 create policy staff_permissions_owner_insert on public.admin_permissions as restrictive
-for insert to authenticated with check (public.tenant_staff_can(tenant_id, 'manage_admins'));
+for insert to authenticated with check (public.tenant_staff_is_owner(tenant_id));
 create policy staff_permissions_owner_update on public.admin_permissions as restrictive
-for update to authenticated using (public.tenant_staff_can(tenant_id, 'manage_admins'))
-with check (public.tenant_staff_can(tenant_id, 'manage_admins'));
+for update to authenticated using (public.tenant_staff_is_owner(tenant_id))
+with check (public.tenant_staff_is_owner(tenant_id));
 create policy staff_permissions_owner_delete on public.admin_permissions as restrictive
-for delete to authenticated using (public.tenant_staff_can(tenant_id, 'manage_admins'));
+for delete to authenticated using (public.tenant_staff_is_owner(tenant_id));
 
 create function public.staff_resolve_unmatched(
   p_tenant uuid, p_receipt uuid, p_provider uuid, p_receiver text, p_package uuid
@@ -48,10 +52,8 @@ declare
   dial text;
   result_id uuid;
 begin
-  if not coalesce(public.tenant_staff_can(p_tenant, 'view_unmatched')
-      or public.tenant_staff_can(p_tenant, 'manage_orders'), false)
-    or not coalesce(public.tenant_staff_can(p_tenant,
-      case when p_package is null then 'offline_manage' else 'unmatched_resend' end), false)
+  if not coalesce(public.tenant_staff_can(p_tenant, 'manage_orders'), false)
+    or (p_package is null and not coalesce(public.tenant_staff_can(p_tenant, 'manage_users'), false))
   then raise exception 'Staff permission required' using errcode = '42501'; end if;
 
   if not exists (select 1 from public.tenants where id = p_tenant and delivery_mode = 'android_device')
@@ -127,6 +129,15 @@ begin
   perform 1 from public.tenant_members where tenant_id = p_tenant and user_id = p_user and role = 'admin' for update;
   if not found then raise exception 'Staff account not found'; end if;
   if p_keys is null or not ('restricted_access' = any(p_keys)) then raise exception 'Explicit permissions required'; end if;
+  if not public.tenant_staff_is_owner(p_tenant) and (
+    p_user = auth.uid() or exists (
+      select 1 from (
+        select unnest(p_keys) as key
+        union
+        select permission_key from public.admin_permissions where tenant_id = p_tenant and user_id = p_user
+      ) keys where key not in ('restricted_access','no_access') and not public.tenant_staff_can(p_tenant, key)
+    )
+  ) then raise exception 'You can only manage staff within your permissions' using errcode = '42501'; end if;
   delete from public.admin_permissions where tenant_id = p_tenant and user_id = p_user;
   insert into public.admin_permissions (tenant_id, user_id, permission_key)
   select distinct p_tenant, p_user, key from unnest(p_keys) as keys(key);
@@ -134,3 +145,32 @@ end;
 $$;
 revoke execute on function public.replace_tenant_staff_permissions(uuid,uuid,text[]) from public, anon;
 grant execute on function public.replace_tenant_staff_permissions(uuid,uuid,text[]) to authenticated;
+
+-- Keep customer storefront paths separate from staff administration.
+create function public.tenant_staff_write_allowed(p_tenant uuid, p_permissions text[])
+returns boolean language sql stable security definer set search_path = '' as $$
+  select not exists (
+    select 1 from public.tenant_members m
+    where m.tenant_id = p_tenant and m.user_id = auth.uid() and m.role = 'admin'
+  ) or exists (
+    select 1 from unnest(p_permissions) as permissions(permission)
+    where public.tenant_staff_can(p_tenant, permission)
+  );
+$$;
+revoke execute on function public.tenant_staff_write_allowed(uuid,text[]) from public, anon;
+grant execute on function public.tenant_staff_write_allowed(uuid,text[]) to authenticated;
+
+create policy staff_offline_insert on public.offline_registrations as restrictive
+for insert to authenticated with check (public.tenant_staff_write_allowed(tenant_id, array['manage_users']));
+create policy staff_offline_update on public.offline_registrations as restrictive
+for update to authenticated using (public.tenant_staff_write_allowed(tenant_id, array['manage_users']))
+with check (public.tenant_staff_write_allowed(tenant_id, array['manage_users']));
+create policy staff_offline_delete on public.offline_registrations as restrictive
+for delete to authenticated using (public.tenant_staff_write_allowed(tenant_id, array['manage_users']));
+
+create policy staff_payment_receipt_update on public.payment_receipts as restrictive
+for update to authenticated using (public.tenant_staff_write_allowed(tenant_id, array['manage_orders']))
+with check (public.tenant_staff_write_allowed(tenant_id, array['manage_orders']));
+
+create policy staff_delivery_queue_insert on public.delivery_queue as restrictive
+for insert to authenticated with check (public.tenant_staff_write_allowed(tenant_id, array['manage_orders','manual_transactions']));
