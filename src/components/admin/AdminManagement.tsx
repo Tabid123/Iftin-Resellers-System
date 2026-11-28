@@ -17,6 +17,11 @@ import { format } from 'date-fns';
 import { ADMIN_PERMISSION_KEYS, NO_ACCESS_KEY, RESTRICTED_ACCESS_KEY, serializeAdminPermissions } from '@/hooks/useAdminPermissions';
 
 const PERMISSION_KEYS = ADMIN_PERMISSION_KEYS;
+const STAFF_ACTION_KEYS = new Set(['view_unmatched', 'unmatched_resend', 'offline_registration', 'offline_manage']);
+const INVITE_PERMISSION_KEYS = [
+  ...PERMISSION_KEYS.filter(permission => STAFF_ACTION_KEYS.has(permission.key)),
+  ...PERMISSION_KEYS.filter(permission => !STAFF_ACTION_KEYS.has(permission.key)),
+];
 
 interface AdminUser {
   user_id: string;
@@ -35,7 +40,7 @@ export function AdminManagement() {
   const [invitePassword, setInvitePassword] = useState('');
   const [inviteFullName, setInviteFullName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [invitePermissions, setInvitePermissions] = useState<string[]>(() => PERMISSION_KEYS.map(p => p.key));
+  const [invitePermissions, setInvitePermissions] = useState<string[]>([]);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [editPermissions, setEditPermissions] = useState<string[]>([]);
   const tenantState = useTenant();
@@ -110,7 +115,7 @@ export function AdminManagement() {
       setInviteEmail('');
       setInvitePassword('');
       setInviteFullName('');
-      setInvitePermissions(PERMISSION_KEYS.map(p => p.key));
+      setInvitePermissions([]);
       toast({
         title: language === 'so' ? 'Guul' : 'Success',
         description: language === 'so' 
@@ -192,7 +197,7 @@ export function AdminManagement() {
                 {language === 'so' ? 'Maaree admin-yada iyo permissions-kooda' : 'Manage admin users and their permissions'}
               </CardDescription>
             </div>
-            <Button onClick={() => setShowInvite(true)} className="gap-2">
+            <Button onClick={() => { setInvitePermissions([]); setShowInvite(true); }} className="gap-2">
               <UserPlus className="h-4 w-4" />
               {language === 'so' ? 'Admin Cusub' : 'Add Admin'}
             </Button>
@@ -274,11 +279,11 @@ export function AdminManagement() {
 
       {/* Add Admin Dialog */}
       <Dialog open={showInvite} onOpenChange={setShowInvite}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <UserPlus className="h-5 w-5" />
-              {language === 'so' ? 'Admin Cusub Ku Dar' : 'Add New Admin'}
+              {language === 'so' ? 'Shaqaale Cusub Ku Dar' : 'Add Staff Member'}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -334,25 +339,30 @@ export function AdminManagement() {
                 </Button>
               </div>
             </div>
-            <div className="space-y-2">
-              <Label>{language === 'so' ? 'Permissions (waxa uu samayn karo)' : 'Permissions'}</Label>
-              <p className="text-xs text-muted-foreground mb-2">
-                {language === 'so' 
-                  ? 'Daar qaybaha uu admin-ku geli karo; kuwa aad damiso kama muuqanayaan. Haddii dhammaan la damiyo, wax fasax ah ma helayo.'
-                  : 'Enable only the sections this admin can access. If all are off, the admin gets no access.'}
+            <fieldset className="space-y-2 rounded-lg border p-3">
+              <legend className="px-1 text-sm font-semibold">
+                {language === 'so' ? 'Oggolaanshaha shaqaalaha' : 'Staff permissions'}
+              </legend>
+              <p className="text-xs text-muted-foreground">
+                {language === 'so'
+                  ? 'Dooro waxa shaqaaluhu qaban karo.'
+                  : 'Choose what this staff member can access.'}
               </p>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {PERMISSION_KEYS.map(perm => (
-                  <div key={perm.key} className="flex items-center justify-between py-1">
-                    <Label className="text-sm">{language === 'so' ? perm.labelSo : perm.label}</Label>
+              <div className="divide-y">
+                {INVITE_PERMISSION_KEYS.map(permission => (
+                  <div key={permission.key} className="flex items-center justify-between gap-3 py-2">
+                    <Label htmlFor={`invite-${permission.key}`} className="text-sm">
+                      {language === 'so' ? permission.labelSo : permission.label}
+                    </Label>
                     <Switch
-                      checked={invitePermissions.includes(perm.key)}
-                      onCheckedChange={() => togglePermission(perm.key, invitePermissions, setInvitePermissions)}
+                      id={`invite-${permission.key}`}
+                      checked={invitePermissions.includes(permission.key)}
+                      onCheckedChange={() => togglePermission(permission.key, invitePermissions, setInvitePermissions)}
                     />
                   </div>
                 ))}
               </div>
-            </div>
+            </fieldset>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowInvite(false)}>
