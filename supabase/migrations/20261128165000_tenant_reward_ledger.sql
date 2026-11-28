@@ -35,7 +35,7 @@ revoke all on function private.reward_tenant_active(uuid) from public,anon,authe
 create function private.capture_tenant_reward() returns trigger language plpgsql security definer set search_path='' as $$
 declare p text; r public.tenant_reward_packages%rowtype;
 begin
- if current_setting('role',true) is distinct from 'service_role' or new.payment_source not in ('ussd_online','sms_offline') or new.is_manual is true or new.tx_id is null or btrim(new.tx_id)='' or new.selling_price<=0 or not private.reward_tenant_active(new.tenant_id) then return new; end if;
+ if current_setting('role',true) is distinct from 'service_role' or coalesce(new.payment_source,'') not in ('ussd_online','sms_offline') or new.is_manual is true or new.tx_id is null or btrim(new.tx_id)='' or new.selling_price<=0 or not private.reward_tenant_active(new.tenant_id) then return new; end if;
  p:=regexp_replace(coalesce(new.customer_phone,''),'[^0-9]','','g'); if length(p)=12 and left(p,3)='252' then p:=substring(p from 4);end if;
  if p !~ '^[0-9]{9}$' then return new;end if;
  select * into r from public.tenant_reward_packages where tenant_id=new.tenant_id and package_id=new.package_id and points>0;
@@ -81,7 +81,7 @@ revoke all on function private.settle_tenant_reward() from public,anon,authentic
 create trigger settle_tenant_reward after update of delivery_status,status on public.orders for each row when(new.delivery_status='delivered') execute function private.settle_tenant_reward();
 create function private.reward_admin(p_action text,p_phone text default null,p_order uuid default null,p_request uuid default null,p_points int default null,p_kind text default null,p_amount numeric default null,p_package uuid default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare tid uuid:=public.current_request_tenant_id(); uid uuid:=auth.uid(); e private.tenant_reward_earnings%rowtype; old private.tenant_reward_payouts%rowtype;
+declare tid uuid:=public.current_request_tenant_id(); uid uuid:=auth.uid(); earning_row private.tenant_reward_earnings%rowtype; old private.tenant_reward_payouts%rowtype;
  pkg public.data_packages_config%rowtype; provider text; tpl text; pin text; code text; cost text; oid uuid; available bigint; token uuid; slot int;
 begin
  if tid is null or uid is null or not private.shop_owner(tid) or not private.reward_tenant_active(tid) then raise exception 'Rewards permission denied' using errcode='42501';end if;
@@ -97,10 +97,10 @@ begin
  insert into private.tenant_reward_access(tenant_id,phone) values(tid,p_phone) on conflict(tenant_id,phone) do update set token=gen_random_uuid() returning tenant_reward_access.token into token;
  return jsonb_build_object('token',token);
  elsif p_action='approve' then
- select * into e from private.tenant_reward_earnings where tenant_id=tid and phone=p_phone and order_id=p_order for update;
+ select * into earning_row from private.tenant_reward_earnings where tenant_id=tid and phone=p_phone and order_id=p_order for update;
  if not found then raise exception 'Order not eligible';end if;
- if e.status='earned' then return jsonb_build_object('status','earned');end if;
- if not exists(select 1 from public.orders o join public.payment_receipts r on r.tenant_id=o.tenant_id and r.matched_order_id=o.id where o.tenant_id=tid and o.id=p_order and o.delivery_status='delivered' and o.tx_id=e.tx_id and r.status='matched' and r.amount=o.selling_price) then raise exception 'Verified payment and delivery required';end if;
+ if earning_row.status='earned' then return jsonb_build_object('status','earned');end if;
+ if not exists(select 1 from public.orders o join public.payment_receipts r on r.tenant_id=o.tenant_id and r.matched_order_id=o.id where o.tenant_id=tid and o.id=p_order and o.delivery_status='delivered' and o.tx_id=earning_row.tx_id and r.status='matched' and r.amount=o.selling_price) then raise exception 'Verified payment and delivery required';end if;
  update private.tenant_reward_earnings set status='earned',approved_by=uid,approved_at=now() where tenant_id=tid and order_id=p_order;
  return jsonb_build_object('status','earned');
  elsif p_action='cancel' then

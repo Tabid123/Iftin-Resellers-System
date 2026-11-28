@@ -1,3 +1,4 @@
+import {CustomerRewards} from '@/components/rewards/CustomerRewards';
 import ShopBanner from '@/components/shop/ShopBanner';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from "@/lib/router-compat";
@@ -206,7 +207,7 @@ const ProviderSelection = () => {
           <h1 className="truncate text-xl font-extrabold text-accent">
             {brandName}
           </h1>
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2.5"><CustomerRewards announce/>
             <Button
               type="button"
               variant="ghost"

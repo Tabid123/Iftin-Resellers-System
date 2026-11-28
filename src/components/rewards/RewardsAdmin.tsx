@@ -1,3 +1,4 @@
+import {RewardLedgerAdmin} from './RewardLedgerAdmin';
 import { useState } from 'react';
 import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { useTenant } from '@/contexts/TenantContext';
@@ -17,5 +18,5 @@ export default function RewardsAdmin(){
  const {tenant}=useTenant();const id=tenant?.id;const [search,setSearch]=useState('');
  const q=useQuery({queryKey:['reward-rules',id],enabled:!!id,queryFn:async()=>{const [p,r]=await Promise.all([supabase.from('data_packages_config').select('id,package_name,data_amount,selling_price').eq('tenant_id',id!).eq('is_active',true).eq('is_discovery_root',false).order('package_name'),(supabase as any).from('tenant_reward_packages').select('package_id,points,reward_value,unit').eq('tenant_id',id)]);if(p.error||r.error)throw p.error||r.error;return {packages:(p.data??[]) as Package[],rules:(r.data??[]) as Rule[]};}});
  if(!id)return null;
- return <section className="space-y-3"><h2 className="font-bold">Rewards — Package Settings</h2><p className="text-sm text-muted-foreground">Deji points-ka iyo qiimahooda xirmo kasta. Bixinta iyo ururinta points-ka weli kuma jiraan qeybtaan.</p><input placeholder="Raadi xirmo..." value={search} onChange={e=>setSearch(e.target.value)} className="w-full rounded-lg border p-3 bg-background"/>{q.isLoading&&<p>Loading...</p>}{q.isError&&<p className="text-destructive">Xogta lama helin.</p>}{q.data?.packages.filter(p=>(p.package_name+' '+p.data_amount).toLowerCase().includes(search.toLowerCase())).map(p=><PackageRule key={id+':'+p.id} pkg={p} rule={q.data.rules.find(r=>r.package_id===p.id)} tenantId={id}/>)}</section>;
+ return <section className="space-y-3"><RewardLedgerAdmin key={id} tenantId={id}/><h2 className="font-bold">Rewards — Package Settings</h2><p className="text-sm text-muted-foreground">Deji points-ka iyo qiimahooda xirmo kasta.</p><input placeholder="Raadi xirmo..." value={search} onChange={e=>setSearch(e.target.value)} className="w-full rounded-lg border p-3 bg-background"/>{q.isLoading&&<p>Loading...</p>}{q.isError&&<p className="text-destructive">Xogta lama helin.</p>}{q.data?.packages.filter(p=>(p.package_name+' '+p.data_amount).toLowerCase().includes(search.toLowerCase())).map(p=><PackageRule key={id+':'+p.id} pkg={p} rule={q.data.rules.find(r=>r.package_id===p.id)} tenantId={id}/>)}</section>;
 }

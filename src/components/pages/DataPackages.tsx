@@ -1,3 +1,4 @@
+import {useRewardPackagePoints} from '@/components/rewards/CustomerRewards';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useLocation } from "@/lib/router-compat";
 import { getCategoryIntent } from '@/lib/categoryIntent';
@@ -51,6 +52,7 @@ const DataPackages = () => {
   const selectedCategoryId = location.state?.selectedCategoryId || categoryIntent?.id || '';
   const { isReallyOnline } = useConnectivity();
   const tenantState = useTenant();
+  const rewardPoints=useRewardPackagePoints();
   const brandName = (tenantState as any).tenant?.name || 'App';
   const workspaceId = (tenantState as any).tenant?.id ?? null;
   
@@ -690,7 +692,7 @@ const DataPackages = () => {
           >
             <div className="flex justify-between items-start mb-2">
               <div className="flex-1">
-                <h3 className="text-lg font-semibold text-foreground">{pkg.package_name}</h3>
+                <h3 className="text-lg font-semibold text-foreground">{pkg.package_name}</h3>{rewardPoints[pkg.id]>0&&<span className="inline-block rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-xs font-bold">+{rewardPoints[pkg.id]} Points</span>}
               </div>
               <div className="text-right">
                 {pkg.hide_cost_price === false && pkg.cost_price !== null && pkg.cost_price !== undefined && (
