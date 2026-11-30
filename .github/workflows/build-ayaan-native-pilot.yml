@@ -1,0 +1,43 @@
+name: Build Ayaan native pilot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/native-tenant-ayaan]
+    paths:
+      - "tenant-android/**"
+      - ".github/workflows/build-ayaan-native-pilot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Package the Ayaan storefront
+        env:
+          TENANT_SLUG: ayaan
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          node scripts/generate-tenant-offline-bootstrap.mjs
+          node tenant-android/prepare-pilot-assets.mjs
+      - name: Build test APK
+        run: bash android-app/gradlew -p tenant-android :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ayaan-native-pilot
+          path: tenant-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
