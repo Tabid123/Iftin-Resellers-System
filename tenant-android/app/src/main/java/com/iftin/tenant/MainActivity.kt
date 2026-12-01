@@ -34,15 +34,29 @@ class MainActivity : ComponentActivity() {
                         if (initial == null) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             while (isActive) {
-                                catalog?.let { Storefront(it) }
-
+                                val current = catalog ?: break
+                                val updated = withContext(Dispatchers.IO) {
+                                    try {
+                                        refresh(current)
+                                    } catch (_: IOException) {
+                                        null
+                                    } catch (_: org.json.JSONException) {
+                                        null
+                                    }
+                                }
+                                if (updated != null) catalog = updated
+                                delay(15_000)
+                            }
+                        }
+                    }
+                    catalog?.let { Storefront(it) }
                 }
             }
         }
     }
 
     private fun readCatalog(): JSONObject? {
-        val cached = getPreferences(MODE_PRIVATE).getString("catalog", null)
+        val cached = getPreferences(MODE_PRIVATE).getString("catalog-v2", null)
         if (cached != null) {
             try {
                 return JSONObject(cached)
@@ -91,7 +105,7 @@ class MainActivity : ComponentActivity() {
                 .put("promotional_text", it.optString("promotional_text"))
         })).put("packages", packages)
         if (updated.toString() == current.toString()) return null
-        getPreferences(MODE_PRIVATE).edit().putString("catalog", updated.toString()).apply()
+        getPreferences(MODE_PRIVATE).edit().putString("catalog-v2", updated.toString()).apply()
         return updated
     }
 
