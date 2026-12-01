@@ -32,7 +32,18 @@ internal fun CustomerOrders(tenant: String) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (registered != null) {
             Text("+252 " + registered, style = MaterialTheme.typography.titleLarge)
-            Text("Taariikhda dalabyada waxay u baahan tahay xaqiijinta lahaanshaha lambarka.")
+            val sender = registered.orEmpty()
+            val orders = nativePurchases(LocalContext.current, tenant).rows().filter { it.optString("sender_phone") == sender }
+            if (orders.isEmpty()) Text("Weli dalab qalabkan lagama samayn.")
+            orders.forEach { order ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(order.optString("package_name"), style = MaterialTheme.typography.titleMedium)
+                        Text("+252 " + order.optString("receiver_phone"))
+                        Text(order.optString("note"))
+                    }
+                }
+            }
             TextButton(onClick = {
                 prefs.edit().remove(tenant).apply()
                 registered = null

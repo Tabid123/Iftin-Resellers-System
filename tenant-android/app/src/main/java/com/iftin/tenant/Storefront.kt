@@ -127,7 +127,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments) } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, offline) } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
@@ -235,11 +235,11 @@ private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Un
 }
 
 @Composable
-private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray) {
+private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean) {
     val tenant = catalog.getJSONObject("tenant")
     val methods by produceState(emptyList<JSONObject>(), tenant.getString("id")) {
         value = withContext(Dispatchers.IO) {
-            try { loadPayments(tenant).rows() }
+            try { if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") } else loadPayments(tenant).rows() }
             catch (_: java.io.IOException) { emptyList() }
             catch (_: org.json.JSONException) { emptyList() }
         }
@@ -269,8 +269,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         if (message.isNotBlank()) Text(message)
     }
     if (selected != null) {
-        var sender by rememberSaveable(methodId) { mutableStateOf("") }
-        var receiver by rememberSaveable(methodId) { mutableStateOf("") }
+        var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "sender") else "") }
+        var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else "") }
         var review by rememberSaveable(methodId) { mutableStateOf(false) }
         AlertDialog(
             containerColor = Color.White,
@@ -322,11 +322,13 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             }
                             else {
                                 val dial = withContext(Dispatchers.IO) {
-                                    prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver)
+                                    if (offline) queueNativeOffline(context, tenant.getString("id"), providerId, pack, selected, sender, receiver)
+                                    else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver)
                                 }
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
                                 "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
                             }
+                            if (!offline) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt)
                             message = receipt
                             methodId = null
                         } catch (_: android.content.ActivityNotFoundException) {

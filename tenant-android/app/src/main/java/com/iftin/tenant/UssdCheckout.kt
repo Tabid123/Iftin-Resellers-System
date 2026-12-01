@@ -38,6 +38,24 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
     if (amount == null || shown == null || amount.signum() <= 0 || amount.compareTo(shown) != 0) {
         throw IOException("Qiimaha xirmada ayaa is beddelay. Dib u fur xirmada.")
     }
+    val dial = buildNativeDial(payment, amount)
+    val paymentName = payment.getString("provider_name")
+    val filters = mapOf("sender_phone" to sender, "receiver_phone" to receiver, "package_id" to id,
+        "expected_amount" to amount.toPlainString(), "payment_provider" to paymentName, "status" to "pending")
+        .entries.joinToString("&") { (key, value) -> "$key=eq." + Uri.encode(value) }
+    val since = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("UTC")
+    }.format(java.util.Date(System.currentTimeMillis() - 600_000))
+    if (JSONArray(request("pending_online_payments?select=id&$filters&created_at=gte.${Uri.encode(since)}&limit=1")).length() == 0) {
+        val order = JSONObject().put("sender_phone", sender).put("receiver_phone", receiver)
+            .put("verified_phone", "").put("provider_id", provider).put("package_id", id)
+            .put("payment_provider", paymentName).put("expected_amount", amount.toDouble()).put("status", "pending")
+        request("pending_online_payments", JSONArray().put(order))
+    }
+    return dial
+}
+
+internal fun buildNativeDial(payment: JSONObject, amount: java.math.BigDecimal): String {
     val precise = amount.stripTrailingZeros()
     if (precise.scale() > 2) throw IOException("Qiimahan laguma bixin karo USSD.")
     val dialAmount = if (precise.scale() <= 0) precise.toPlainString()
@@ -59,19 +77,6 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
         prefixPattern.matches(template) -> template.trimEnd('*') + suffix
         prefixPattern.matches(prefix) -> prefix.trimEnd('*') + suffix
         else -> throw IOException("USSD-ka habkan lama dejin.")
-    }
-    val paymentName = payment.getString("provider_name")
-    val filters = mapOf("sender_phone" to sender, "receiver_phone" to receiver, "package_id" to id,
-        "expected_amount" to amount.toPlainString(), "payment_provider" to paymentName, "status" to "pending")
-        .entries.joinToString("&") { (key, value) -> "$key=eq." + Uri.encode(value) }
-    val since = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
-        timeZone = java.util.TimeZone.getTimeZone("UTC")
-    }.format(java.util.Date(System.currentTimeMillis() - 600_000))
-    if (JSONArray(request("pending_online_payments?select=id&$filters&created_at=gte.${Uri.encode(since)}&limit=1")).length() == 0) {
-        val order = JSONObject().put("sender_phone", sender).put("receiver_phone", receiver)
-            .put("verified_phone", "").put("provider_id", provider).put("package_id", id)
-            .put("payment_provider", paymentName).put("expected_amount", amount.toDouble()).put("status", "pending")
-        request("pending_online_payments", JSONArray().put(order))
     }
     return dial
 }

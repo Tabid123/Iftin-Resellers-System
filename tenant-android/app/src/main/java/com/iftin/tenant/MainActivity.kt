@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                                 val current = catalog ?: break
                                 val updated = withContext(Dispatchers.IO) {
                                     try {
+                                        syncNativeOffline(this@MainActivity, current.getJSONObject("tenant").getString("id"))
                                         refresh(current, activeProvider)
                                     } catch (_: IOException) {
                                         null
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
                                     catalog = updated
                                     withContext(Dispatchers.IO) {
                                         getPreferences(MODE_PRIVATE).edit()
-                                            .putString("catalog-profile-v1", updated.toString()).apply()
+                                            .putString("catalog-offline-v1", updated.toString()).apply()
                                     }
                                 }
                                 delay(15_000)
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readCatalog(): JSONObject? {
-        val cached = getPreferences(MODE_PRIVATE).getString("catalog-profile-v1", null)
+        val cached = getPreferences(MODE_PRIVATE).getString("catalog-offline-v1", null)
         if (cached != null) {
             try {
                 return JSONObject(cached)

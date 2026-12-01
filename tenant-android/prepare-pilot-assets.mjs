@@ -26,7 +26,7 @@ const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([prov
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
-await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay }) => ({ id, provider_name, provider_logo, is_waafipay })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
+await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
 
 await cp('public/storage/logos', output + '/logos', { recursive: true });
