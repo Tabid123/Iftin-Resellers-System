@@ -267,11 +267,19 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     if (selected != null) {
         var sender by rememberSaveable(methodId) { mutableStateOf("") }
         var receiver by rememberSaveable(methodId) { mutableStateOf("") }
+        var review by rememberSaveable(methodId) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { if (!busy) methodId = null },
-            title = { Text(selected.optString("provider_name"), fontSize = 18.sp) },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(16.dp),
+            onDismissRequest = { if (!busy) { if (review) review = false else methodId = null } },
+            title = { Text(if (review) "XAQIIJIN IIBSI" else selected.optString("provider_name"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = if (review) FontWeight.Bold else FontWeight.Medium, fontSize = if (review) 20.sp else 18.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (review) {
+                        PackageCard(pack, brand)
+                        CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender)
+                        CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver)
+                    } else {
                     OutlinedTextField(
                         value = sender, onValueChange = { sender = it.filter { char -> char in '0'..'9' }.take(9) },
                         label = { Text("Gali Lambarka aad lacagta ka direyso") }, prefix = { Text("+252") },
@@ -284,13 +292,15 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(), singleLine = true
                     )
-                    Text(pack.getString("package_name") + " · $" + pack.getString("selling_price"), fontSize = 16.sp)
+                    }
                     if (message.isNotBlank()) Text(message)
                 }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { methodId = null }) { Text("Cancel") } },
+            dismissButton = { OutlinedButton(enabled = !busy, onClick = { if (review) review = false else methodId = null }) { Text(if (review) "Dib u noqo" else "Cancel") } },
             confirmButton = { Button(enabled = !busy && sender.length == 9 && receiver.length in 7..9, onClick = {
-                if (!busy) {
+                if (!review) {
+                    review = true
+                } else if (!busy) {
                     busy = true
                     message = ""
                     scope.launch {
@@ -316,8 +326,17 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         } finally { busy = false }
                     }
                 }
-            }) { Text(if (busy) "Sug…" else "Pay Now") } }
+            }) { Text(if (busy) "Sug…" else if (review) "Xaqiiji" else "Pay Now") } }
         )
+    }
+}
+
+@Composable
+private fun CheckoutNumber(label: String, phone: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = Color(0xFF625E6B), fontSize = 12.sp)
+        Text("+252-$phone", Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFFF4F2F6)).padding(12.dp), fontWeight = FontWeight.Bold, fontSize = 18.sp)
     }
 }
 
