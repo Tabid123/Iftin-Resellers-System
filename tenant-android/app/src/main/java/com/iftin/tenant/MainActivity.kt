@@ -2,24 +2,12 @@ package com.iftin.tenant
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +27,6 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
-                    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
 
                     LaunchedEffect(Unit) {
                         val initial = withContext(Dispatchers.IO) { readCatalog() }
@@ -47,53 +34,8 @@ class MainActivity : ComponentActivity() {
                         if (initial == null) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             while (isActive) {
-                                val current = catalog ?: break
-                                val updated = withContext(Dispatchers.IO) {
-                                    try {
-                                        refresh(current)
-                                    } catch (_: IOException) {
-                                        null
-                                    } catch (_: org.json.JSONException) {
-                                        null
-                                    }
-                                }
-                                if (updated != null) catalog = updated
-                                delay(15_000)
-                            }
-                        }
-                    }
+                                catalog?.let { Storefront(it) }
 
-                    val current = catalog
-                    val providers = current?.optJSONArray("providers").rows()
-                    val selected = providers.firstOrNull { it.getString("id") == selectedId }
-                    BackHandler(selectedId != null) { selectedId = null }
-                    Column(Modifier.fillMaxSize().padding(20.dp)) {
-                        Text(
-                            current?.getJSONObject("tenant")?.optString("name") ?: "Ayaan Data",
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        if (selected != null) {
-                            TextButton(onClick = { selectedId = null }) { Text("Shirkadaha") }
-                            Text(selected.getString("provider_name"), style = MaterialTheme.typography.titleLarge)
-                        }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (selected == null) {
-                                items(providers, key = { it.getString("id") }) { provider ->
-                                    Button(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        onClick = { selectedId = provider.getString("id") }
-                                    ) { Text(provider.getString("provider_name")) }
-                                }
-                            } else {
-                                val packages = current?.optJSONObject("packages")
-                                    ?.optJSONArray(selected.getString("id")).rows()
-                                items(packages, key = { it.getString("id") }) { pack ->
-                                    Text(pack.getString("package_name"), style = MaterialTheme.typography.titleMedium)
-                                    Text("${pack.optString("data_amount")} · ${pack.optString("validity_days")} · $${pack.optString("selling_price")}")
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -120,8 +62,17 @@ class MainActivity : ComponentActivity() {
         val tenant = current.getJSONObject("tenant")
         val providers = rpc(settings, tenant, "get_active_providers", JSONObject())
         val packages = JSONObject()
+        val categories = JSONArray()
         for (provider in providers.rows()) {
             val id = provider.getString("id")
+            val providerCategories = rpc(settings, tenant, "get_active_categories", JSONObject().put("p_provider_id", id))
+            for (category in providerCategories.rows()) {
+                val previous = current.optJSONArray("categories").rows().firstOrNull { it.optString("id") == category.optString("id") }
+                if (previous != null && previous.optString("category_image").startsWith("/offline-assets/")) {
+                    category.put("category_image", previous.optString("category_image"))
+                }
+                categories.put(category)
+            }
             val rows = rpc(settings, tenant, "get_public_packages", JSONObject().put("p_provider_id", id))
             packages.put(id, JSONArray(rows.rows().map { pack ->
                 JSONObject().put("id", pack.getString("id"))
@@ -129,10 +80,15 @@ class MainActivity : ComponentActivity() {
                     .put("data_amount", pack.optString("data_amount"))
                     .put("validity_days", pack.optString("validity_days"))
                     .put("selling_price", pack.optString("selling_price"))
+                    .put("category_id", pack.optString("category_id"))
+                    .put("connection_type_label", pack.optString("connection_type_label"))
             }))
         }
-        val updated = JSONObject().put("tenant", tenant).put("providers", JSONArray(providers.rows().map {
+        val updated = JSONObject(current.toString()).put("categories", categories).put("tenant", tenant).put("providers", JSONArray(providers.rows().map {
+            val previous = current.optJSONArray("providers").rows().firstOrNull { old -> old.optString("id") == it.optString("id") }
             JSONObject().put("id", it.getString("id")).put("provider_name", it.getString("provider_name"))
+                .put("provider_logo", previous?.optString("provider_logo") ?: it.optString("provider_logo"))
+                .put("promotional_text", it.optString("promotional_text"))
         })).put("packages", packages)
         if (updated.toString() == current.toString()) return null
         getPreferences(MODE_PRIVATE).edit().putString("catalog", updated.toString()).apply()
@@ -162,5 +118,5 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun JSONArray?.rows(): List<JSONObject> =
+internal fun JSONArray?.rows(): List<JSONObject> =
     if (this == null) emptyList() else List(length()) { getJSONObject(it) }

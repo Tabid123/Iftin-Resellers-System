@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
 if (snapshot.tenant.slug !== 'ayaan') throw new Error('Expected the Ayaan Data storefront');
@@ -18,13 +18,16 @@ if (!publicKey.startsWith('sb_publishable_')) {
 }
 
 const { id, name } = snapshot.tenant;
-const providers = snapshot.providers.map(({ id, provider_name }) => ({ id, provider_name }));
+const providers = snapshot.providers.map(({ id, provider_name, provider_logo, promotional_text }) => ({ id, provider_name, provider_logo, promotional_text }));
 const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([providerId, rows]) => [
   providerId,
-  rows.map(({ id, package_name, data_amount, validity_days, selling_price }) =>
-    ({ id, package_name, data_amount, validity_days, selling_price })),
+  rows.map(({ id, package_name, data_amount, validity_days, selling_price, category_id, connection_type_label }) =>
+    ({ id, package_name, data_amount, validity_days, selling_price, category_id, connection_type_label })),
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
-await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name }, providers, packages }));
+await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
+
+await cp('public/storage/logos', output + '/logos', { recursive: true });
+await cp('public/offline-assets/tenant-bootstrap', output + '/offline-assets/tenant-bootstrap', { recursive: true });
