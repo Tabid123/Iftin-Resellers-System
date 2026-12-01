@@ -1817,11 +1817,15 @@ class UssdDialerService : Service() {
                 ussdToDial = order.ussdCode
             }
 
-            val success = dialUssdCode(ussdToDial, order.receiverPhone, order.packageCode, orderProvider, order.simSlot)
+            // Luubaan's direct Somtel orders use the same dialog capture for every package.
+            // Existing interactive menu flows and other tenants keep their current routing.
+            val useDirectSomtelDialog = !isFlow870 && orderProvider.equals("somtel", ignoreCase = true) &&
+                com.iftin.resellers.auth.AuthRepository(applicationContext).getTenantId() == "89221670-1db5-4eba-bcf9-7713c35944a1"
+            val success = dialUssdCode(ussdToDial, order.receiverPhone, order.packageCode, orderProvider, order.simSlot, useDirectSomtelDialog)
             
             if (success) {
                 // Get the captured USSD response from AccessibilityService
-                var ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870)
+                var ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870 || useDirectSomtelDialog)
                 var providerResponse = ussdResponse ?: ""
                 
                 android.util.Log.d("UssdDialer", "📝 Captured USSD response: ${ussdResponse?.take(100) ?: "none"}")
@@ -1829,7 +1833,7 @@ class UssdDialerService : Service() {
                 // Client-side keyword detection before reporting status
                 var responseText = providerResponse.lowercase()
                 val successKeywords = listOf(
-                    "ugu shubtay", "ku guulaysatay", "u wareejiso", "u dirto",
+                    "ugu shubtay", "ku guulaysatay", "ku guuleysatay", "u wareejiso", "u dirto",
                     "haraagaagu waa", "transcation id", "transaction id", "jeeb",
                     "dhammays", "abaal", "e-voucher"
                 )
@@ -1859,7 +1863,7 @@ class UssdDialerService : Service() {
                 if (responseText.isEmpty()) {
                     android.util.Log.d("UssdDialer", "⏳ No USSD response yet - waiting extra 5s for late callback...")
                     delay(5000)
-                    ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870)
+                    ussdResponse = getLastUssdResponse(preferFinalResult = isFlow870 || useDirectSomtelDialog)
                     providerResponse = ussdResponse ?: ""
                     responseText = providerResponse.lowercase()
                     hasSuccess = successKeywords.any { responseText.contains(it) }
@@ -2258,7 +2262,8 @@ class UssdDialerService : Service() {
         receiverPhone: String,
         packageCode: String?,
         provider: String,
-        simSlot: Int? = null
+        simSlot: Int? = null,
+        directSomtelDialog: Boolean = false
     ): Boolean {
         try {
             // BADBAADO: waxa ka dambeeya "|" waa menu path (tus. "*101#|Menu1,Menu2") —
@@ -2286,6 +2291,11 @@ class UssdDialerService : Service() {
             
             android.util.Log.d("UssdDialer", "🎯 Using subscriptionId: $subscriptionId")
             
+            if (directSomtelDialog) {
+                // Choose the dialog path BEFORE dispatch, never re-dial after a silent timeout.
+                return dialUssdViaIntent(finalUssd, subscriptionId, provider, directCarrierCapture = true)
+            }
+
             // 🔇 TRY SILENT USSD FIRST (Android 8.0+)
             // Flow *870* waa interactive menu flow; silent USSD ma geli karo menu-yada,
             // sidaas darteed mar walba u isticmaal dialog fallback si AccessibilityService u doorto menu-ga admin-ka.
@@ -2437,7 +2447,8 @@ class UssdDialerService : Service() {
     private suspend fun dialUssdViaIntent(
         finalUssd: String,
         subscriptionId: Int,
-        provider: String
+        provider: String,
+        directCarrierCapture: Boolean = false
     ): Boolean {
         try {
             android.util.Log.d("UssdDialer", "📞 Using Intent.ACTION_CALL fallback...")
@@ -2485,6 +2496,39 @@ class UssdDialerService : Service() {
             // taasi waa sababta "Connection problem or invalid MMI code".
             try { UssdAccessibilityService.closeUssdSession() } catch (_: Exception) {}
             delay(700)
+
+            if (directCarrierCapture) {
+                val started = withContext(Dispatchers.Main) {
+                    UssdAccessibilityService.startDirectCarrierCapture()
+                }
+                if (!started) {
+                    android.util.Log.e("UssdDialer", "Accessibility service is not connected; direct Somtel dialog cannot be captured")
+                    return false
+                }
+                // The same live capture handles all direct Somtel packages. No MMI re-dial.
+                try {
+                    ussdPrefs.edit()
+                        .remove(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT)
+                        .remove(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT_TIME)
+                        .apply()
+                    launch()
+                    var elapsed = 0L
+                    while (elapsed < 70_000L) {
+                        delay(250L)
+                        elapsed += 250L
+                        if (!ussdPrefs.getString(UssdAccessibilityService.KEY_LAST_USSD_FINAL_RESULT, "").isNullOrBlank()) {
+                            delay(500L)
+                            break
+                        }
+                    }
+                    return true
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        UssdAccessibilityService.stopDirectCarrierCapture()
+                        ussdPrefs.edit().putBoolean(UssdAccessibilityService.KEY_EXPECTING_USSD, false).apply()
+                    }
+                }
+            }
 
             launch()
             android.util.Log.d("UssdDialer", "📞 USSD dialed via Intent.ACTION_CALL")

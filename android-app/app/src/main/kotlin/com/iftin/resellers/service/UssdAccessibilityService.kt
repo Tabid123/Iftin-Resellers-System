@@ -117,6 +117,13 @@ class UssdAccessibilityService : AccessibilityService() {
             instance?.closeCurrentUssdSession()
         }
 
+        // Called on the main thread by the dialer; never starts a second USSD request.
+        fun startDirectCarrierCapture(): Boolean = instance?.beginDirectCarrierCapture() ?: false
+
+        fun stopDirectCarrierCapture() {
+            instance?.endDirectCarrierCapture()
+        }
+
         @Volatile
         var heldMenuLive: String? = null
             private set
@@ -160,6 +167,62 @@ class UssdAccessibilityService : AccessibilityService() {
     private var flowWatcherRunnable: Runnable? = null
     private var flowWatcherAttempts = 0
     private var lastNoMatchLogTime = 0L
+    private var directCarrierCaptureActive = false
+    private var directCarrierWatcher: Runnable? = null
+
+    private fun beginDirectCarrierCapture(): Boolean {
+        endDirectCarrierCapture()
+        multiDialogRunnable?.let { handler.removeCallbacks(it) }
+        multiDialogRunnable = null
+        directCarrierCaptureActive = true
+        val watcher = object : Runnable {
+            override fun run() {
+                if (!directCarrierCaptureActive) return
+                captureDirectCarrierResult(null)
+                if (directCarrierCaptureActive) handler.postDelayed(this, 250L)
+            }
+        }
+        directCarrierWatcher = watcher
+        handler.postDelayed(watcher, 250L)
+        return true
+    }
+
+    private fun endDirectCarrierCapture() {
+        directCarrierCaptureActive = false
+        directCarrierWatcher?.let { handler.removeCallbacks(it) }
+        directCarrierWatcher = null
+    }
+
+    private fun captureDirectCarrierResult(event: AccessibilityEvent?) {
+        if (!directCarrierCaptureActive) return
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            event?.source?.let { roots.add(it) }
+            rootInActiveWindow?.let { roots.add(it) }
+            for (window in windows) window.root?.let { roots.add(it) }
+            for (root in roots) {
+                val pkg = root.packageName?.toString().orEmpty()
+                if (USSD_PACKAGES.none { pkg == it }) continue
+                val text = extractDialogText(root).orEmpty()
+                if (isKeyboardRoot(root, text) || hasVisibleEditableNode(root) ||
+                    !SomtelDialogResult.isCarrierResult(text)) continue
+                // Preserve the result BEFORE dismissing it, and never overwrite the first
+                // terminal result with a generic OK or a subsequent system window.
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                if (prefs.getString(KEY_LAST_USSD_FINAL_RESULT, "").isNullOrBlank()) {
+                    saveFinalUssdResult(text)
+                }
+                if (hasTerminalResultButton(root)) {
+                    clickButtonLikeByLabel(root, TERMINAL_RESULT_BUTTONS)
+                }
+                return
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Direct carrier result scan failed: ${e.message}")
+        } finally {
+            roots.forEach { try { it.recycle() } catch (_: Exception) {} }
+        }
+    }
 
     /**
      * Safe pre-dial cleanup. Do exactly ONE BACK action and never click an arbitrary button.
@@ -206,6 +269,10 @@ class UssdAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (directCarrierCaptureActive) {
+            captureDirectCarrierResult(event)
+            return
+        }
         
         val packageName = event.packageName?.toString() ?: return
         
@@ -300,6 +367,7 @@ class UssdAccessibilityService : AccessibilityService() {
     }
 
     private fun tryClickConfirmButton(event: AccessibilityEvent?) {
+        if (directCarrierCaptureActive) return
         if (holdAwaitingSelection) {
             Log.d(TAG, "⏸️ [Hold] Gujis la diiday (Send/OK) — xulasho la sugayo")
             return
