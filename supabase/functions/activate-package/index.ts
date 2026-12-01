@@ -1472,6 +1472,35 @@ serve(async (req) => {
       }
       const currentAttempts = ((existingAttempts?.attempts as number | null) ?? 0);
 
+      // The installed agent may report a timeout well before Somtel sends its
+      // actual receipt. Keep the existing processing lease (and one-send lock)
+      // instead of exposing premature manual verification. The SMS route will
+      // complete the queue immediately on matching evidence. The existing 90s
+      // database lease still expires genuinely unanswered deliveries.
+      const holdSomtelCallback = tenantId === '89221670-1db5-4eba-bcf9-7713c35944a1' &&
+        String(existingQueue.provider_name || '').trim().toLowerCase() === 'somtel' &&
+        wasDispatched && existingQueue.status === 'processing' &&
+        !!existingQueue.processing_started_at && !requiresLateEvidence &&
+        !providerIndicatesFailure && !providerIndicatesSuccess &&
+        (status === 'timeout' || !text.trim() || somtelAndroidMmiNoise);
+      if (holdSomtelCallback) {
+        const { error: holdError } = await supabase.from('delivery_queue')
+          .update({
+            last_attempt_at: new Date().toISOString(),
+            attempts: Math.max(currentAttempts, 1),
+            error_message: 'Waiting for verified Somtel carrier SMS; do not resend.',
+          })
+          .eq('id', queueId).eq('tenant_id', tenantId).eq('android_device_id', deviceId)
+          .eq('status', 'processing');
+        if (holdError) throw holdError;
+        // Close the race where the SMS was received just before the callback.
+        await reconcileLubaanSomtelReceipts(supabase, tenantId, deviceId);
+        const { data: current, error: currentError } = await supabase.from('delivery_queue')
+          .select('status').eq('id', queueId).eq('tenant_id', tenantId).maybeSingle();
+        if (currentError) throw currentError;
+        return json({ success: true, normalizedStatus: current?.status || 'processing' });
+      }
+
       // ===== SMS DEDUCTION RECLASSIFICATION =====
       // If Android reports timeout with no provider response, check sms_logs for a recent
       // deduction SMS (e.g., "ugu shubtay 252...") matching the receiver phone.
