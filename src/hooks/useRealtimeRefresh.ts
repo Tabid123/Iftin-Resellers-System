@@ -55,6 +55,8 @@ export function useRealtimeRefresh(
 ) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstLoad = useRef(true);
+  const refreshRef = useRef(onRefresh);
+  refreshRef.current = onRefresh;
   const optionsRef = useRef(options);
   optionsRef.current = options; // always latest
 
@@ -71,7 +73,7 @@ export function useRealtimeRefresh(
 
     const handleChange = (payload: any, table: string) => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => onRefresh(), debounceMs);
+      timerRef.current = setTimeout(() => refreshRef.current(), debounceMs);
 
       const currentOptions = optionsRef.current;
       const shouldNotify = currentOptions?.notify !== false;

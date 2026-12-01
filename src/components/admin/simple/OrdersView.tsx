@@ -35,7 +35,7 @@ interface OrderDetail {
   package_name: string;
   data_amount: string;
   selling_price: number;
-  cost_price: number;
+  cost_price: number | null;
   status: string;
   delivery_status: string;
   delivery_notes: string | null;
@@ -72,7 +72,10 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 export const OrdersView = ({ isSo }: { isSo: boolean }) => {
-  const { can } = useAdminPermissions();
+  const { can, fullAccess, loadingPermissions, permissionsError } = useAdminPermissions();
+  const canReadOrders = can('manage_orders');
+  const canViewProfit = can('view_profit');
+  const readTable = fullAccess ? 'orders' : 'admin_order_read';
   const [orders, setOrders] = useState<OrderDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -87,6 +90,8 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
   const [summary, setSummary] = useState({ total: 0, pending: 0, delivered: 0, failed: 0 });
 
   const loadOrders = useCallback(async () => {
+    if (loadingPermissions) return;
+    if (permissionsError || !canReadOrders) { setOrders([]); setLoading(false); return; }
     setLoading(true);
     try {
       // Match the selected local day, not just today's orders.
@@ -98,8 +103,8 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
       const to = from + ADMIN_PAGE_SIZE - 1;
 
       let ordersQuery = scoped(
-        supabase.from('orders').select(
-          'id,sender_phone,receiver_phone,customer_phone,package_name,data_amount,selling_price,cost_price,status,delivery_status,delivery_notes,created_at,delivered_at,provider_id,package_id,tenant_id',
+        supabase.from(readTable).select(
+          'id,sender_phone,receiver_phone,customer_phone,package_name,data_amount,selling_price,cost_price,status,delivery_status,delivery_notes,created_at,delivered_at,provider_id,package_id,tenant_id' + (fullAccess ? '' : ',provider_name'),
           { count: 'exact' },
         )
       ).gte('created_at', dayStartIso).lt('created_at', dayEndIso)
@@ -124,10 +129,10 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
         scoped(supabase.from('data_packages_config').select('id, selling_price, cost_price, provider_id, category_id, ussd_code, is_discovery_root')),
         scoped(supabase.from('delivery_instructions').select('package_id, category_id, provider_id, code_template')),
         scoped(supabase.from('package_delivery_rules').select('source_package_id, target_package_id, delivery_count, is_active').eq('is_active', true)),
-        scoped(supabase.from('orders').select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso)),
-        scoped(supabase.from('orders').select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso).in('delivery_status', ['pending', 'processing', 'awaiting_sms', 'verification_required'])),
-        scoped(supabase.from('orders').select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso).eq('delivery_status', 'delivered')),
-        scoped(supabase.from('orders').select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso).in('delivery_status', ['failed', 'timeout'])),
+        scoped(supabase.from(readTable).select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso)),
+        scoped(supabase.from(readTable).select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso).in('delivery_status', ['pending', 'processing', 'awaiting_sms', 'verification_required'])),
+        scoped(supabase.from(readTable).select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso).eq('delivery_status', 'delivered')),
+        scoped(supabase.from(readTable).select('id', { count: 'exact', head: true }).gte('created_at', dayStartIso).lt('created_at', dayEndIso).in('delivery_status', ['failed', 'timeout'])),
       ]);
 
       if (ordersRes.error) throw ordersRes.error;
@@ -173,7 +178,7 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
         const prov = providers.find(p => p.id === o.provider_id);
         const dev = firstDq ? devices.find(d => d.device_id === firstDq.android_device_id) : null;
         const pkg: any = packageMap.get(o.package_id);
-        const costPrice = effectiveOrderCost(o.cost_price, pkg?.cost_price);
+        const costPrice = canViewProfit ? effectiveOrderCost(o.cost_price, pkg?.cost_price) : null;
         const isDirectFlow = Boolean(
           pkg && (
             pkg.is_discovery_root ||
@@ -190,7 +195,7 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
         return {
           ...o,
           cost_price: costPrice,
-          provider_name: prov?.provider_name || 'Unknown',
+          provider_name: o.provider_name || prov?.provider_name || 'Unknown',
           evoucher_rate: prov?.evoucher_rate || 0,
           is_direct_flow: isDirectFlow,
           bundle_profit: bundleProfitBySource.has(o.package_id) ? bundleProfitBySource.get(o.package_id)! : null,
@@ -206,15 +211,21 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
     } finally {
       setLoading(false);
     }
-  }, [filter, page, search, selectedDate]);
+  }, [filter, page, search, selectedDate, loadingPermissions, permissionsError, canReadOrders, canViewProfit, fullAccess, readTable]);
   useEffect(() => { loadOrders(); }, [loadOrders]);
-  useRealtimeRefresh(['orders', 'delivery_queue'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useRealtimeRefresh(loadingPermissions || !canReadOrders ? [] : ['orders', 'delivery_queue'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useEffect(() => {
+    if (loadingPermissions || !canReadOrders || fullAccess) return;
+    const timer = setInterval(() => { void loadOrders(); }, 15000);
+    return () => clearInterval(timer);
+  }, [loadingPermissions, canReadOrders, fullAccess, loadOrders]);
 
   const filtered = orders;
   useEffect(() => { setPage(0); setExpandedId(null); }, [filter, search, selectedDate]);
 
   const markDelivered = async (id: string) => {
-    await supabase.from('orders').update({ delivery_status: 'delivered', delivered_at: new Date().toISOString(), delivery_notes: 'Manually verified - OrdersView' }).eq('id', id);
+    const { data, error } = await supabase.from('orders').update({ delivery_status: 'delivered', delivered_at: new Date().toISOString(), delivery_notes: 'Manually verified - OrdersView' }).eq('id', id).select('id').maybeSingle();
+    if (error || !data) { toast.error(error?.message || (isSo ? 'Dalabka lama beddelin' : 'Order was not updated')); return; }
     toast.success(isSo ? 'Waa la dhameeyay' : 'Marked as delivered');
     loadOrders();
   };
@@ -222,7 +233,8 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
   const retryOrder = async (id: string) => {
     const order = orders.find(o => o.id === id);
     if (!order) return;
-    await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id);
+    const { data, error } = await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id).select('id').maybeSingle();
+    if (error || !data) { toast.error(error?.message || (isSo ? 'Dalabka lama beddelin' : 'Order was not updated')); return; }
     toast.success(isSo ? 'Dib loo diray' : 'Retrying...');
     loadOrders();
   };
@@ -325,7 +337,7 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
           {filtered.map((order, idx) => {
             const profit = order.bundle_profit != null
               ? Number(order.bundle_profit)
-              : calculateOrderProfit(order.selling_price, order.cost_price, order.evoucher_rate || 0, Boolean(order.is_direct_flow));
+              : calculateOrderProfit(order.selling_price, Number(order.cost_price ?? 0), order.evoucher_rate || 0, Boolean(order.is_direct_flow));
             const displayStatus = order.delivery_status || order.status;
             const isExpanded = expandedId === order.id;
             

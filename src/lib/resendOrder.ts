@@ -213,12 +213,13 @@ export async function resendOrder(order: any, newReceiverRaw: string): Promise<R
     update.customer_phone = order.customer_phone ?? phone;
   }
 
-  const { error: orderErr } = await supabase
+  const { data: updatedOrder, error: orderErr } = await supabase
     .from('orders')
     .update(update)
-    .eq('id', order.id);
+    .eq('id', order.id)
+    .select('id').maybeSingle();
 
-  if (orderErr) return { ok: false, message: orderErr.message };
+  if (orderErr || !updatedOrder) return { ok: false, message: orderErr?.message || 'Dalabka lama beddelin — dib looma dirin' };
 
   // 2) Ku dar saf cusub oo delivery_queue ah oo isku dalabka qabta.
   const { error: queueErr } = await supabase.from('delivery_queue').insert({

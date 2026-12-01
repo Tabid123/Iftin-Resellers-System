@@ -14,6 +14,7 @@ import { ResendOrderPrompt } from './ResendOrderPrompt';
 import { CompleteOrderPrompt } from './CompleteOrderPrompt';
 import { effectiveOrderCost } from '@/lib/iftinProfit';
 import { AdminPagination, ADMIN_PAGE_SIZE } from './AdminPagination';
+import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 
 const orderDisplayCost = (item: any) => effectiveOrderCost(item.cost_price, item.data_packages_config?.cost_price);
 
@@ -31,9 +32,9 @@ const attachPackageCosts = async (rows: any[]): Promise<any[]> => {
 };
 
 // ========== ORDER ACCORDION ITEM ==========
-const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, actions, onReload }: {
+const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, actions, onReload, canViewProfit }: {
   item: any; idx: number; expandedId: string | null; setExpandedId: (id: string | null) => void;
-  isSo: boolean; actions: ReturnType<typeof useOrderActions>; onReload?: () => void;
+  isSo: boolean; actions: ReturnType<typeof useOrderActions>; onReload?: () => void; canViewProfit: boolean;
 }) => {
   const [resendOpen, setResendOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
@@ -86,7 +87,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
             { icon: User, label: isSo ? 'Macmiilka' : 'Customer', value: `+252${formatPhone(item.customer_phone)}`, color: 'text-purple-500' },
             ...(item.sender_phone ? [{ icon: Phone, label: isSo ? 'Diraha' : 'Sender', value: `+252${formatPhone(item.sender_phone)}`, color: 'text-orange-500' }] : []),
             { icon: DollarSign, label: isSo ? 'Iibka' : 'Price', value: `$${Number(item.selling_price).toFixed(2)}`, color: 'text-emerald-500' },
-            { icon: DollarSign, label: isSo ? 'Kharash' : 'Cost', value: `$${orderDisplayCost(item).toFixed(2)}`, color: 'text-red-500' },
+            ...(canViewProfit ? [{ icon: DollarSign, label: isSo ? 'Kharash' : 'Cost', value: `$${orderDisplayCost(item).toFixed(2)}`, color: 'text-red-500' }] : []),
             { icon: Calendar, label: isSo ? 'Taariikhda' : 'Date', value: `${formatDate(item.created_at)} ${formatTime(item.created_at)}`, color: 'text-teal-500' },
             ...(item.delivered_at ? [{ icon: CheckCircle, label: isSo ? 'La gaarsiiyay' : 'Delivered', value: `${formatDate(item.delivered_at)} ${formatTime(item.delivered_at)}`, color: 'text-green-600' }] : []),
             ...(item.payment_source ? [{ icon: CreditCard, label: isSo ? 'Nooca' : 'Type', value: 
@@ -128,15 +129,22 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
   const [page, setPage] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
   const actions = useOrderActions(setOrders, isSo);
+  const { can, fullAccess, loadingPermissions, permissionsError } = useAdminPermissions();
+  const canReadOrders = can('manage_orders');
+  const canViewProfit = can('view_profit');
+  const readTable = fullAccess ? 'orders' : 'admin_order_read';
+  const canViewSales = can('view_sales_today');
 
   const loadOrders = useCallback(async () => {
+    if (loadingPermissions) return;
+    if (permissionsError || !canReadOrders) { setOrders([]); setLoading(false); return; }
     setLoading(true);
     try {
       const date = new Date(selectedDate);
       const tid = getTenantId();
       const from = page * ADMIN_PAGE_SIZE;
       const to = from + ADMIN_PAGE_SIZE - 1;
-      let dayQuery = supabase.from('orders').select(
+      let dayQuery = supabase.from(readTable).select(
         'id,customer_phone,sender_phone,receiver_phone,package_id,provider_id,package_name,data_amount,selling_price,cost_price,status,delivery_status,delivery_notes,delivered_at,payment_source,created_at,tenant_id',
         { count: 'exact' },
       )
@@ -147,16 +155,21 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
       const { data, error, count } = await dayQuery;
       if (error) throw error;
       setTotalRows(count ?? 0);
-      setOrders(await attachPackageCosts(data || []));
+      setOrders(canViewProfit ? await attachPackageCosts(data || []) : (data || []).map((order: any) => ({ ...order, cost_price: null })));
     } catch (err) {
       console.error('[DailyOrders] load failed', err);
       toast.error('Failed to load orders');
     }
     finally { setLoading(false); }
-  }, [selectedDate, page]);
+  }, [selectedDate, page, loadingPermissions, permissionsError, canReadOrders, canViewProfit, readTable]);
 
   useEffect(() => { loadOrders(); }, [loadOrders]);
-  useRealtimeRefresh(['orders'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useRealtimeRefresh(loadingPermissions || !canReadOrders ? [] : ['orders', 'delivery_queue'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useEffect(() => {
+    if (loadingPermissions || !canReadOrders || fullAccess) return;
+    const timer = setInterval(() => { void loadOrders(); }, 15000);
+    return () => clearInterval(timer);
+  }, [loadingPermissions, canReadOrders, fullAccess, loadOrders]);
 
   // Dalab kastaa waa inuu hal kaydis oo cad galo — si tirooyinku isugu dhamaystiraan.
   const classify = (o: any): 'delivered' | 'failed' | 'cancelled' | 'pending' | 'unpaid' => {
@@ -195,7 +208,7 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
         { label: isSo ? 'La diray' : 'Delivered', value: deliveredCount, icon: CheckCircle, color: 'bg-green-500' },
         { label: isSo ? 'Sugaya' : 'Pending', value: pendingCount, icon: Clock, color: 'bg-yellow-500' },
         { label: isSo ? 'Guuldaraystay' : 'Failed', value: failedCount, icon: XCircle, color: 'bg-red-500' },
-        { label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRevenue.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' },
+        ...(canViewSales ? [{ label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRevenue.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' }] : []),
       ]} />
       <FilterRow filters={[
         { key: 'all', label: isSo ? 'Dhammaan' : 'All', count: orders.length },
@@ -207,7 +220,7 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
       ]} activeKey={statusFilter} onSelect={setStatusFilter} />
       <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder={isSo ? 'Raadi...' : 'Search...'} />
       {loading ? <LazyFallback /> : filtered.length === 0 ? <EmptyState message={isSo ? 'Wax dalab ah lama helin' : 'No orders found'} /> : (
-        <div className="space-y-2">{filtered.map((item, idx) => <OrderAccordionItem key={item.id} item={item} idx={page * ADMIN_PAGE_SIZE + idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} onReload={loadOrders} />)}</div>
+        <div className="space-y-2">{filtered.map((item, idx) => <OrderAccordionItem key={item.id} item={item} idx={page * ADMIN_PAGE_SIZE + idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} onReload={loadOrders} canViewProfit={canViewProfit} />)}</div>
       )}
       <AdminPagination page={page} total={totalRows} pageSize={ADMIN_PAGE_SIZE} onPageChange={setPage} isSo={isSo} />
     </div>
@@ -223,14 +236,21 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
   const [page, setPage] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
   const actions = useOrderActions(setOrders, isSo);
+  const { can, fullAccess, loadingPermissions, permissionsError } = useAdminPermissions();
+  const canReadOrders = can('manage_orders');
+  const canViewProfit = can('view_profit');
+  const readTable = fullAccess ? 'orders' : 'admin_order_read';
+  const canViewSales = can('view_sales_today');
 
   const loadOrders = useCallback(async () => {
+    if (loadingPermissions) return;
+    if (permissionsError || !canReadOrders) { setOrders([]); setLoading(false); return; }
     setLoading(true);
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const tid = getTenantId();
     const from = page * ADMIN_PAGE_SIZE;
     const to = from + ADMIN_PAGE_SIZE - 1;
-    let query = supabase.from('orders').select(
+    let query = supabase.from(readTable).select(
       'id,customer_phone,sender_phone,receiver_phone,package_id,provider_id,package_name,data_amount,selling_price,cost_price,status,delivery_status,delivery_notes,delivered_at,payment_source,created_at,tenant_id',
       { count: 'exact' },
     ).order('created_at', { ascending: false }).range(from, to);
@@ -244,12 +264,17 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
     const { data, error, count } = await query;
     if (error) console.error('[OrdersList] load failed', error);
     setTotalRows(count ?? 0);
-    setOrders(await attachPackageCosts(data || []));
+    setOrders(canViewProfit ? await attachPackageCosts(data || []) : (data || []).map((order: any) => ({ ...order, cost_price: null })));
     setLoading(false);
-  }, [type, page]);
+  }, [type, page, loadingPermissions, permissionsError, canReadOrders, canViewProfit, readTable]);
 
   useEffect(() => { loadOrders(); }, [loadOrders]);
-  useRealtimeRefresh(['orders'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useRealtimeRefresh(loadingPermissions || !canReadOrders ? [] : ['orders', 'delivery_queue'], loadOrders, 800, { notify: true, lang: isSo ? 'so' : 'en' });
+  useEffect(() => {
+    if (loadingPermissions || !canReadOrders || fullAccess) return;
+    const timer = setInterval(() => { void loadOrders(); }, 15000);
+    return () => clearInterval(timer);
+  }, [loadingPermissions, canReadOrders, fullAccess, loadOrders]);
 
   const filtered = search ? orders.filter(o => o.receiver_phone?.includes(search) || o.customer_phone?.includes(search) || o.package_name?.toLowerCase().includes(search.toLowerCase())) : orders;
   const totalRev = orders.reduce((s, o) => s + Number(o.selling_price || 0), 0);
@@ -260,13 +285,13 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
     <div className="space-y-3">
       <StatCardsRow cards={[
         { label: isSo ? 'Wadarta' : 'Total', value: orders.length, icon: Package, color: 'bg-purple-500' },
-        { label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRev.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' },
+        ...(canViewSales ? [{ label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRev.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' }] : []),
         { label: isSo ? 'Guulaystay' : 'Delivered', value: deliveredC, icon: CheckCircle, color: 'bg-green-500' },
         { label: isSo ? 'Guuldaraystay' : 'Failed', value: failedC, icon: XCircle, color: 'bg-red-500' },
       ]} />
       <SearchInput value={search} onChange={setSearch} placeholder={isSo ? 'Raadi lambarka ama package...' : 'Search phone or package...'} />
       {loading ? <LazyFallback /> : filtered.length === 0 ? <EmptyState message={isSo ? 'Wax dalab ah lama helin' : 'No orders found'} /> : (
-        <div className="space-y-2">{filtered.map((item, idx) => <OrderAccordionItem key={item.id} item={item} idx={page * ADMIN_PAGE_SIZE + idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} onReload={loadOrders} />)}</div>
+        <div className="space-y-2">{filtered.map((item, idx) => <OrderAccordionItem key={item.id} item={item} idx={page * ADMIN_PAGE_SIZE + idx} expandedId={expandedId} setExpandedId={setExpandedId} isSo={isSo} actions={actions} onReload={loadOrders} canViewProfit={canViewProfit} />)}</div>
       )}
       <AdminPagination page={page} total={totalRows} pageSize={ADMIN_PAGE_SIZE} onPageChange={setPage} isSo={isSo} />
     </div>

@@ -250,22 +250,22 @@ export const ImageUploader = ({ value, onChange, bucket, label }: { value: strin
 export const useOrderActions = (setOrders: React.Dispatch<React.SetStateAction<any[]>>, isSo: boolean) => {
   const cancelOrder = async (id: string) => {
     if (!confirm(isSo ? 'Ma hubtaa inaad kansashid dalabkan?' : 'Cancel this order?')) return;
-    const { error } = await supabase.from('orders').update({ status: 'cancelled', delivery_status: 'cancelled' }).eq('id', id);
-    if (error) { toast.error('Error'); return; }
+    const { data, error } = await supabase.from('orders').update({ status: 'cancelled', delivery_status: 'cancelled' }).eq('id', id).select('id').maybeSingle();
+    if (error || !data) { toast.error(error?.message || (isSo ? 'Dalabka lama beddelin' : 'Order was not updated')); return; }
     setOrders(prev => prev.map(o => o.id === id ? { ...o, status: 'cancelled', delivery_status: 'cancelled' } : o));
     toast.success(isSo ? 'Dalabka waa la kanselay' : 'Order cancelled');
   };
 
   const retryDelivery = async (id: string) => {
-    const { error } = await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id);
-    if (error) { toast.error('Error'); return; }
+    const { data, error } = await supabase.from('orders').update({ delivery_status: 'pending', status: 'paid' }).eq('id', id).select('id').maybeSingle();
+    if (error || !data) { toast.error(error?.message || (isSo ? 'Dalabka lama beddelin' : 'Order was not updated')); return; }
     setOrders(prev => prev.map(o => o.id === id ? { ...o, delivery_status: 'pending', status: 'paid' } : o));
     toast.success(isSo ? 'Dib loo qaaday' : 'Retrying delivery');
   };
 
   const markDelivered = async (id: string) => {
-    const { error } = await supabase.from('orders').update({ delivery_status: 'delivered', delivered_at: new Date().toISOString() }).eq('id', id);
-    if (error) { toast.error('Error'); return; }
+    const { data, error } = await supabase.from('orders').update({ delivery_status: 'delivered', delivered_at: new Date().toISOString() }).eq('id', id).select('id').maybeSingle();
+    if (error || !data) { toast.error(error?.message || (isSo ? 'Dalabka lama beddelin' : 'Order was not updated')); return; }
     setOrders(prev => prev.map(o => o.id === id ? { ...o, delivery_status: 'delivered', delivered_at: new Date().toISOString() } : o));
     toast.success(isSo ? 'Waa la dhameeyay' : 'Marked as delivered');
   };

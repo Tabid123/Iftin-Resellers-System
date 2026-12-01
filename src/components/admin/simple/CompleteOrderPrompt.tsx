@@ -30,7 +30,7 @@ export const CompleteOrderPrompt = ({ order, isSo, onClose, onDone }: {
     const note = `Admin manually confirmed delivered: ${cleanReason}`;
 
     try {
-      const { error: orderError } = await supabase
+      const { data: updatedOrder, error: orderError } = await supabase
         .from('orders')
         .update({
           delivery_status: 'delivered',
@@ -39,9 +39,10 @@ export const CompleteOrderPrompt = ({ order, isSo, onClose, onDone }: {
         })
         .eq('id', order.id)
         .eq('tenant_id', tenantId)
-        .in('delivery_status', ['awaiting_sms', 'verification_required']);
+        .in('delivery_status', ['awaiting_sms', 'verification_required']).select('id').maybeSingle();
 
       if (orderError) throw orderError;
+      if (!updatedOrder) throw new Error(isSo ? 'Dalabka lama beddelin' : 'Order was not updated');
 
       const { error: queueError } = await supabase
         .from('delivery_queue')
