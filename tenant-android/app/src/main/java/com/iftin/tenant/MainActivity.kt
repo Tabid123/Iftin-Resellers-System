@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    catalog?.let { Storefront(it, activeProvider, { id -> activeProvider = id }, ::loadNotifications, { tenant -> rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject()) }) }
+                    catalog?.let { Storefront(it, activeProvider, { id -> activeProvider = id }, ::loadNotifications, { tenant -> rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject()) }, { name, body -> rpcText(apiSettings, it.getJSONObject("tenant"), name, body) }) }
                 }
             }
         }
@@ -157,7 +157,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun rpc(settings: JSONObject, tenant: JSONObject, name: String, body: JSONObject): JSONArray {
+    private fun rpc(settings: JSONObject, tenant: JSONObject, name: String, body: JSONObject): JSONArray = JSONArray(rpcText(settings, tenant, name, body))
+
+    private fun rpcText(settings: JSONObject, tenant: JSONObject, name: String, body: JSONObject): String {
         val endpoint = settings.getString("url").trimEnd('/')
         val connection = URL("$endpoint/rest/v1/rpc/$name").openConnection() as HttpURLConnection
         try {
@@ -173,7 +175,7 @@ class MainActivity : ComponentActivity() {
             connection.setRequestProperty("x-tenant-id", tenant.getString("id"))
             connection.doOutput = true
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            return connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+            return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
         }

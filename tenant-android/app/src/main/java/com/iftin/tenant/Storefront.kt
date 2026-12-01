@@ -51,7 +51,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, accountRpc: (String, JSONObject) -> String) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
@@ -59,6 +59,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
+    var offlineSetup by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var purchaseId by rememberSaveable { mutableStateOf<String?>(null) }
     val provider = providers.firstOrNull { it.optString("id") == providerId }
@@ -78,6 +79,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     fun back() {
         when {
             purchaseId != null -> purchaseId = null
+            offlineSetup -> offlineSetup = false
             tab != 0 -> tab = 0
             categoryId != null -> categoryId = null
             providerId != null -> selectProvider(null)
@@ -85,7 +87,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
     }
 
-    BackHandler(providerId != null || offline || tab != 0) { back() }
+    BackHandler(providerId != null || offline || offlineSetup || tab != 0) { back() }
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
@@ -94,7 +96,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 .heightIn(min = if (showPackages) 76.dp else 56.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (providerId != null || offline || tab != 0) {
+            if (providerId != null || offline || offlineSetup || tab != 0) {
                 TextButton(onClick = { back() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) {
                     Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = if (showPackages) Color.White else accent)
                 }
@@ -106,7 +108,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         tab != 0 -> StorefrontTabs[tab].first
                         showPackages -> category?.optString("category_name") ?: providerName
                         provider != null -> "$name - $providerName"
-                        offline -> "Offline Mode"
+                        offline || offlineSetup -> "Offline Mode"
                         else -> name
                     },
                     color = if (showPackages) Color.White else accent,
@@ -115,7 +117,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 )
                 if (showPackages && category != null) Text(providerName, color = Color.White.copy(alpha = .8f), fontSize = 14.sp)
             }
-            if (providerId != null || offline || tab != 0) Spacer(Modifier.width(40.dp))
+            if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp))
         }
         screenStates.SaveableStateProvider(screenKey) {
             LazyColumn(
@@ -130,17 +132,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
                     item { TenantProfile(tenant, primary) }
-                } else if (tab != 0) {
-                    item {
-                        Text(
-                            when (tab) {
-                                1 -> "Dalabyada waxay u baahan yihiin akoonkaaga."
-                                else -> "Ma gelin"
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                } else if (tab == 1) {
+                    item { CustomerOrders(tenant.getString("id"), accountRpc) }
+                } else if (offlineSetup) {
+                    item { OfflineNumbers(tenant.getString("id")) { offlineSetup = false; offline = true } }
                 } else if (!showPackages) {
                     item { StorefrontBanners(catalog, primary) }
                     item {
@@ -165,7 +160,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                             .border(if (provider == null) 2.dp else 1.dp, if (item == null) primary else color, shape)
                                             .clickable {
                                                 when {
-                                                    item == null -> offline = true
+                                                    item == null -> offlineSetup = true
                                                     provider == null -> selectProvider(item.getString("id"))
                                                     else -> categoryId = item.getString("id")
                                                 }
@@ -208,6 +203,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 selectProvider(null)
                 categoryId = null
                 offline = false
+                offlineSetup = false
             }
         }
     }
