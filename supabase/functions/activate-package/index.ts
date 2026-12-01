@@ -251,12 +251,15 @@ async function completeOrderIfReady(supabase: any, tenantId: string, orderId: st
 }
 
 
- // Luubaan Somtel *831* sends a delayed Reseller Dhammays SMS after the USSD callback times out.
+ // Luubaan Somtel *830* Abaal and *831* Dhammays send delayed Reseller SMS after the USSD callback times out.
  // Only reconcile an exact recipient, cost, device, SIM and dispatch window; never resend.
 async function findLubaanSomtelTimeoutReceipt(supabase: any, tenantId: string, deviceId: string, row: any): Promise<string | null> {
   const receiver = normalizeSomaliPhone(row.receiver_phone);
   const dispatched = new Date(row.dispatched_at).getTime();
   if (!receiver || !row.order_id || !row.dispatched_at || !Number.isFinite(dispatched) || Date.now() - dispatched > 10 * 60_000 || !row.sim_slot) return null;
+  const dial = String(row.ussd_code || '').trim();
+  const expectedProduct = dial.startsWith('*830*') ? 'abaal' : dial.startsWith('*831*') ? 'dhammays' : null;
+  if (!expectedProduct) return null;
   const end = new Date(dispatched + 3 * 60_000).toISOString();
   const { data: order, error: orderError } = await supabase.from('orders')
     .select('cost_price, status, delivery_status').eq('tenant_id', tenantId).eq('id', row.order_id).maybeSingle();
@@ -271,8 +274,8 @@ async function findLubaanSomtelTimeoutReceipt(supabase: any, tenantId: string, d
     .eq('sms_sender', 'Reseller').gte('received_at', row.dispatched_at).lte('received_at', end);
   if (receiptError) return null;
   const matched = (receipts || []).filter((receipt: any) => {
-    const match = String(receipt.sms_body || '').match(/\bku\s+guul[ae]ysatay\s+inaad\s+lambarkan\s+(\+?252\d{9}|0\d{9}|\d{9})\s+u\s+wareejiso\s+(\d+(?:\.\d+)?)\s+oo\s+Dhammays\s+ah\b/i);
-    return !!match && normalizeSomaliPhone(match[1]) === receiver && Number(match[2]) === Number(order.cost_price);
+    const match = String(receipt.sms_body || '').match(/\bku\s+guul[ae]ysatay\s+inaad\s+lambarkan\s+(\+?252\d{9}|0\d{9}|\d{9})\s+u\s+wareejiso\s+(\d+(?:\.\d+)?)\s+oo\s+(Dhammays|Abaal)\s+ah\b/i);
+    return !!match && match[3].toLowerCase() === expectedProduct && normalizeSomaliPhone(match[1]) === receiver && Number(match[2]) === Number(order.cost_price);
   });
   return matched.length === 1 ? matched[0].sms_body : null;
 }
@@ -301,7 +304,7 @@ async function reconcileAwaitingSms(
   let lubaanTimeouts: any[] = [];
   if (tenantId === '89221670-1db5-4eba-bcf9-7713c35944a1') {
     const { data, error } = await supabase.from('delivery_queue')
-      .select('id, order_id, receiver_phone, dispatched_at, sim_slot, status, error_message')
+      .select('id, order_id, receiver_phone, dispatched_at, sim_slot, ussd_code, status, error_message')
       .eq('tenant_id', tenantId).eq('android_device_id', deviceId)
       .ilike('provider_name', 'somtel').eq('status', 'verification_required')
       .eq('error_message', 'No USSD response received')
