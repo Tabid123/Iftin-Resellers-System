@@ -50,7 +50,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
@@ -124,7 +124,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, purchase, brand) } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments) } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab != 0) {
@@ -231,8 +231,15 @@ private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Un
 }
 
 @Composable
-private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, brand: Color) {
-    val methods = remember(catalog) { catalog.optJSONArray("paymentProviders").rows().filter { it.optBoolean("is_waafipay") } }
+private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray) {
+    val tenant = catalog.getJSONObject("tenant")
+    val methods by produceState(emptyList<JSONObject>(), tenant.getString("id")) {
+        value = withContext(Dispatchers.IO) {
+            try { loadPayments(tenant).rows() }
+            catch (_: java.io.IOException) { emptyList() }
+            catch (_: org.json.JSONException) { emptyList() }
+        }
+    }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -254,14 +261,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, brand: Color)
                 Box(Modifier.size(32.dp).border(2.dp, if (id == methodId) brand else Color.Gray, CircleShape))
             }
         }
-        if (methods.isEmpty()) Text("WaafiPay uma furna ganacsigan.")
+        if (methods.isEmpty()) Text("Hab lacag-bixin lama helin. Dib u fur IIBSO.")
         if (message.isNotBlank()) Text(message)
     }
     if (selected != null) {
         var sender by rememberSaveable(methodId) { mutableStateOf("") }
         var receiver by rememberSaveable(methodId) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { methodId = null },
+            onDismissRequest = { if (!busy) methodId = null },
             title = { Text(selected.optString("provider_name"), fontSize = 18.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -281,18 +288,27 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, brand: Color)
                     if (message.isNotBlank()) Text(message)
                 }
             },
-            dismissButton = { TextButton(onClick = { methodId = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { methodId = null }) { Text("Cancel") } },
             confirmButton = { Button(enabled = !busy && sender.length == 9 && receiver.length in 7..9, onClick = {
                 if (!busy) {
                     busy = true
                     message = ""
                     scope.launch {
                         try {
-                            val receipt = withContext(Dispatchers.IO) {
+                            val receipt = if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
                                 submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack.getString("id"), selected.getString("id"), sender, receiver)
+                            }
+                            else {
+                                val dial = withContext(Dispatchers.IO) {
+                                    prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver)
+                                }
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
+                                "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
                             }
                             message = receipt
                             methodId = null
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            message = "Dialer-ka telefoonka lama helin."
                         } catch (e: java.io.IOException) {
                             message = e.message ?: "Xaaladda lacagta lama xaqiijin."
                         } catch (_: org.json.JSONException) {
