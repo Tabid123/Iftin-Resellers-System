@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -28,35 +29,46 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
 
+                    var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
+
                     LaunchedEffect(Unit) {
-                        val initial = withContext(Dispatchers.IO) { readCatalog() }
-                        catalog = initial
-                        if (initial == null) return@LaunchedEffect
+                        catalog = withContext(Dispatchers.IO) { readCatalog() }
+                    }
+
+                    val catalogReady = catalog != null
+                    LaunchedEffect(catalogReady, activeProvider) {
+                        if (!catalogReady) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             while (isActive) {
                                 val current = catalog ?: break
                                 val updated = withContext(Dispatchers.IO) {
                                     try {
-                                        refresh(current)
+                                        refresh(current, activeProvider)
                                     } catch (_: IOException) {
                                         null
                                     } catch (_: org.json.JSONException) {
                                         null
                                     }
                                 }
-                                if (updated != null) catalog = updated
+                                if (updated != null) {
+                                    catalog = updated
+                                    withContext(Dispatchers.IO) {
+                                        getPreferences(MODE_PRIVATE).edit()
+                                            .putString("catalog-v4", updated.toString()).apply()
+                                    }
+                                }
                                 delay(15_000)
                             }
                         }
                     }
-                    catalog?.let { Storefront(it) }
+                    catalog?.let { Storefront(it, activeProvider) { id -> activeProvider = id } }
                 }
             }
         }
     }
 
     private fun readCatalog(): JSONObject? {
-        val cached = getPreferences(MODE_PRIVATE).getString("catalog-v2", null)
+        val cached = getPreferences(MODE_PRIVATE).getString("catalog-v4", null)
         if (cached != null) {
             try {
                 return JSONObject(cached)
@@ -71,41 +83,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refresh(current: JSONObject): JSONObject? {
-        val settings = assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
+    private val apiSettings by lazy {
+        assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
+    }
+
+    private fun refresh(current: JSONObject, activeProvider: String?): JSONObject? {
         val tenant = current.getJSONObject("tenant")
-        val providers = rpc(settings, tenant, "get_active_providers", JSONObject())
-        val packages = JSONObject()
-        val categories = JSONArray()
-        for (provider in providers.rows()) {
-            val id = provider.getString("id")
-            val providerCategories = rpc(settings, tenant, "get_active_categories", JSONObject().put("p_provider_id", id))
-            for (category in providerCategories.rows()) {
-                val previous = current.optJSONArray("categories").rows().firstOrNull { it.optString("id") == category.optString("id") }
-                if (previous != null && previous.optString("category_image").startsWith("/offline-assets/")) {
-                    category.put("category_image", previous.optString("category_image"))
-                }
-                categories.put(category)
-            }
-            val rows = rpc(settings, tenant, "get_public_packages", JSONObject().put("p_provider_id", id))
-            packages.put(id, JSONArray(rows.rows().map { pack ->
+        val providers = current.getJSONArray("providers")
+        val previousPackages = current.getJSONObject("packages")
+        val previousCategories = current.optJSONArray("categories").rows()
+        val updated = JSONObject(current.toString())
+
+        if (activeProvider == null) {
+            val oldProviders = providers.rows().associateBy { it.getString("id") }
+            val fresh = rpc(apiSettings, tenant, "get_active_providers", JSONObject())
+            updated.put("providers", JSONArray(fresh.rows().map { provider ->
+                val id = provider.getString("id")
+                JSONObject().put("id", id)
+                    .put("provider_name", provider.optString("provider_name"))
+                    .put("provider_logo", oldProviders[id]?.optString("provider_logo") ?: provider.optString("provider_logo"))
+                    .put("promotional_text", provider.optString("promotional_text"))
+            }))
+        } else {
+            val input = JSONObject().put("p_provider_id", activeProvider)
+            val freshPackages = rpc(apiSettings, tenant, "get_public_packages", input)
+            val sanitized = JSONArray(freshPackages.rows().map { pack ->
                 JSONObject().put("id", pack.getString("id"))
                     .put("package_name", pack.optString("package_name"))
                     .put("data_amount", pack.optString("data_amount"))
                     .put("validity_days", pack.optString("validity_days"))
-                    .put("selling_price", pack.optString("selling_price"))
+                    .put("selling_price", pack.optDouble("selling_price").takeIf { it.isFinite() } ?: JSONObject.NULL)
                     .put("category_id", pack.optString("category_id"))
                     .put("connection_type_label", pack.optString("connection_type_label"))
-            }))
+            })
+            updated.put("packages", JSONObject(previousPackages.toString()).put(activeProvider, sanitized))
+            val oldImages = previousCategories.associateBy { it.getString("id") }
+            val freshCategories = rpc(apiSettings, tenant, "get_active_categories", input)
+            val refreshed = freshCategories.rows().map { category ->
+                val oldImage = oldImages[category.getString("id")]?.optString("category_image").orEmpty()
+                JSONObject().put("id", category.getString("id"))
+                    .put("provider_id", activeProvider)
+                    .put("category_name", category.optString("category_name"))
+                    .put("category_image", oldImage.takeIf { it.startsWith("/offline-assets/") } ?: category.optString("category_image"))
+            }
+            updated.put("categories", JSONArray(previousCategories.filter { it.optString("provider_id") != activeProvider } + refreshed))
         }
-        val updated = JSONObject(current.toString()).put("categories", categories).put("tenant", tenant).put("providers", JSONArray(providers.rows().map {
-            val previous = current.optJSONArray("providers").rows().firstOrNull { old -> old.optString("id") == it.optString("id") }
-            JSONObject().put("id", it.getString("id")).put("provider_name", it.getString("provider_name"))
-                .put("provider_logo", previous?.optString("provider_logo") ?: it.optString("provider_logo"))
-                .put("promotional_text", it.optString("promotional_text"))
-        })).put("packages", packages)
+
         if (updated.toString() == current.toString()) return null
-        getPreferences(MODE_PRIVATE).edit().putString("catalog-v2", updated.toString()).apply()
         return updated
     }
 

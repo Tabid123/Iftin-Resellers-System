@@ -34,10 +34,14 @@ jobs:
         run: |
           node scripts/generate-tenant-offline-bootstrap.mjs
           node tenant-android/prepare-pilot-assets.mjs
-      - name: Build test APK
-        run: bash android-app/gradlew -p tenant-android :app:assembleDebug
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ayaan-pilot-debug-key-v1
+      - name: Build optimized test APK
+        run: bash android-app/gradlew -p tenant-android :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ayaan-native-pilot
-          path: tenant-android/app/build/outputs/apk/debug/app-debug.apk
+          path: tenant-android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

@@ -26,8 +26,9 @@ const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([prov
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
-await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
+await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo }) => ({ id, provider_name, provider_logo })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
 
 await cp('public/storage/logos', output + '/logos', { recursive: true });
 await cp('public/offline-assets/tenant-bootstrap', output + '/offline-assets/tenant-bootstrap', { recursive: true });
+await cp('public/storage/payment-logos', output + '/payment-logos', { recursive: true });

@@ -23,6 +23,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,13 +49,12 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
     val name = tenant.getString("name")
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
-    var providerId by rememberSaveable { mutableStateOf<String?>(null) }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -75,13 +78,15 @@ internal fun Storefront(catalog: JSONObject) {
             purchaseId != null -> purchaseId = null
             tab != 0 -> tab = 0
             categoryId != null -> categoryId = null
-            providerId != null -> providerId = null
+            providerId != null -> selectProvider(null)
             else -> offline = false
         }
     }
 
     BackHandler(providerId != null || offline || tab != 0) { back() }
-    Column(Modifier.fillMaxSize().background(Color(0xFFFAF9FB))) {
+    val screenStates = rememberSaveableStateHolder()
+    val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
+    Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
         Row(
             Modifier.fillMaxWidth().background(if (showPackages) brand else primary)
                 .heightIn(min = if (showPackages) 76.dp else 56.dp).padding(horizontal = 16.dp),
@@ -89,13 +94,13 @@ internal fun Storefront(catalog: JSONObject) {
         ) {
             if (providerId != null || offline || tab != 0) {
                 TextButton(onClick = { back() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) {
-                    Text("‹", color = if (showPackages) Color.White else accent, fontSize = 32.sp)
+                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = if (showPackages) Color.White else accent)
                 }
             }
             Column(Modifier.weight(1f), horizontalAlignment = if (providerId == null) Alignment.Start else Alignment.CenterHorizontally) {
                 Text(
                     when {
-                        purchase != null -> "Lacag Bixin"
+                        purchase != null -> "Dooro habka lacag bixinta"
                         tab != 0 -> StorefrontTabs[tab].first
                         showPackages -> category?.optString("category_name") ?: providerName
                         provider != null -> "$name - $providerName"
@@ -110,14 +115,15 @@ internal fun Storefront(catalog: JSONObject) {
             }
             if (providerId != null || offline || tab != 0) Spacer(Modifier.width(40.dp))
         }
-        key(providerId, categoryId, offline, tab, purchaseId) {
+        screenStates.SaveableStateProvider(screenKey) {
             LazyColumn(
+                state = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (purchase != null) {
-                    item { PurchasePreview(purchase, brand) }
+                    item { key(purchaseId) { PurchasePreview(catalog, brand) } }
                 } else if (tab != 0) {
                     item {
                         Text(
@@ -133,7 +139,7 @@ internal fun Storefront(catalog: JSONObject) {
                 } else if (!showPackages) {
                     item { StorefrontBanners(catalog, primary) }
                     item {
-                        Text(if (provider == null) "Dooro shirkada aa rabtid" else "Dooro nooca xirmada", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(if (provider == null) "Dooro shirkada aa rabtid" else "Dooro Nooca Internet-ka", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     val labels = if (provider == null) providers else categories
                     val count = labels.size + if (provider == null && !offline) 1 else 0
@@ -155,7 +161,7 @@ internal fun Storefront(catalog: JSONObject) {
                                             .clickable {
                                                 when {
                                                     item == null -> offline = true
-                                                    provider == null -> providerId = item.getString("id")
+                                                    provider == null -> selectProvider(item.getString("id"))
                                                     else -> categoryId = item.getString("id")
                                                 }
                                             }.padding(8.dp),
@@ -189,7 +195,7 @@ internal fun Storefront(catalog: JSONObject) {
         if (purchase == null) StorefrontNavigation(tab, primary) { next ->
             tab = next
             if (next == 0) {
-                providerId = null
+                selectProvider(null)
                 categoryId = null
                 offline = false
             }
@@ -223,25 +229,61 @@ private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Un
 }
 
 @Composable
-private fun PurchasePreview(pack: JSONObject, brand: Color) {
-    var sender by rememberSaveable { mutableStateOf("") }
-    var receiver by rememberSaveable { mutableStateOf("") }
+private fun PurchasePreview(catalog: JSONObject, brand: Color) {
+    val methods = remember(catalog) { catalog.optJSONArray("paymentProviders").rows() }
+    var methodId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = methods.firstOrNull { it.optString("id") == methodId }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PackageCard(pack, brand)
-        OutlinedTextField(
-            value = sender, onValueChange = { sender = it.filter { char -> char in '0'..'9' }.take(9) },
-            label = { Text("Lambarka aad lacagta ka direyso") }, prefix = { Text("+252") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.fillMaxWidth(), singleLine = true
-        )
-        OutlinedTextField(
-            value = receiver, onValueChange = { receiver = it.filter { char -> char in '0'..'9' }.take(9) },
-            label = { Text("Lambarka xirmada lagu shubaayo") }, prefix = { Text("+252") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.fillMaxWidth(), singleLine = true
-        )
-        Text("Lacag bixintu wali kuma xirna noocan tijaabada ah.", fontSize = 13.sp)
+        methods.forEach { method ->
+            val id = method.optString("id")
+            val name = method.optString("provider_name")
+            val shape = RoundedCornerShape(16.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape).background(Color.White)
+                    .clickable { methodId = id }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
+                Text(name, Modifier.weight(1f).padding(horizontal = 16.dp), fontWeight = FontWeight.SemiBold)
+                Box(Modifier.size(32.dp).border(2.dp, if (id == methodId) brand else Color.Gray, CircleShape))
+            }
+        }
+        if (methods.isEmpty()) Text("Hab lacag-bixin lama helin.")
     }
+    if (selected != null) {
+        var sender by rememberSaveable(methodId) { mutableStateOf("") }
+        var receiver by rememberSaveable(methodId) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { methodId = null },
+            title = { Text(selected.optString("provider_name"), fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = sender, onValueChange = { sender = it.filter { char -> char in '0'..'9' }.take(9) },
+                        label = { Text("Gali Lambarka aad lacagta ka direyso") }, prefix = { Text("+252") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = receiver, onValueChange = { receiver = it.filter { char -> char in '0'..'9' }.take(9) },
+                        label = { Text("Gali Lambarka xirmada lagu shubaayo") }, prefix = { Text("+252") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                    )
+                    Text("Lacag bixintu wali kuma xirna noocan tijaabada ah.", fontSize = 13.sp)
+                }
+            },
+            dismissButton = { TextButton(onClick = { methodId = null }) { Text("Cancel") } },
+            confirmButton = { Button(onClick = {}, enabled = false) { Text("Pay Now") } }
+        )
+    }
+}
+
+private fun paymentLogo(name: String): String? = when {
+    name.contains("EVC", ignoreCase = true) -> "payment-logos/evc.png"
+    name.contains("Jeeb", ignoreCase = true) -> "payment-logos/jeeb.jpg"
+    name.contains("Zaad", ignoreCase = true) -> "payment-logos/zaad.webp"
+    else -> null
 }
 
 @Composable
@@ -263,7 +305,11 @@ private fun PackageCard(pack: JSONObject, brand: Color, onBuy: (() -> Unit)? = n
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(pack.optString("package_name"), Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             val price = pack.optDouble("selling_price")
-            if (price.isFinite()) Text(String.format(Locale.US, "$%.2f", price), color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            val displayPrice = remember(price) {
+                if (price.isFinite()) String.format(Locale.US, if (price > 0 && price < .10) "$%.4f" else "$%.2f", price)
+                    .trimEnd('0').trimEnd('.') else ""
+            }
+            Text(displayPrice, color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
