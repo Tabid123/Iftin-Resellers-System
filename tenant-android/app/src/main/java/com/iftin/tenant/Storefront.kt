@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.content.res.AssetManager
 import android.util.LruCache
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.History
@@ -170,7 +171,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         verticalArrangement = Arrangement.Center,
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (item == null) Text("⌁", color = Color.White, fontSize = 28.sp)
+                                        if (item == null) Box(
+                                            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .30f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Outlined.WifiOff, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                        }
                                         else StorefrontImage(
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
                                             Modifier.size(if (provider == null) 56.dp else 48.dp),
@@ -215,9 +221,9 @@ private val StorefrontTabs = listOf(
 @Composable
 private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
     Divider(color = Color(0xFFE7E2EC))
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
         StorefrontTabs.forEachIndexed { index, (label, icon) ->
-            val tint = if (index == tab) primary else Color(0xFF737987)
+            val tint = if (index == tab) primary else Color(0xFF9CA3AF)
             Column(
                 Modifier.weight(1f).clickable { onSelect(index) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -280,18 +286,26 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender)
                         CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver)
                     } else {
+                    Text("Gali Lambarka aad lacagta ka direyso", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("🇸🇴  +252", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp, vertical = 10.dp), fontSize = 14.sp)
                     OutlinedTextField(
                         value = sender, onValueChange = { sender = it.filter { char -> char in '0'..'9' }.take(9) },
-                        label = { Text("Gali Lambarka aad lacagta ka direyso") }, prefix = { Text("+252") },
+                        placeholder = { Text("XXXXXXXXX") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                        modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(6.dp)
                     )
+                    }
+                    Text("Gali Lambarka xirmada lagu shubaayo", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("🇸🇴  +252", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp, vertical = 10.dp), fontSize = 14.sp)
                     OutlinedTextField(
                         value = receiver, onValueChange = { receiver = it.filter { char -> char in '0'..'9' }.take(9) },
-                        label = { Text("Gali Lambarka xirmada lagu shubaayo") }, prefix = { Text("+252") },
+                        placeholder = { Text("XXXXXXXXX") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                        modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(6.dp)
                     )
+                    }
                     }
                     if (message.isNotBlank()) Text(message)
                 }
