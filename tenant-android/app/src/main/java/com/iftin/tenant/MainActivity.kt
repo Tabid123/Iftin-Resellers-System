@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
                                     catalog = updated
                                     withContext(Dispatchers.IO) {
                                         getPreferences(MODE_PRIVATE).edit()
-                                            .putString("catalog-v4", updated.toString()).apply()
+                                            .putString("catalog-v6", updated.toString()).apply()
                                     }
                                 }
                                 delay(15_000)
@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readCatalog(): JSONObject? {
-        val cached = getPreferences(MODE_PRIVATE).getString("catalog-v4", null)
+        val cached = getPreferences(MODE_PRIVATE).getString("catalog-v6", null)
         if (cached != null) {
             try {
                 return JSONObject(cached)

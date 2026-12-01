@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -123,7 +124,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, brand) } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, brand) } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab != 0) {
@@ -230,9 +231,13 @@ private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Un
 }
 
 @Composable
-private fun PurchasePreview(catalog: JSONObject, brand: Color) {
-    val methods = remember(catalog) { catalog.optJSONArray("paymentProviders").rows() }
+private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, brand: Color) {
+    val methods = remember(catalog) { catalog.optJSONArray("paymentProviders").rows().filter { it.optBoolean("is_waafipay") } }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by rememberSaveable { mutableStateOf("") }
     val selected = methods.firstOrNull { it.optString("id") == methodId }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         methods.forEach { method ->
@@ -249,7 +254,8 @@ private fun PurchasePreview(catalog: JSONObject, brand: Color) {
                 Box(Modifier.size(32.dp).border(2.dp, if (id == methodId) brand else Color.Gray, CircleShape))
             }
         }
-        if (methods.isEmpty()) Text("Hab lacag-bixin lama helin.")
+        if (methods.isEmpty()) Text("WaafiPay uma furna ganacsigan.")
+        if (message.isNotBlank()) Text(message)
     }
     if (selected != null) {
         var sender by rememberSaveable(methodId) { mutableStateOf("") }
@@ -271,11 +277,30 @@ private fun PurchasePreview(catalog: JSONObject, brand: Color) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth(), singleLine = true
                     )
-                    Text("Lacag bixintu wali kuma xirna noocan tijaabada ah.", fontSize = 13.sp)
+                    Text(pack.getString("package_name") + " · $" + pack.getString("selling_price"), fontSize = 16.sp)
+                    if (message.isNotBlank()) Text(message)
                 }
             },
             dismissButton = { TextButton(onClick = { methodId = null }) { Text("Cancel") } },
-            confirmButton = { Button(onClick = {}, enabled = false) { Text("Pay Now") } }
+            confirmButton = { Button(enabled = !busy && sender.length == 9 && receiver.length in 7..9, onClick = {
+                if (!busy) {
+                    busy = true
+                    message = ""
+                    scope.launch {
+                        try {
+                            val receipt = withContext(Dispatchers.IO) {
+                                submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack.getString("id"), selected.getString("id"), sender, receiver)
+                            }
+                            message = receipt
+                            methodId = null
+                        } catch (e: java.io.IOException) {
+                            message = e.message ?: "Xaaladda lacagta lama xaqiijin."
+                        } catch (_: org.json.JSONException) {
+                            message = "Xaaladda lacagta lama xaqiijin."
+                        } finally { busy = false }
+                    }
+                }
+            }) { Text(if (busy) "Sug…" else "Pay Now") } }
         )
     }
 }
