@@ -51,7 +51,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, accountRpc: (String, JSONObject) -> String) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
@@ -133,7 +133,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 3) {
                     item { TenantProfile(tenant, primary) }
                 } else if (tab == 1) {
-                    item { CustomerOrders(tenant.getString("id"), accountRpc) }
+                    item { CustomerOrders(tenant.getString("id")) }
                 } else if (offlineSetup) {
                     item { OfflineNumbers(tenant.getString("id")) { offlineSetup = false; offline = true } }
                 } else if (!showPackages) {

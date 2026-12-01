@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    catalog?.let { Storefront(it, activeProvider, { id -> activeProvider = id }, ::loadNotifications, { tenant -> rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject()) }, { name, body -> rpcText(apiSettings, it.getJSONObject("tenant"), name, body) }) }
+                    catalog?.let { Storefront(it, activeProvider, { id -> activeProvider = id }, ::loadNotifications, { tenant -> rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject()) }) }
                 }
             }
         }

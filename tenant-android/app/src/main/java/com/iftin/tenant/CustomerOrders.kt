@@ -9,110 +9,77 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import org.json.JSONTokener
-import java.io.IOException
-import org.json.JSONException
+import android.os.SystemClock
+import kotlin.random.Random
 
 @Composable
-internal fun CustomerOrders(tenant: String, rpc: (String, JSONObject) -> String) {
-    val prefs = LocalContext.current.getSharedPreferences("customer-session", Context.MODE_PRIVATE)
-    var token by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
+internal fun CustomerOrders(tenant: String) {
+    val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
+    var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
-    var code by remember(tenant) { mutableStateOf("") }
-    var sent by remember(tenant) { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var refresh by remember { mutableIntStateOf(0) }
-    var orders by remember { mutableStateOf<List<JSONObject>?>(null) }
-    val scope = rememberCoroutineScope()
+    var input by remember(tenant) { mutableStateOf("") }
+    var challenge by remember(tenant) { mutableStateOf("") }
+    var issuedAt by remember(tenant) { mutableLongStateOf(0L) }
+    var error by remember(tenant) { mutableStateOf("") }
 
-    LaunchedEffect(token, refresh) {
-        val session = token ?: return@LaunchedEffect
-        orders = null
-        try {
-            orders = withContext(Dispatchers.IO) {
-                JSONArray(rpc("native_customer_orders", JSONObject().put("p_token", session))).rows()
-            }
-        } catch (_: IOException) {
-            message = "Dalabyada lama soo qaadi karin."
-        } catch (_: JSONException) {
-            message = "Dalabyada lama soo qaadi karin."
-        }
+    fun newCode() {
+        challenge = Random.nextInt(1000, 10000).toString()
+        issuedAt = SystemClock.elapsedRealtime()
+        input = ""
+        error = ""
     }
+
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (token != null) {
+        if (registered != null) {
+            Text("+252 " + registered, style = MaterialTheme.typography.titleLarge)
+            Text("Taariikhda dalabyada waxay u baahan tahay xaqiijinta lahaanshaha lambarka.")
+            TextButton(onClick = {
+                prefs.edit().remove(tenant).apply()
+                registered = null
+                challenge = ""
+                phone = ""
+                input = ""
+                error = ""
+            }) { Text("Ka bax") }
+        } else if (challenge.isEmpty()) {
+            Text("Geli lambarkaaga", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) },
+                label = { Text("Lambarkaaga") }, prefix = { Text("+252") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+            )
+            Button(enabled = phone.length == 9, onClick = ::newCode) { Text("Login") }
+        } else {
+            Text("Xaqiiji lambarkaaga", style = MaterialTheme.typography.titleLarge)
+            Text("Geli koodhka shaashadda ka muuqda.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { message = ""; refresh++ }) { Text("Cusboonaysii") }
-                TextButton(onClick = {
-                    prefs.edit().remove(tenant).apply()
-                    token = null
-                    sent = false
-                    code = ""
-                    phone = ""
-                    orders = null
-                    message = ""
-                }) { Text("Ka bax") }
+                challenge.forEach { digit ->
+                    Card { Text(digit.toString(), Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge) }
+                }
             }
-            val rows = orders
-            if (rows == null && message.isBlank()) CircularProgressIndicator()
-            if (rows?.isEmpty() == true) Text("Weli dalab ma jiro.")
-            rows?.forEach { order ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(order.optString("package_name"), style = MaterialTheme.typography.titleMedium)
-                        Text("+252 " + order.optString("receiver_phone").removePrefix("+252"))
-                        Text("$" + order.optString("selling_price"))
-                        Text(order.optString("delivery_status", order.optString("status")))
+            OutlinedTextField(
+                input, { input = it.filter { digit -> digit in '0'..'9' }.take(4) },
+                label = { Text("Koodhka xaqiijinta") }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Button(enabled = input.length == 4, onClick = {
+                when {
+                    SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = "Koodhku wuu dhacay. Codso mid cusub."
+                    input != challenge -> error = "Koodhku waa khaldan yahay."
+                    else -> {
+                        prefs.edit().putString(tenant, phone).apply()
+                        registered = phone
+                        challenge = ""
+                        input = ""
+                        error = ""
                     }
                 }
-            }
-        } else {
-            Text(if (sent) "Xaqiiji lambarkaaga" else "Geli lambarkaaga", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                value = if (sent) code else phone,
-                onValueChange = { input ->
-                    if (sent) code = input.filter { it in '0'..'9' }.take(6)
-                    else phone = input.filter { it in '0'..'9' }.take(9)
-                },
-                label = { Text(if (sent) "Koodhka SMS-ka" else "+252 Lambarkaaga") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy
-            )
-            Button(enabled = !busy && (if (sent) code.length == 6 else phone.length == 9), onClick = {
-                busy = true
-                message = ""
-                scope.launch {
-                    try {
-                        val input = JSONObject().put("p_phone", phone)
-                        if (sent) {
-                            val result = withContext(Dispatchers.IO) {
-                                JSONTokener(rpc("native_customer_verify", input.put("p_code", code))).nextValue()
-                            }
-                            if (result is String) {
-                                prefs.edit().putString(tenant, result).apply()
-                                token = result
-                            } else message = "Koodhku waa khaldan yahay ama wuu dhacay."
-                        } else {
-                            sent = withContext(Dispatchers.IO) { rpc("native_customer_otp", input).trim() == "true" }
-                            if (!sent) message = "Sug hal daqiiqo ka hor intaadan codsan koodh cusub."
-                        }
-                    } catch (_: IOException) {
-                        message = "Codsiga lama dhammeystirin. Mar kale isku day."
-                    } catch (_: JSONException) {
-                        message = "Jawaabta server-ka lama akhrin karin."
-                    } finally { busy = false }
-                }
-            }) { Text(if (busy) "Sug…" else if (sent) "Xaqiiji" else "Dir koodhka") }
-            if (sent) TextButton(enabled = !busy, onClick = { sent = false; code = ""; message = "" }) {
-                Text("Beddel lambarka ama codso koodh cusub")
-            }
+            }) { Text("Xaqiiji") }
+            TextButton(onClick = ::newCode) { Text("Koodh cusub") }
+            TextButton(onClick = { challenge = ""; input = ""; error = "" }) { Text("Beddel lambarka") }
+            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
-        if (message.isNotBlank()) Text(message)
     }
 }
 
