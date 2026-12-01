@@ -11,8 +11,8 @@ android {
         applicationId = "com.iftin.tenant.ayaan.pilot"
         minSdk = 23
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     sourceSets["main"].assets.srcDir(project.layout.buildDirectory.dir("storefront-assets"))
@@ -30,4 +30,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
     implementation(platform("androidx.compose:compose-bom:2023.10.01"))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
 }
