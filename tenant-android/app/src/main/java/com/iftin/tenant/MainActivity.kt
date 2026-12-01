@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    catalog?.let { Storefront(it, activeProvider) { id -> activeProvider = id } }
+                    catalog?.let { Storefront(it, activeProvider, { id -> activeProvider = id }, ::loadNotifications) }
                 }
             }
         }
@@ -131,6 +131,30 @@ class MainActivity : ComponentActivity() {
 
         if (updated.toString() == current.toString()) return null
         return updated
+    }
+
+    private fun loadNotifications(tenantId: String): JSONArray {
+        val cache = getPreferences(MODE_PRIVATE)
+        val key = "notifications:$tenantId"
+        val endpoint = apiSettings.getString("url").trimEnd('/')
+        val connection = URL("$endpoint/rest/v1/notifications?select=id,title,message,created_at&tenant_id=eq.$tenantId&is_active=eq.true&order=created_at.desc")
+            .openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 4_000
+            connection.readTimeout = 4_000
+            val publicKey = apiSettings.getString("publicKey")
+            connection.setRequestProperty("apikey", publicKey)
+            if (!publicKey.startsWith("sb_publishable_")) {
+                connection.setRequestProperty("Authorization", "Bearer $publicKey")
+            }
+            val rows = connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
+            cache.edit().putString(key, rows.toString()).apply()
+            return rows
+        } catch (error: IOException) {
+            return JSONArray(cache.getString(key, null) ?: throw error)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun rpc(settings: JSONObject, tenant: JSONObject, name: String, body: JSONObject): JSONArray {

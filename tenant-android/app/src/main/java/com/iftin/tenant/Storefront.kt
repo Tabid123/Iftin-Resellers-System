@@ -49,7 +49,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
@@ -124,12 +124,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             ) {
                 if (purchase != null) {
                     item { key(purchaseId) { PurchasePreview(catalog, brand) } }
+                } else if (tab == 2) {
+                    item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab != 0) {
                     item {
                         Text(
                             when (tab) {
                                 1 -> "Dalabyada waxay u baahan yihiin akoonkaaga."
-                                2 -> "Ogeysiisyada akoonkaaga waxay ku xiran yihiin adeegga app-ka."
                                 else -> "Ma gelin"
                             },
                             modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
@@ -409,4 +410,41 @@ private fun themeColor(value: String, fallback: Color): Color {
     val lightness = parts[2] ?: return fallback
     if (hue !in 0f..360f || saturation !in 0f..100f || lightness !in 0f..100f) return fallback
     return Color.hsl(hue, saturation / 100f, lightness / 100f)
+}
+
+@Composable
+private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -> org.json.JSONArray) {
+    var rows by remember(tenantId) { mutableStateOf<List<JSONObject>?>(null) }
+    var failed by remember(tenantId) { mutableStateOf(false) }
+    var attempt by remember(tenantId) { mutableIntStateOf(0) }
+    LaunchedEffect(tenantId, attempt) {
+        failed = false
+        try {
+            rows = withContext(Dispatchers.IO) { load(tenantId).rows() }
+        } catch (_: java.io.IOException) {
+            failed = true
+        } catch (_: org.json.JSONException) {
+            failed = true
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val notifications = rows
+        when {
+            failed -> TextButton(onClick = { attempt++ }) { Text("Dib u isku day") }
+            notifications == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = primary)
+            notifications.isEmpty() -> Text("Weli fariin kuma jirto", Modifier.fillMaxWidth().padding(top = 32.dp), textAlign = TextAlign.Center)
+            else -> notifications.forEach { notification ->
+                Surface(shape = RoundedCornerShape(8.dp), color = Color.White, shadowElevation = 1.dp) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Outlined.Notifications, null, tint = primary, modifier = Modifier.size(20.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(notification.optString("title"), fontWeight = FontWeight.Medium)
+                            Text(notification.optString("message"), fontSize = 14.sp)
+                            Text(notification.optString("created_at").take(16).replace('T', ' '), fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
