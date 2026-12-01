@@ -128,6 +128,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments) } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
+                } else if (tab == 3) {
+                    item { TenantProfile(tenant, primary) }
                 } else if (tab != 0) {
                     item {
                         Text(
@@ -520,5 +522,55 @@ private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TenantProfile(tenant: JSONObject, primary: Color) {
+    val context = LocalContext.current
+    val name = tenant.optString("name")
+    val number = tenant.optString("support_phone").filter { it in '0'..'9' }
+    val local = number.removePrefix("252").removePrefix("0")
+    val support = "252$local"
+    var error by remember { mutableStateOf(false) }
+    fun launch(intent: android.content.Intent) {
+        try {
+            context.startActivity(intent)
+            error = false
+        } catch (_: android.content.ActivityNotFoundException) {
+            error = true
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Ma gelin", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        if (local.length >= 7) {
+            ProfileOption("Chat on Whatsapp", primary) {
+                launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$support")))
+            }
+            ProfileOption("Customer support call", primary) {
+                launch(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+$support", null)))
+            }
+        }
+        ProfileOption("Lawadaag Asxaabtaada", primary) {
+            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, "$name\nhttps://iftinagents.com/t/ayaan")
+            }
+            launch(android.content.Intent.createChooser(share, null))
+        }
+        if (error) Text("Ficilka lama furi karin.")
+    }
+}
+
+@Composable
+private fun ProfileOption(label: String, primary: Color, action: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Color.White)
+            .border(1.dp, Color(0xFFE7E2EC), shape).clickable(onClick = action).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text("›", color = primary, fontSize = 22.sp)
     }
 }
