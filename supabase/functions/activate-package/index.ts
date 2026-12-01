@@ -250,6 +250,33 @@ async function completeOrderIfReady(supabase: any, tenantId: string, orderId: st
     .neq('delivery_status', 'delivered').neq('delivery_status', 'cancelled').neq('status', 'cancelled');
 }
 
+
+ // Luubaan Somtel *831* sends a delayed Reseller Dhammays SMS after the USSD callback times out.
+ // Only reconcile an exact recipient, cost, device, SIM and dispatch window; never resend.
+async function findLubaanSomtelTimeoutReceipt(supabase: any, tenantId: string, deviceId: string, row: any): Promise<string | null> {
+  const receiver = normalizeSomaliPhone(row.receiver_phone);
+  const dispatched = new Date(row.dispatched_at).getTime();
+  if (!receiver || !row.order_id || !row.dispatched_at || !Number.isFinite(dispatched) || Date.now() - dispatched > 10 * 60_000 || !row.sim_slot) return null;
+  const end = new Date(dispatched + 3 * 60_000).toISOString();
+  const { data: order, error: orderError } = await supabase.from('orders')
+    .select('cost_price, status, delivery_status').eq('tenant_id', tenantId).eq('id', row.order_id).maybeSingle();
+  if (orderError || !order || isFinalOrder(order) || order.cost_price == null || Number(order.cost_price) <= 0) return null;
+  const { data: competing, error: competingError } = await supabase.from('delivery_queue')
+    .select('id, receiver_phone').eq('tenant_id', tenantId).eq('android_device_id', deviceId)
+    .eq('sim_slot', row.sim_slot).gte('dispatched_at', new Date(dispatched - 3 * 60_000).toISOString())
+    .lte('dispatched_at', end).neq('id', row.id);
+  if (competingError || (competing || []).some((candidate: any) => normalizeSomaliPhone(candidate.receiver_phone) === receiver)) return null;
+  const { data: receipts, error: receiptError } = await supabase.from('sms_logs')
+    .select('sms_body').eq('tenant_id', tenantId).eq('device_id', deviceId).eq('sim_slot', row.sim_slot)
+    .eq('sms_sender', 'Reseller').gte('received_at', row.dispatched_at).lte('received_at', end);
+  if (receiptError) return null;
+  const matched = (receipts || []).filter((receipt: any) => {
+    const match = String(receipt.sms_body || '').match(/\bku\s+guul[ae]ysatay\s+inaad\s+lambarkan\s+(\+?252\d{9}|0\d{9}|\d{9})\s+u\s+wareejiso\s+(\d+(?:\.\d+)?)\s+oo\s+Dhammays\s+ah\b/i);
+    return !!match && normalizeSomaliPhone(match[1]) === receiver && Number(match[2]) === Number(order.cost_price);
+  });
+  return matched.length === 1 ? matched[0].sms_body : null;
+}
+
 async function reconcileAwaitingSms(
   supabase: any,
   tenantId: string,
@@ -270,6 +297,30 @@ async function reconcileAwaitingSms(
   }
 
   let reconciled = 0;
+  // Include recent Luubaan Somtel callback timeouts independently of old manual holds.
+  let lubaanTimeouts: any[] = [];
+  if (tenantId === '89221670-1db5-4eba-bcf9-7713c35944a1') {
+    const { data, error } = await supabase.from('delivery_queue')
+      .select('id, order_id, receiver_phone, dispatched_at, sim_slot, status, error_message')
+      .eq('tenant_id', tenantId).eq('android_device_id', deviceId)
+      .ilike('provider_name', 'somtel').eq('status', 'verification_required')
+      .eq('error_message', 'No USSD response received')
+      .gte('dispatched_at', new Date(Date.now() - 10 * 60_000).toISOString())
+      .order('dispatched_at', { ascending: true }).limit(20);
+    if (!error) lubaanTimeouts = data || [];
+  }
+  for (const row of lubaanTimeouts) {
+    const smsBody = await findLubaanSomtelTimeoutReceipt(supabase, tenantId, deviceId, row);
+    if (!smsBody) continue;
+    const completedAt = new Date().toISOString();
+    const { data: updated, error: updateError } = await supabase.from('delivery_queue')
+      .update({ status: 'completed', provider_response: smsBody, error_message: null, completed_at: completedAt, last_attempt_at: completedAt })
+      .eq('id', row.id).eq('tenant_id', tenantId).eq('status', 'verification_required')
+      .eq('error_message', 'No USSD response received').select('id, order_id').maybeSingle();
+    if (updateError || !updated) continue;
+    await completeOrderIfReady(supabase, tenantId, updated.order_id, 'Auto-confirmed from Somtel Reseller SMS. ' + smsBody.slice(0, 220));
+    reconciled += 1;
+  }
   for (const row of rows ?? []) {
     // Only timeout holds have a known processing lease. Keep old manual holds
     // untouched, and never match an hours-old delivery against a new SMS.
