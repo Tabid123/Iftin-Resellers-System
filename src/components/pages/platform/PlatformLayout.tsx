@@ -3,7 +3,7 @@ import { platformSupabase as supabase, supabase as tenantSupabase } from '@/inte
 import { NavLink, Outlet } from "@/lib/router-compat"
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { Loader2, LogOut, Users, Package, BarChart3, Smartphone, Menu, Moon, Sun, SlidersHorizontal } from 'lucide-react'
+import { Loader2, LogOut, Users, Package, BarChart3, Smartphone, Menu, Moon, Sun, SlidersHorizontal, Landmark } from 'lucide-react'
 import PlatformAuth from './PlatformAuth'
 import { warmPlatformPages } from '@/lib/lazyPages'
 import { PLATFORM_ICON_URL } from '@/lib/platformBrand'
@@ -27,6 +27,7 @@ function PlatformSidebar({
       { to: '/admin/plans', label: 'Plans', icon: Package },
       { to: '/admin/features', label: 'Features', icon: SlidersHorizontal },
       { to: '/admin/apps', label: 'Apps', icon: Smartphone },
+      { to: '/admin/bank-gateway', label: 'Bank Gateway', icon: Landmark },
     ]
   
   return (
