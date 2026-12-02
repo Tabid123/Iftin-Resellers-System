@@ -1,8 +1,8 @@
 ALTER TABLE public.data_packages_config
-  ADD COLUMN original_price_sh numeric
+  ADD COLUMN IF NOT EXISTS original_price_sh numeric
   CHECK (original_price_sh IS NULL OR (original_price_sh > selling_price AND original_price_sh = trunc(original_price_sh)));
 
-CREATE FUNCTION public.get_kaafiye_package_original_prices()
+CREATE OR REPLACE FUNCTION public.get_kaafiye_package_original_prices()
 RETURNS TABLE(package_id uuid, original_price_sh numeric)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT p.id, p.original_price_sh
