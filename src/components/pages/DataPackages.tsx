@@ -54,6 +54,15 @@ const DataPackages = () => {
   const tenantState = useTenant();
   const rewardPoints=useRewardPackagePoints();
   const isKaafiyeMarket = (tenantState as any).tenant?.slug === 'kaafiye-market';
+  const { data: kaafiyeOriginalPrices } = useQuery({
+    queryKey: ['kaafiye-package-original-prices'],
+    enabled: isKaafiyeMarket,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc('get_kaafiye_package_original_prices');
+      if (error) throw error;
+      return new Map<string, number>((data ?? []).map((row: { package_id: string; original_price_sh: number }) => [row.package_id, Number(row.original_price_sh)]));
+    },
+  });
   const brandName = (tenantState as any).tenant?.name || 'App';
   const workspaceId = (tenantState as any).tenant?.id ?? null;
   
@@ -684,6 +693,7 @@ const DataPackages = () => {
           ))}
         {filteredPackages.map((pkg) => {
           if (isKaafiyeMarket) {
+            const original = kaafiyeOriginalPrices?.get(pkg.id);
             return (
               <button
                 key={pkg.id}
@@ -706,7 +716,12 @@ const DataPackages = () => {
                 <span className="break-words text-lg font-extrabold leading-tight text-foreground">{pkg.package_name}</span>
                 <span className="break-words text-sm text-muted-foreground">{pkg.data_amount}</span>
                 <span className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#530277]/10 pt-2">
-                  <span className="break-all font-bold text-[#530277]">${formatPrice(pkg.selling_price)}</span>
+                  <span>
+                    <span className="block font-bold text-[#530277]">Sh {Number(pkg.selling_price).toLocaleString('en-US')}</span>
+                    {original != null && original > Number(pkg.selling_price) && (
+                      <del className="text-xs text-muted-foreground">Sh {original.toLocaleString('en-US')}</del>
+                    )}
+                  </span>
                   <span className="rounded-full bg-[#69F9AA]/35 px-2 py-1 text-xs font-medium text-[#4E036C]">{pkg.validity_days}</span>
                 </span>
               </button>

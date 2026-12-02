@@ -173,7 +173,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const [page, setPage] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
   const [activeTotal, setActiveTotal] = useState(0);
-  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
+  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
 
   const loadPackages = useCallback(async () => {
     setLoading(true);
@@ -194,7 +194,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     // packages past page 1 look "missing" while customers can still order them.
     let pkgQuery = supabase
       .from('data_packages_config')
-      .select('id,package_name,data_amount,selling_price,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root', { count: 'exact' })
+      .select('id,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root', { count: 'exact' })
       .eq('tenant_id', tenantId)
       .order('display_order')
       .limit(1000);
@@ -255,7 +255,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     if (page === 0 && flowInstructionTextByPackage.size > 0) {
       let flowQuery = supabase
         .from('data_packages_config')
-        .select('id,package_name,data_amount,selling_price,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root')
+        .select('id,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root')
         .eq('tenant_id', tenantId)
         .in('id', Array.from(flowInstructionTextByPackage.keys()));
       if (providerFilter !== 'all') flowQuery = flowQuery.eq('provider_id', providerFilter);
@@ -356,6 +356,11 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       toast.error(isSo ? 'Geli qiimaha iibka Sh oo dhan iyo kharashka dirista USD.' : 'Enter a whole Sh selling price and a positive USD delivery cost.');
       return;
     }
+    const originalPrice = newPkg.original_price_sh.trim() === '' ? null : Number(newPkg.original_price_sh);
+    if (isKaafiye && originalPrice !== null && (!Number.isSafeInteger(originalPrice) || originalPrice <= sellingPrice)) {
+      toast.error(isSo ? 'Qiimihii hore waa inuu ka badan yahay qiimaha iibka.' : 'Original price must exceed the selling price.');
+      return;
+    }
     const secretPrices = parseSecretPrices(newPkg.secret_prices);
     try {
       const conflicts = await findPriceConflicts(newPkg.provider_id, sellingPrice, secretPrices, editingId);
@@ -383,7 +388,7 @@ Save anyway?`;
       package_name: newPkg.package_name, data_amount: newPkg.data_amount, selling_price: sellingPrice,
       secret_prices: secretPrices,
       cost_price: costPrice,
-      ...(isKaafiye ? { hide_cost_price: true } : {}), validity_days: newPkg.validity_days, provider_id: newPkg.provider_id,
+      ...(isKaafiye ? { hide_cost_price: true, original_price_sh: originalPrice } : {}), validity_days: newPkg.validity_days, provider_id: newPkg.provider_id,
       category_id: newPkg.category_id || null, ussd_code: newPkg.ussd_code || null, connection_type_label: newPkg.connection_type_label,
     };
     if (editingId) {
@@ -397,14 +402,14 @@ Save anyway?`;
       setPackages(prev => [data, ...prev]);
       toast.success(isSo ? 'Waa lagu daray' : 'Added');
     }
-    setNewPkg({ package_name: '', data_amount: '', selling_price: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
+    setNewPkg({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
     setShowAdd(false); setEditingId(null);
   };
 
   const startEditPkg = (item: any) => {
     setEditingId(item.id);
     setNewPkg({
-      package_name: item.package_name || '', data_amount: item.data_amount || '', selling_price: String(item.selling_price || ''),
+      package_name: item.package_name || '', data_amount: item.data_amount || '', selling_price: String(item.selling_price || ''), original_price_sh: String(item.original_price_sh ?? ''),
       secret_prices: secretPricesOf(item).join(', '),
       cost_price: String(item.cost_price || ''), validity_days: item.validity_days || '30', provider_id: item.provider_id || '',
       category_id: item.category_id || '', ussd_code: item.ussd_code || '', connection_type_label: item.connection_type_label || 'Data',
@@ -565,7 +570,7 @@ Save anyway?`;
       <ProviderFilterRow providers={providers} activeId={providerFilter} onSelect={setProviderFilter}
         activeColor="bg-cyan-600" totalCount={totalRows} allLabel={isSo ? 'Dhammaan' : 'All'}
         countFn={id => providerFilter === id ? totalRows : 0} />
-      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' }); }}
+      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' }); }}
         className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Package Cusub Ku Dar' : 'Add New Package'}
       </button>
@@ -591,6 +596,16 @@ Save anyway?`;
             <input value={newPkg.selling_price} onChange={e => setNewPkg(p => ({...p, selling_price: e.target.value}))} aria-label={isKaafiye ? "Qiimaha macaamilka (Sh)" : "Sell price"} placeholder={isKaafiye ? "Qiimaha macaamilka (Sh) *" : "Sell Price *"} type="number" step={isKaafiye ? "1" : "any"} inputMode={isKaafiye ? "numeric" : "decimal"} className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
             <input value={newPkg.cost_price} onChange={e => setNewPkg(p => ({...p, cost_price: e.target.value}))} aria-label={isKaafiye ? "Kharashka dirista (USD)" : "Cost price"} placeholder={isKaafiye ? "Kharashka dirista (USD) *" : "Cost Price"} type="number" step="any" inputMode="decimal" className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           </div>
+          {isKaafiye && (
+            <label className="block space-y-1">
+              <span className="text-sm font-medium">{isSo ? 'Qiimihii hore (Sh)' : 'Original price (Sh)'}</span>
+              <input type="number" min="1" step="1" inputMode="numeric"
+                value={newPkg.original_price_sh}
+                onChange={event => setNewPkg(previous => ({ ...previous, original_price_sh: event.target.value }))}
+                placeholder="6000"
+                className="w-full rounded-lg border px-3 py-2 text-sm" />
+            </label>
+          )}
           <label className="block space-y-1">
             <span className="text-xs font-bold text-amber-700 dark:text-amber-400">🔒 Qiimooyin Gaar ah (Only Me)</span>
             <input
