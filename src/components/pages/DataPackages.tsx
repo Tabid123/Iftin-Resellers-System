@@ -53,6 +53,7 @@ const DataPackages = () => {
   const { isReallyOnline } = useConnectivity();
   const tenantState = useTenant();
   const rewardPoints=useRewardPackagePoints();
+  const isKaafiyeMarket = (tenantState as any).tenant?.slug === 'kaafiye-market';
   const brandName = (tenantState as any).tenant?.name || 'App';
   const workspaceId = (tenantState as any).tenant?.id ?? null;
   
@@ -63,7 +64,7 @@ const DataPackages = () => {
   const receiverPhone = location.state?.receiverPhone || '';
   
   const [activeTab, setActiveTab] = useState('All');
-  const packageRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
+  const packageRefs = useRef<{ [key: string]: HTMLElement | null }>({});
   const queryClient = useQueryClient();
   const [showConfirmationScreen, setShowConfirmationScreen] = useState(false);
   const [selectedPackageData, setSelectedPackageData] = useState<any>(null);
@@ -676,12 +677,42 @@ const DataPackages = () => {
       </div>
 
       {/* Data Packages */}
-      <div className="p-4 space-y-4">
+      <div className={isKaafiyeMarket ? "grid grid-cols-1 min-[340px]:grid-cols-2 items-stretch gap-3 p-4" : "p-4 space-y-4"}>
         {filteredPackages.length === 0 && isFetchingPackages &&
           Array.from({ length: 4 }).map((_, index) => (
             <div key={`package-skeleton-${index}`} className="h-36 rounded-xl border border-border bg-muted animate-pulse" />
           ))}
         {filteredPackages.map((pkg) => {
+          if (isKaafiyeMarket) {
+            return (
+              <button
+                key={pkg.id}
+                ref={(el) => { packageRefs.current[pkg.id] = el; }}
+                type="button"
+                onClick={() => handlePurchase({
+                  id: pkg.id,
+                  providerId: pkg.provider_id || resolvedProviderId || provider,
+                  categoryId: pkg.category_id,
+                  name: pkg.package_name,
+                  price: `${formatPrice(pkg.selling_price)}`,
+                  costPrice: Number(pkg.cost_price ?? (pkg as any).base_price ?? 0),
+                  data: pkg.data_amount,
+                  validity: pkg.validity_days,
+                  ussdCode: pkg.ussd_code
+                })}
+                className="flex min-w-0 flex-col gap-2 rounded-2xl border border-[#530277]/15 bg-card p-3 text-left shadow-sm transition-colors hover:border-[#530277]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#530277]"
+              >
+                <span className="text-xs font-semibold text-[#530277]">{providerName}</span>
+                <span className="break-words text-lg font-extrabold leading-tight text-foreground">{pkg.package_name}</span>
+                <span className="break-words text-sm text-muted-foreground">{pkg.data_amount}</span>
+                <span className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#530277]/10 pt-2">
+                  <span className="break-all font-bold text-[#530277]">${formatPrice(pkg.selling_price)}</span>
+                  <span className="rounded-full bg-[#69F9AA]/35 px-2 py-1 text-xs font-medium text-[#4E036C]">{pkg.validity_days}</span>
+                </span>
+              </button>
+            );
+          }
+
           return (
           <div 
             key={pkg.id} 
