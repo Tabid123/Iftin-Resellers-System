@@ -36,6 +36,23 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val catalogReady = catalog != null
+                    LaunchedEffect(catalogReady) {
+                        if (!catalogReady) return@LaunchedEffect
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            while (isActive) {
+                                val tenant = catalog?.optJSONObject("tenant")?.optString("id").orEmpty()
+                                if (tenant.isNotEmpty()) withContext(Dispatchers.IO) {
+                                    try {
+                                        syncNativeOffline(this@MainActivity, tenant)
+                                    } catch (_: IOException) {
+                                        // Keep the saved order for the next reconnect attempt.
+                                    }
+                                }
+                                delay(15_000)
+                            }
+                        }
+                    }
+
                     LaunchedEffect(catalogReady, activeProvider) {
                         if (!catalogReady) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -43,7 +60,6 @@ class MainActivity : ComponentActivity() {
                                 val current = catalog ?: break
                                 val updated = withContext(Dispatchers.IO) {
                                     try {
-                                        syncNativeOffline(this@MainActivity, current.getJSONObject("tenant").getString("id"))
                                         refresh(current, activeProvider)
                                     } catch (_: IOException) {
                                         null

@@ -68,7 +68,9 @@ internal fun syncNativeOffline(context: Context, tenant: String) {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.doOutput = true
             conn.outputStream.use { it.write(order.toString().toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode !in 200..299) return
+            val status = conn.responseCode
+            if (status >= 500 || status == 429 || status in 401..403) return
+            if (status !in 200..299) continue
             markSynced(context, tenant, order.getString("id"))
         } finally { conn.disconnect() }
     }
