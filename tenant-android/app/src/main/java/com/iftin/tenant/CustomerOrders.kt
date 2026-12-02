@@ -13,7 +13,7 @@ import android.os.SystemClock
 import kotlin.random.Random
 
 @Composable
-internal fun CustomerOrders(tenant: String) {
+internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -53,6 +53,7 @@ internal fun CustomerOrders(tenant: String) {
                 error = ""
             }) { Text("Ka bax") }
         } else if (challenge.isEmpty()) {
+            tenantName?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
             Text("Geli lambarkaaga", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(
                 phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) },

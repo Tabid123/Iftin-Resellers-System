@@ -51,7 +51,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
@@ -132,7 +132,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
-                    item { TenantProfile(tenant, primary) }
+                    item { TenantProfile(tenant, primary, signedInPhone) }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id")) }
                 } else if (offlineSetup) {
@@ -199,13 +199,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         }
-        if (purchase == null) StorefrontNavigation(if (offline || offlineSetup) 4 else tab, primary) { next ->
-            if (next != 4 || (!offline && !offlineSetup)) {
+        if (purchase == null) StorefrontNavigation(tab, primary) { next ->
+            tab = next
+            if (next == 0) {
                 selectProvider(null)
                 categoryId = null
                 offline = false
-                offlineSetup = next == 4
-                tab = if (next == 4) 0 else next
+                offlineSetup = false
             }
         }
     }
@@ -215,8 +215,7 @@ private val StorefrontTabs = listOf(
     "Hoyga" to Icons.Outlined.Home,
     "Dalabyada" to Icons.Outlined.History,
     "Ogeysiis" to Icons.Outlined.Notifications,
-    "Profile" to Icons.Outlined.Person,
-    "Offline" to Icons.Outlined.WifiOff
+    "Profile" to Icons.Outlined.Person
 )
 
 @Composable
@@ -527,7 +526,7 @@ private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -
 }
 
 @Composable
-private fun TenantProfile(tenant: JSONObject, primary: Color) {
+private fun TenantProfile(tenant: JSONObject, primary: Color, signedInPhone: String) {
     val context = LocalContext.current
     val name = tenant.optString("name")
     val number = tenant.optString("support_phone").filter { it in '0'..'9' }
@@ -543,7 +542,7 @@ private fun TenantProfile(tenant: JSONObject, primary: Color) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Ma gelin", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Text("+252 $signedInPhone", fontSize = 18.sp, fontWeight = FontWeight.Medium)
         if (local.length >= 7) {
             ProfileOption("Chat on Whatsapp", primary) {
                 launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$support")))

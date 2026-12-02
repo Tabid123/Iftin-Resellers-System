@@ -1,6 +1,11 @@
 package com.iftin.tenant
 
 import android.os.Bundle
+import android.content.SharedPreferences
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,7 +83,29 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    catalog?.let { Storefront(it, activeProvider, { id -> activeProvider = id }, ::loadNotifications, { tenant -> rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject()) }) }
+                    catalog?.let { data ->
+                        val tenant = data.getJSONObject("tenant")
+                        val tenantId = tenant.getString("id")
+                        val session = remember { getSharedPreferences("storefront-phone", MODE_PRIVATE) }
+                        var phone by remember(tenantId) { mutableStateOf(session.getString(tenantId, null)) }
+                        DisposableEffect(tenantId) {
+                            val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+                                if (key == tenantId) phone = prefs.getString(tenantId, null)
+                            }
+                            session.registerOnSharedPreferenceChangeListener(listener)
+                            onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
+                        }
+                        val signedInPhone = phone
+                        if (signedInPhone == null) {
+                            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CustomerOrders(tenantId, tenant.getString("name"))
+                            }
+                        } else {
+                            Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
+                                { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
+                                signedInPhone)
+                        }
+                    }
                 }
             }
         }
