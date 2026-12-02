@@ -381,6 +381,44 @@ class UssdAccessibilityService : AccessibilityService() {
             }
 
             val dialogText = extractDialogText(source)
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val category = prefs.getString(KaafiyeSomtelConfirmation.CATEGORY_KEY, null)
+            if (category != null) {
+                val text = dialogText.orEmpty()
+                if (hasVisibleEditableNode(source)) {
+                    val amount = prefs.getString(KaafiyeSomtelConfirmation.AMOUNT_KEY, "").orEmpty().toBigDecimalOrNull()
+                    val receiver = prefs.getString("current_receiver", "").orEmpty()
+                    val prefix = prefs.getString(KaafiyeSomtelConfirmation.PREFIX_KEY, "").orEmpty()
+                    val reply = amount?.let { expected ->
+                        text.split(" | ").firstNotNullOfOrNull {
+                            KaafiyeSomtelConfirmation.reply(category, prefix, receiver, expected, it)
+                        }
+                    }
+                    if (reply != null && !pinSubmittedForSession && enterPinInDialog(source, reply)) {
+                        pinSubmittedForSession = true
+                        val session = ussdSessionToken
+                        handler.postDelayed({
+                            if (session != ussdSessionToken ||
+                                prefs.getString(KaafiyeSomtelConfirmation.CATEGORY_KEY, null) != category) return@postDelayed
+                            val root = obtainBestUssdRoot(null) ?: return@postDelayed
+                            try {
+                                val matches = extractDialogText(root).orEmpty().split(" | ").any {
+                                    KaafiyeSomtelConfirmation.reply(category, prefix, receiver, amount!!, it) == reply
+                                }
+                                if (matches && verifyInputPresent(root, reply)) clickSendOrOkButton(root)
+                            } finally {
+                                root.recycle()
+                            }
+                        }, 300)
+                    }
+                } else if (pinSubmittedForSession && !text.contains("Ma hubtaa", ignoreCase = true) &&
+                    isTerminalResultRoot(source, text)) {
+                    saveUssdResponse(text)
+                    clickFinalResultOk(source)
+                }
+                source.recycle()
+                return
+            }
             
             if (!dialogText.isNullOrBlank() &&
                 !dialogText.contains("notification:", ignoreCase = true) &&

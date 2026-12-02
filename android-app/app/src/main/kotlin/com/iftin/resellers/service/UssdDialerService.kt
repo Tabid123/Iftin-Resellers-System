@@ -2265,7 +2265,16 @@ class UssdDialerService : Service() {
         simSlot: Int? = null,
         directSomtelDialog: Boolean = false
     ): Boolean {
+        val prefs = getSharedPreferences(UssdAccessibilityService.PREFS_NAME, Context.MODE_PRIVATE)
         try {
+            val kaafiye = KaafiyeSomtelConfirmation.request(ussdCode, receiverPhone)
+            if (ussdCode.contains("|kaafiye:") && (kaafiye == null || !provider.equals("somtel", true))) return false
+            prefs.edit()
+                .putString(KaafiyeSomtelConfirmation.CATEGORY_KEY, kaafiye?.category)
+                .putString(KaafiyeSomtelConfirmation.PREFIX_KEY, kaafiye?.prefix)
+                .putString(KaafiyeSomtelConfirmation.AMOUNT_KEY, kaafiye?.amount?.toPlainString())
+                .apply()
+
             // BADBAADO: waxa ka dambeeya "|" waa menu path (tus. "*101#|Menu1,Menu2") —
             // waligeed lama dialin, haddii kale radio-gu wuxuu soo celiyaa "invalid MMI code".
             val finalUssd = ussdCode.trim().substringBefore("|").trim()
@@ -2299,7 +2308,7 @@ class UssdDialerService : Service() {
             // 🔇 TRY SILENT USSD FIRST (Android 8.0+)
             // Flow *870* waa interactive menu flow; silent USSD ma geli karo menu-yada,
             // sidaas darteed mar walba u isticmaal dialog fallback si AccessibilityService u doorto menu-ga admin-ka.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Ussd870Flow.isActive(this)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !Ussd870Flow.isActive(this) && kaafiye == null) {
                 android.util.Log.d("UssdDialer", "🔇 Trying SILENT USSD via TelephonyManager...")
                 
                 silentUssdUnsupported = false
@@ -2354,6 +2363,10 @@ class UssdDialerService : Service() {
             android.util.Log.e("UssdDialer", "❌ Exception: ${e.message}")
             e.printStackTrace()
             return false
+        } finally {
+            prefs.edit().remove(KaafiyeSomtelConfirmation.CATEGORY_KEY)
+                .remove(KaafiyeSomtelConfirmation.PREFIX_KEY)
+                .remove(KaafiyeSomtelConfirmation.AMOUNT_KEY).apply()
         }
     }
     
