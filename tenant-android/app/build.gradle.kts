@@ -8,10 +8,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.iftin.tenant.ayaan.pilot"
+        applicationId = System.getenv("PILOT_APP_ID") ?: "com.iftin.tenant.ayaan.pilot"
+        manifestPlaceholders["pilotAppName"] = System.getenv("PILOT_APP_NAME") ?: "Ayaan Data Pilot"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9
         minSdk = 23
         targetSdk = 34
-        versionCode = 9
         versionName = "0.9"
     }
 

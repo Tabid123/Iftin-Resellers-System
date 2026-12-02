@@ -1,7 +1,13 @@
-name: Build Ayaan native pilot
+name: Build Native Tenant Pilot
 
 on:
   workflow_dispatch:
+    inputs:
+      tenant_slug:
+        description: 'Tenant slug (e.g. kaafiye-market)'
+        required: true
+        default: ayaan
+        type: string
   push:
     branches: [feat/native-tenant-ayaan]
     paths:
@@ -26,9 +32,9 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
-      - name: Package the Ayaan storefront
+      - name: Package the tenant storefront
         env:
-          TENANT_SLUG: ayaan
+          TENANT_SLUG: ${{ inputs.tenant_slug || 'ayaan' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
@@ -42,6 +48,6 @@ jobs:
         run: bash android-app/gradlew -p tenant-android :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: ayaan-native-pilot
+          name: ${{ inputs.tenant_slug || 'ayaan' }}-native-pilot
           path: tenant-android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

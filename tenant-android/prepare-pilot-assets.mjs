@@ -1,7 +1,16 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
-if (snapshot.tenant.slug !== 'ayaan') throw new Error('Expected the Ayaan Data storefront');
+const slug = process.env.TENANT_SLUG ?? 'ayaan';
+if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) || snapshot.tenant.slug !== slug) {
+  throw new Error('Invalid tenant slug or snapshot mismatch');
+}
+const appId = 'com.iftin.tenant.' + slug.replaceAll('-', '_') + '.pilot';
+if (process.env.GITHUB_ENV) {
+  const { appendFile } = await import('node:fs/promises');
+  const label = String(snapshot.tenant.name || slug).replace(/[\r\n]/g, ' ').trim();
+  await appendFile(process.env.GITHUB_ENV, `PILOT_APP_ID=${appId}\nPILOT_APP_NAME=${label}\n`);
+}
 
 const storefrontEnv = Object.fromEntries(
   (await readFile('.env', 'utf8')).split(/\r?\n/).flatMap((line) => {
@@ -26,7 +35,7 @@ const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([prov
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
-await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
+await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, slug, logo_url: snapshot.tenant.logo_url, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
 
 await cp('public/storage/logos', output + '/logos', { recursive: true });
