@@ -698,6 +698,10 @@ const DataPackages = () => {
         {filteredPackages.map((pkg) => {
           if (isKaafiyeMarket) {
             const original = (pkg as typeof pkg & { original_price_sh?: number }).original_price_sh ?? kaafiyeOriginalPrices?.get(pkg.id);
+            const current = Number(pkg.selling_price);
+            const hasDiscount = original != null && original > current;
+            const discount = hasDiscount ? Math.round((1 - current / original) * 100) : 0;
+            const isVoice = pkg.package_name.toLowerCase() === 'unlimited voice';
             return (
               <button
                 key={pkg.id}
@@ -714,19 +718,30 @@ const DataPackages = () => {
                   validity: pkg.validity_days,
                   ussdCode: pkg.ussd_code
                 })}
-                className="flex min-w-0 flex-col gap-2 rounded-2xl border border-[#530277]/15 bg-card p-3 text-left shadow-sm transition-colors hover:border-[#530277]/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#530277]"
+                className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-[#530277]/20 bg-card text-left shadow-[0_3px_8px_#53027720] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#530277]"
               >
-                <span className="text-xs font-semibold text-[#530277]">{providerName}</span>
-                <span className="break-words text-lg font-extrabold leading-tight text-foreground">{pkg.package_name}</span>
-                <span className="break-words text-sm text-muted-foreground">{pkg.data_amount}</span>
-                <span className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#530277]/10 pt-2">
-                  <span>
-                    <span className="block font-bold text-[#530277]">Sh {Number(pkg.selling_price).toLocaleString('en-US')}</span>
-                    {original != null && original > Number(pkg.selling_price) && (
-                      <del className="text-xs text-muted-foreground">Sh {original.toLocaleString('en-US')}</del>
+                <span className="relative flex min-h-[4.5rem] w-full items-center justify-center bg-[#530277]/10 px-2 pb-2 pt-6 text-center text-lg font-extrabold leading-tight text-[#4E036C] sm:text-xl">
+                  {discount > 0 && (
+                    <span className="absolute left-2 top-2 rounded-full bg-[#530277] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
+                      {discount}% OFF
+                    </span>
+                  )}
+                  {pkg.package_name}
+                </span>
+                <span className="flex w-full flex-1 flex-col gap-2 p-2.5 sm:p-3">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5 tabular-nums">
+                    <span className="text-sm font-extrabold text-[#530277] sm:text-base">Sh{current.toLocaleString('en-US')}</span>
+                    {hasDiscount && (
+                      <del className="text-[11px] font-medium text-muted-foreground sm:text-xs">Sh{original.toLocaleString('en-US')}</del>
                     )}
                   </span>
-                  <span className="rounded-full bg-[#69F9AA]/35 px-2 py-1 text-xs font-medium text-[#4E036C]">{pkg.validity_days}</span>
+                  <span className="text-center text-[11px] text-muted-foreground">Valid: {pkg.validity_days}</span>
+                  {providerName.trim().toLowerCase() === 'somtel' && (
+                    <span className="mt-auto flex w-full flex-wrap justify-between gap-1 border-t border-[#530277]/10 pt-2 text-[11px] text-[#4E036C]">
+                      <span>☎ {isVoice ? 'Unlimited' : '0 Mins'}</span>
+                      <span>▤ 0 SMS</span>
+                    </span>
+                  )}
                 </span>
               </button>
             );
