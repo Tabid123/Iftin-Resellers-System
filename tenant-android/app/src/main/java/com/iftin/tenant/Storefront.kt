@@ -199,13 +199,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         }
-        if (purchase == null) StorefrontNavigation(tab, primary) { next ->
-            tab = next
-            if (next == 0) {
+        if (purchase == null) StorefrontNavigation(if (offline || offlineSetup) 4 else tab, primary) { next ->
+            if (next != 4 || (!offline && !offlineSetup)) {
                 selectProvider(null)
                 categoryId = null
                 offline = false
-                offlineSetup = false
+                offlineSetup = next == 4
+                tab = if (next == 4) 0 else next
             }
         }
     }
@@ -215,7 +215,8 @@ private val StorefrontTabs = listOf(
     "Hoyga" to Icons.Outlined.Home,
     "Dalabyada" to Icons.Outlined.History,
     "Ogeysiis" to Icons.Outlined.Notifications,
-    "Profile" to Icons.Outlined.Person
+    "Profile" to Icons.Outlined.Person,
+    "Offline" to Icons.Outlined.WifiOff
 )
 
 @Composable
