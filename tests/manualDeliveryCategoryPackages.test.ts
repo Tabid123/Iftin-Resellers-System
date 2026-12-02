@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { packagesForSystemCode } from '../src/lib/packagesForSystemCode';
 
 const source = readFileSync(new URL('../src/components/admin/AddManualDeliveryDialog.tsx', import.meta.url), 'utf8');
+const catalogSql = readFileSync(new URL('../supabase/migrations/20261128195500_staff_manual_device_delivery.sql', import.meta.url), 'utf8');
 const packages = [
   { id: 'daily', provider_id: 'somtel', category_id: 'social', is_active: true },
   { id: 'weekly', provider_id: 'somtel', category_id: 'social', is_active: true },
@@ -26,8 +27,9 @@ describe('Manual delivery provider/category/package selection', () => {
   });
 
   it('loads category IDs for manual orders and renders only filtered packages', () => {
-    expect(source).toContain("from('package_categories')");
-    expect(source).toContain(".select('id, category_name, provider_id')");
+    expect(source).toContain("rpc('manual_delivery_catalog'");
+    expect(source).toContain('setCategories(catalog.categories)');
+    expect(catalogSql).toContain('from public.package_categories where tenant_id=tenant and provider_id=p_provider');
     expect(source).toContain("packagesForSystemCode(packages, selectedProviderId, selectedCategoryId)");
     expect(source).toContain('{filteredPackages.map((pkg) => (');
   });
@@ -41,7 +43,8 @@ describe('Manual delivery provider/category/package selection', () => {
   });
 
   it('does not activate inactive draft packages when sending manually', () => {
-    expect(source).toContain(".eq('is_active', true)");
+    expect(catalogSql).toContain('p.tenant_id=tenant and p.provider_id=p_provider and p.is_active');
+    expect(catalogSql).toContain('id=p_package and provider_id=p_provider and is_active');
     expect(source).toContain("if (cancelled) return;");
     expect(source).toContain("const selectedPackage = filteredPackages.find(p => p.id === selectedPackageId)");
   });
