@@ -22,6 +22,7 @@ const platformLoaders = {
   ResellersPage: () => import('@/components/pages/platform/ResellersPage'),
   ResellerNewPage: () => import('@/components/pages/platform/ResellerNewPage'),
   ResellerDetailPage: () => import('@/components/pages/platform/ResellerDetailPage'),
+  BankGatewayPage: () => import('@/components/pages/platform/BankGatewayPage'),
   AppsPage: () => import('@/components/pages/platform/AppsPage'),
   FeaturesPage: () => import('@/components/pages/platform/FeaturesPage'),
 } as const;
@@ -68,6 +69,7 @@ const pages = {
   ResellersPage: React.lazy(platformLoaders.ResellersPage),
   ResellerNewPage: React.lazy(platformLoaders.ResellerNewPage),
   ResellerDetailPage: React.lazy(platformLoaders.ResellerDetailPage),
+  BankGatewayPage: React.lazy(platformLoaders.BankGatewayPage),
   AppsPage: React.lazy(platformLoaders.AppsPage),
   FeaturesPage: React.lazy(platformLoaders.FeaturesPage),
 } satisfies Record<string, React.ComponentType<any>>;
