@@ -17,8 +17,8 @@ const PhoneInput = () => {
   const tenant = useTenant().tenant;
   const isKaafiye = tenant?.slug === 'kaafiye-market';
   const prefixHelp = isKaafiye ? '63, 65' : LOGIN_PREFIX_HELP;
-  const acceptsPhone = (phone: string) => isKaafiye ? /^(63|65)\d{7}$/.test(phone) : isValidLoginPhone(phone);
   const [phoneNumber, setPhoneNumber] = useState('');
+  const acceptsPhone = isKaafiye ? /^(63|65)\d{7}$/.test(phoneNumber) : isValidLoginPhone(phoneNumber);
   const [showPrefixError, setShowPrefixError] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [isCodeSent, setIsCodeSent] = useState(false);
@@ -70,7 +70,7 @@ const PhoneInput = () => {
       return;
     }
 
-    if (!acceptsPhone(phoneNumber)) {
+    if (!acceptsPhone) {
       setShowPrefixError(true);
       toast({
         title: "Error",
@@ -129,7 +129,7 @@ const PhoneInput = () => {
   };
 
   const handleVerifyCode = async () => {
-    if (!acceptsPhone(phoneNumber)) return;
+    if (!acceptsPhone) return;
     if (!verificationCode.trim()) {
       toast({
         title: "Error",
