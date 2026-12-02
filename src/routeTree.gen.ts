@@ -22,6 +22,7 @@ import { Route as ProvidersRouteImport } from './routes/providers'
 import { Route as ShopRouteImport } from './routes/shop'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAppsRouteImport } from './routes/admin.apps'
+import { Route as AdminBankGatewayRouteImport } from './routes/admin.bank-gateway'
 import { Route as AdminFeaturesRouteImport } from './routes/admin.features'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
 import { Route as CategoriesProviderRouteImport } from './routes/categories.$provider'
@@ -118,6 +119,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
 const AdminAppsRoute = AdminAppsRouteImport.update({
   id: '/apps',
   path: '/apps',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBankGatewayRoute = AdminBankGatewayRouteImport.update({
+  id: '/bank-gateway',
+  path: '/bank-gateway',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminFeaturesRoute = AdminFeaturesRouteImport.update({
@@ -295,6 +301,7 @@ export interface FileRoutesByFullPath {
   '/providers': typeof ProvidersRoute
   '/shop': typeof ShopRoute
   '/admin/apps': typeof AdminAppsRoute
+  '/admin/bank-gateway': typeof AdminBankGatewayRoute
   '/admin/features': typeof AdminFeaturesRoute
   '/admin/plans': typeof AdminPlansRoute
   '/categories/$provider': typeof CategoriesProviderRoute
@@ -341,6 +348,7 @@ export interface FileRoutesByTo {
   '/providers': typeof ProvidersRoute
   '/shop': typeof ShopRoute
   '/admin/apps': typeof AdminAppsRoute
+  '/admin/bank-gateway': typeof AdminBankGatewayRoute
   '/admin/features': typeof AdminFeaturesRoute
   '/admin/plans': typeof AdminPlansRoute
   '/categories/$provider': typeof CategoriesProviderRoute
@@ -389,6 +397,7 @@ export interface FileRoutesById {
   '/providers': typeof ProvidersRoute
   '/shop': typeof ShopRoute
   '/admin/apps': typeof AdminAppsRoute
+  '/admin/bank-gateway': typeof AdminBankGatewayRoute
   '/admin/features': typeof AdminFeaturesRoute
   '/admin/plans': typeof AdminPlansRoute
   '/categories/$provider': typeof CategoriesProviderRoute
@@ -438,6 +447,7 @@ export interface FileRouteTypes {
     | '/providers'
     | '/shop'
     | '/admin/apps'
+    | '/admin/bank-gateway'
     | '/admin/features'
     | '/admin/plans'
     | '/categories/$provider'
@@ -484,6 +494,7 @@ export interface FileRouteTypes {
     | '/providers'
     | '/shop'
     | '/admin/apps'
+    | '/admin/bank-gateway'
     | '/admin/features'
     | '/admin/plans'
     | '/categories/$provider'
@@ -531,6 +542,7 @@ export interface FileRouteTypes {
     | '/providers'
     | '/shop'
     | '/admin/apps'
+    | '/admin/bank-gateway'
     | '/admin/features'
     | '/admin/plans'
     | '/categories/$provider'
@@ -698,6 +710,13 @@ declare module '@tanstack/react-router' {
       path: '/apps'
       fullPath: '/admin/apps'
       preLoaderRoute: typeof AdminAppsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/bank-gateway': {
+      id: '/admin/bank-gateway'
+      path: '/bank-gateway'
+      fullPath: '/admin/bank-gateway'
+      preLoaderRoute: typeof AdminBankGatewayRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/features': {
@@ -929,6 +948,7 @@ declare module '@tanstack/react-router' {
 
 interface AdminRouteChildren {
   AdminAppsRoute: typeof AdminAppsRoute
+  AdminBankGatewayRoute: typeof AdminBankGatewayRoute
   AdminFeaturesRoute: typeof AdminFeaturesRoute
   AdminPlansRoute: typeof AdminPlansRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -939,6 +959,7 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAppsRoute: AdminAppsRoute,
+  AdminBankGatewayRoute: AdminBankGatewayRoute,
   AdminFeaturesRoute: AdminFeaturesRoute,
   AdminPlansRoute: AdminPlansRoute,
   AdminIndexRoute: AdminIndexRoute,
