@@ -8,3 +8,9 @@ verify_jwt = true
 
 [functions.storefront-ai-chat]
 verify_jwt = false
+
+[functions.iftin-bank-login]
+verify_jwt = false
+
+[functions.iftin-bank-push]
+verify_jwt = false
