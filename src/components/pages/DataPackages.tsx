@@ -251,7 +251,7 @@ const DataPackages = () => {
             p.provider_name.toLowerCase() === provider?.toLowerCase()
           );
           if (prov) {
-            const { data, error } = await (supabase as any).rpc('get_public_packages', { p_provider_id: prov.id });
+            const { data, error } = await (supabase as any).rpc(isKaafiyeMarket ? 'get_kaafiye_preview_packages' : 'get_public_packages', { p_provider_id: prov.id });
             if (error || activeWorkspaceId() !== workspaceId) return cachedPackages;
             const fresh = (data as any[]) || [];
             try {
@@ -264,7 +264,7 @@ const DataPackages = () => {
         return cachedPackages;
       }
       
-      const { data, error } = await (supabase as any).rpc('get_public_packages', { p_provider_id: provider });
+      const { data, error } = await (supabase as any).rpc(isKaafiyeMarket ? 'get_kaafiye_preview_packages' : 'get_public_packages', { p_provider_id: provider });
       if (error || activeWorkspaceId() !== workspaceId) return cachedPackages;
       const fresh = (data as any[]) || [];
       try {
@@ -697,7 +697,7 @@ const DataPackages = () => {
           ))}
         {filteredPackages.map((pkg) => {
           if (isKaafiyeMarket) {
-            const original = kaafiyeOriginalPrices?.get(pkg.id);
+            const original = (pkg as typeof pkg & { original_price_sh?: number }).original_price_sh ?? kaafiyeOriginalPrices?.get(pkg.id);
             return (
               <button
                 key={pkg.id}
