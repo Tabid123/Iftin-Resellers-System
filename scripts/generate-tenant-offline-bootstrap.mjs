@@ -136,7 +136,7 @@ for (const provider of Array.isArray(providers) ? providers : []) {
   if (!providerId) continue;
   const [providerCategories, providerPackages] = await Promise.all([
     rpc('get_active_categories', tenantId, { p_provider_id: providerId }),
-    rpc('get_public_packages', tenantId, { p_provider_id: providerId }),
+    rpc(tenantSlug === 'kaafiye-market' ? 'get_kaafiye_preview_packages' : 'get_public_packages', tenantId, { p_provider_id: providerId }),
   ]);
   if (Array.isArray(providerCategories)) categories.push(...providerCategories);
   packages[providerId] = Array.isArray(providerPackages) ? providerPackages : [];
@@ -181,6 +181,16 @@ for (const [object, field] of fields) {
   // Storefront records may contain either absolute artwork URLs or same-origin
   // paths such as /storage/banners/.... Resolve relative paths against the live
   // tenant host before downloading them into the APK's offline asset bundle.
+  if (/^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(url)) {
+    const bytes = Buffer.from(url.split(',')[1], 'base64');
+    if (bytes.length > 0 && bytes.length <= 4 * 1024 * 1024) {
+      const filename = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 20) + '.webp';
+      await fs.writeFile(path.join(assetsDir, filename), bytes);
+      object[field] = '/offline-assets/tenant-bootstrap/' + filename;
+      bundledImageCount++;
+    }
+    continue;
+  }
   const fetchUrl = /^https?:\/\//i.test(url)
     ? url
     : new URL(url.startsWith('/') ? url : '/' + url, 'https://iftinagents.com').toString();

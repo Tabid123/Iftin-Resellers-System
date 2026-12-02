@@ -123,12 +123,14 @@ class MainActivity : ComponentActivity() {
             }))
         } else {
             val input = JSONObject().put("p_provider_id", activeProvider)
-            val freshPackages = rpc(apiSettings, tenant, "get_public_packages", input)
+            val packageRpc = if (tenant.optString("slug") == "kaafiye-market") "get_kaafiye_preview_packages" else "get_public_packages"
+            val freshPackages = rpc(apiSettings, tenant, packageRpc, input)
             val sanitized = JSONArray(freshPackages.rows().map { pack ->
                 JSONObject().put("id", pack.getString("id"))
                     .put("package_name", pack.optString("package_name"))
                     .put("data_amount", pack.optString("data_amount"))
                     .put("validity_days", pack.optString("validity_days"))
+                    .put("original_price_sh", pack.opt("original_price_sh") ?: JSONObject.NULL)
                     .put("selling_price", pack.optDouble("selling_price").takeIf { it.isFinite() } ?: JSONObject.NULL)
                     .put("category_id", pack.optString("category_id"))
                     .put("connection_type_label", pack.optString("connection_type_label"))

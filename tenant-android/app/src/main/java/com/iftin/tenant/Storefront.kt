@@ -56,6 +56,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
     val name = tenant.getString("name")
+    val usesShillings = tenant.optString("slug") == "kaafiye-market"
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
@@ -193,7 +194,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         Text(promotion, Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(12.dp),
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
-                    items(packages, key = { it.getString("id") }) { pack -> PackageCard(pack, brand) { purchaseId = pack.getString("id") } }
+                    items(packages, key = { it.getString("id") }) { pack -> if (usesShillings) PackageCard(pack, brand, usesShillings = true)
+                        else PackageCard(pack, brand) { purchaseId = pack.getString("id") } }
                 }
             }
         }
@@ -370,7 +372,7 @@ private fun PackageDetail(icon: ImageVector, value: String, brand: Color, detail
 }
 
 @Composable
-private fun PackageCard(pack: JSONObject, brand: Color, onBuy: (() -> Unit)? = null) {
+private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, onBuy: (() -> Unit)? = null) {
     val detailColor = Color(0xFF625E6B)
     Column(
         Modifier.fillMaxWidth().border(1.dp, Color(0xFFE7E2EC), RoundedCornerShape(12.dp))
@@ -384,7 +386,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, onBuy: (() -> Unit)? = n
                 if (price.isFinite()) String.format(Locale.US, if (price > 0 && price < .10) "$%.4f" else "$%.2f", price)
                     .trimEnd('0').trimEnd('.') else ""
             }
-            Text(displayPrice, color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(if (usesShillings && price.isFinite()) "Sh" + String.format(Locale.US, "%,.0f", price) else displayPrice, color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)

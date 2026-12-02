@@ -30,8 +30,8 @@ const { id, name } = snapshot.tenant;
 const providers = snapshot.providers.map(({ id, provider_name, provider_logo, promotional_text }) => ({ id, provider_name, provider_logo, promotional_text }));
 const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([providerId, rows]) => [
   providerId,
-  rows.map(({ id, package_name, data_amount, validity_days, selling_price, category_id, connection_type_label }) =>
-    ({ id, package_name, data_amount, validity_days, selling_price, category_id, connection_type_label })),
+  rows.map(({ id, package_name, data_amount, validity_days, selling_price, original_price_sh, category_id, connection_type_label }) =>
+    ({ id, package_name, data_amount, validity_days, selling_price, original_price_sh, category_id, connection_type_label })),
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
