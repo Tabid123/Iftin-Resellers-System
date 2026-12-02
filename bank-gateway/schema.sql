@@ -12,7 +12,7 @@ create table public.iftin_bank_routes (
   created_at timestamptz not null default now(),
   unique(bank_code,account_no),
   check ((destination_type='reseller_tenant' and tenant_id is not null and standalone_key is null)
-      or (destination_type='standalone' and tenant_id is null and standalone_key in ('najax','awdheegle')))
+      or (destination_type='standalone' and tenant_id is null and standalone_key is not null and standalone_key in ('najax','awdheegle')))
 );
 create table public.iftin_bank_inbox (
   id uuid primary key default gen_random_uuid(),
@@ -62,4 +62,11 @@ end;
 $$;
 revoke all on function public.iftin_bank_ingest(text,text,jsonb) from public,anon,authenticated;
 grant execute on function public.iftin_bank_ingest(text,text,jsonb) to service_role;
+-- The platform console may inspect routes and redacted inbox metadata and create disabled drafts.
+grant select on public.iftin_bank_routes to authenticated;
+grant insert(bank_code,account_no,app_name,destination_type,tenant_id,standalone_key) on public.iftin_bank_routes to authenticated;
+grant select(id,bank_code,account_no,tran_no,route_id,tenant_id,standalone_key,state,received_at) on public.iftin_bank_inbox to authenticated;
+create policy iftin_bank_routes_super_read on public.iftin_bank_routes for select to authenticated using ((select public.is_super_admin()));
+create policy iftin_bank_routes_super_draft on public.iftin_bank_routes for insert to authenticated with check ((select public.is_super_admin()) and not enabled);
+create policy iftin_bank_inbox_super_read on public.iftin_bank_inbox for select to authenticated using ((select public.is_super_admin()));
 commit;
