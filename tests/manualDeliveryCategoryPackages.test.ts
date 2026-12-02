@@ -46,6 +46,6 @@ describe('Manual delivery provider/category/package selection', () => {
     expect(catalogSql).toContain('p.tenant_id=tenant and p.provider_id=p_provider and p.is_active');
     expect(catalogSql).toContain('id=p_package and provider_id=p_provider and is_active');
     expect(source).toContain("if (cancelled) return;");
-    expect(source).toContain("const selectedPackage = filteredPackages.find(p => p.id === selectedPackageId)");
+    expect(source).toContain("const selectedPackage = filteredPackages.find(pkg => pkg.id === selectedPackageId)");
   });
 });
