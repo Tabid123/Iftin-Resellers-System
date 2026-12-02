@@ -982,7 +982,7 @@ export type Database = {
           provider_id: string
           secret_prices?: number[]
           selling_price: number
-          original_price_sh: number | null
+          original_price_sh?: number | null
           somlink_bundle_id?: number | null
           tenant_id: string
           updated_at?: string

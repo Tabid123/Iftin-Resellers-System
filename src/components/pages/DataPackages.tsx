@@ -374,6 +374,10 @@ const DataPackages = () => {
   };
 
   const handlePurchase = (packageData: any) => {
+    if (isKaafiyeMarket) {
+      toast({ title: 'Lacag-bixinta Sh weli lama furin', variant: 'destructive' });
+      return;
+    }
     if (isOrderingBlocked()) {
       toast({
         title: 'Dalab lama sameyn karo',
