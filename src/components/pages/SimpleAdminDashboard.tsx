@@ -16,6 +16,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { AddManualDeliveryDialog } from '@/components/admin/AddManualDeliveryDialog';
 import { SomlinkApiDeviceCard } from '@/components/admin/SomlinkApiDeviceCard';
+import { AmtelApiDeviceCard } from '@/components/admin/AmtelApiDeviceCard';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import TenantBrandMark from '@/components/TenantBrandMark';
 import { useTenant } from '@/contexts/TenantContext';
@@ -544,6 +545,7 @@ const SimpleAdminDashboard = () => {
                   </div>
                 ))}
                 <SomlinkApiDeviceCard isSo={isSo} display="dashboard" />
+                <AmtelApiDeviceCard isSo={isSo} />
               </div>
 
               {deviceCards.length > 0 && (() => {
