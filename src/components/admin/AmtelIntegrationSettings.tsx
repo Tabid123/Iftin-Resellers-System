@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { toast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -19,7 +20,12 @@ export default function AmtelIntegrationSettings({tenantId,client}:{tenantId:str
  const [state,setState]=useState<Status>(empty),[form,setForm]=useState(initial),[catalog,setCatalog]=useState<Catalog>({offers:[],packages:[]}),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const invoke=useCallback(async(body:Record<string,unknown>)=>{
   const {data,error}=await client.functions.invoke('amtel-integration',{body:{...body,tenant_id:tenantId}});
-  if(error)throw new Error(error.message||'Amtel request failed');
+  if(error){
+   let message=error.message||'Amtel request failed';
+   const context=(error as {context?:Response}).context;
+   if(context){try{const payload=await context.json();if(typeof payload.error==='string')message=payload.error;}catch{/* keep safe fallback */}}
+   throw new Error(message);
+  }
   return data;
  },[client,tenantId]);
  const apply=(s:Status)=>{setState(s);setForm({account_phone:s.account_phone||'',receiver_party:s.receiver_party||'',third_party_id:s.third_party_id||'',pos_device_id:s.pos_device_id||'',password:'',security_credential:''});};
@@ -42,6 +48,7 @@ export default function AmtelIntegrationSettings({tenantId,client}:{tenantId:str
  }
  const matched=catalog.packages.filter(p=>p.offer_id!==null).length;
  const configured=state.configured;
+ const canEnable=configured&&state.connection_status==='connected'&&catalog.packages.some(p=>p.offer_id!==null&&catalog.offers.some(o=>o.offer_id===p.offer_id&&Number(o.amount)===Number(p.amount)));
  return <div className="mx-auto w-full max-w-2xl space-y-4 pb-8">
  <Card><CardHeader><div className="flex items-center justify-between gap-3"><CardTitle className="flex items-center gap-2"><PlugZap className="h-5 w-5"/> Amtel API</CardTitle><Badge variant={state.connection_status==='connected'?'default':'secondary'}>{state.connection_status==='connected'?'Connected':state.connection_status==='failed'?'Failed':'Untested'}</Badge></div><CardDescription>Super Admin · Tenant gaar ah · Credentials-ka Vault ayaa lagu kaydiyaa.</CardDescription></CardHeader>
  <CardContent className="space-y-4">
@@ -50,6 +57,7 @@ export default function AmtelIntegrationSettings({tenantId,client}:{tenantId:str
  <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy||state.is_active}>Save Credentials</Button><Button type="button" variant="outline" disabled={busy||!configured} onClick={()=>void run({action:'test'})}><RefreshCw className="mr-2 h-4 w-4"/>Test Connection / Balance</Button><Button type="button" variant="ghost" disabled={busy} onClick={()=>void load()}>Refresh</Button></div>
  </form>
  <div className="grid grid-cols-2 gap-3 rounded-xl border p-3"><div><p className="text-xs text-muted-foreground">Last verified balance</p><strong>{state.balance==null?'—':'$'+Number(state.balance).toFixed(2)}</strong></div><div><p className="text-xs text-muted-foreground">Last test</p><strong className="text-sm">{state.last_tested_at?new Date(state.last_tested_at).toLocaleString('en-GB',{timeZone:'Africa/Mogadishu'}):'—'}</strong></div><div><p className="text-xs text-muted-foreground">API delivery</p><strong>{state.is_active?'ON':'OFF — USSD unchanged'}</strong></div><div><p className="text-xs text-muted-foreground">Mapped packages</p><strong>{matched}/{catalog.packages.length}</strong></div></div>
+ <div className="rounded-xl border p-4 flex items-start justify-between gap-4"><div className="space-y-1"><Label htmlFor="amtel-api-enable" className="font-semibold">Enable Amtel API Delivery</Label><p className="text-xs text-muted-foreground">ON: dalabyada cusub ee lacagtooda la xaqiijiyey, xirmadooduna API mapping sax ah leedahay ayaa Amtel API adeegsanaya. Xirmooyinka kale USSD ayay ku sii shaqeynayaan.</p><p className="text-xs text-muted-foreground">OFF: dalabyada cusub USSD; dalab API hore loo diray dib looma dirayo.</p>{!state.is_active&&!canEnable&&<p className="text-xs text-amber-600">Save Credentials, Test Connection iyo Offer Mapping sax ah ayaa loo baahan yahay.</p>}</div><Switch id="amtel-api-enable" checked={state.is_active} disabled={busy||(!state.is_active&&!canEnable)} onCheckedChange={next=>{if(next&&!window.confirm('Enable real paid Amtel API delivery for this tenant?'))return;void run({action:'set_active',is_active:next});}} /></div>
  {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
  {state.last_error&&state.last_error!==error&&<p className="text-sm text-red-600">{state.last_error}</p>}
  <p className="flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="h-4 w-4 shrink-0"/> Test Connection ma iibsanayo xirmo. Password-yada dib looma soo bandhigo.</p>
