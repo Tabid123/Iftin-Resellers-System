@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextDecoration
@@ -34,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
@@ -271,7 +271,15 @@ private fun AyaanAuthPage(content: @Composable () -> Unit) {
     val border = Color(0xFFDCE3F0)
     val context = LocalContext.current
     val window = (context as? android.app.Activity)?.window
-    var privacyError by remember { mutableStateOf(false) }
+    var linkError by remember { mutableStateOf(false) }
+    fun openLink(url: String) {
+        linkError = try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            false
+        } catch (_: android.content.ActivityNotFoundException) {
+            true
+        }
+    }
 
     DisposableEffect(window) {
         val status = window?.statusBarColor
@@ -302,7 +310,8 @@ private fun AyaanAuthPage(content: @Composable () -> Unit) {
                     StorefrontImage("", Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("AYAAN DATA", color = blue, fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Text("AYAAN DATA", color = blue, fontFamily = FontFamily.SansSerif, fontSize = 36.sp,
+                    lineHeight = 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
@@ -314,17 +323,13 @@ private fun AyaanAuthPage(content: @Composable () -> Unit) {
             content()
             if (!compact) {
                 Spacer(Modifier.height(28.dp))
-                Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
-                Text(
-                    "Secure privacy policy",
-                    Modifier.clickable {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://iftinagents.com/t/ayaan/privacy-policy"))
-                        privacyError = try { context.startActivity(intent); false }
-                        catch (_: android.content.ActivityNotFoundException) { true }
-                    }.padding(horizontal = 12.dp, vertical = 18.dp),
-                    color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline
-                )
-                if (privacyError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                TextButton(onClick = { openLink("https://iftindigital.com") }) {
+                    Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
+                }
+                TextButton(onClick = { openLink("https://iftinagents.com/t/ayaan/privacy-policy") }) {
+                    Text("Secure privacy policy", color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline)
+                }
+                if (linkError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         }
     }
