@@ -11,6 +11,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import android.os.SystemClock
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
@@ -29,18 +37,38 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
         error = ""
     }
 
+    val context = LocalContext.current
+    var orders by remember(tenant) { mutableStateOf(emptyList<JSONObject>()) }
+    var statuses by remember(tenant) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(registered, tenant) {
+        val sender = registered ?: return@LaunchedEffect
+        while (true) {
+            orders = nativePurchases(context, tenant).rows().filter { it.optString("sender_phone") == sender }
+            val ids = orders.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
+                runCatching { UUID.fromString(row.optString("id")).toString() }.getOrNull()
+            }.take(50)
+            if (ids.isNotEmpty()) {
+                val fresh = withContext(Dispatchers.IO) {
+                    try { fetchNativeOrderStatuses(context, tenant, sender, ids) }
+                    catch (_: java.io.IOException) { emptyMap() }
+                    catch (_: org.json.JSONException) { emptyMap() }
+                }
+                statuses = statuses + fresh
+            }
+            delay(15_000)
+        }
+    }
+
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (registered != null) {
             Text("+252 " + registered, style = MaterialTheme.typography.titleLarge)
-            val sender = registered.orEmpty()
-            val orders = nativePurchases(LocalContext.current, tenant).rows().filter { it.optString("sender_phone") == sender }
             if (orders.isEmpty()) Text("Weli dalab qalabkan lagama samayn.")
             orders.forEach { order ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(order.optString("package_name"), style = MaterialTheme.typography.titleMedium)
                         Text("+252 " + order.optString("receiver_phone"))
-                        Text(order.optString("note"))
+                        Text(statuses[order.optString("id")] ?: order.optString("note"))
                     }
                 }
             }
@@ -112,5 +140,28 @@ internal fun OfflineNumbers(tenant: String, onContinue: () -> Unit) {
             prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).apply()
             onContinue()
         }, modifier = Modifier.fillMaxWidth()) { Text("Sii wad") }
+    }
+}
+
+private fun fetchNativeOrderStatuses(context: Context, tenant: String, sender: String, ids: List<String>): Map<String, String> {
+    val settings = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
+    val endpoint = settings.getString("url").trimEnd('/')
+    val connection = URL("$endpoint/rest/v1/rpc/get_native_order_status").openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 4000
+        connection.readTimeout = 4000
+        connection.doOutput = true
+        val key = settings.getString("publicKey")
+        connection.setRequestProperty("apikey", key)
+        if (!key.startsWith("sb_publishable_")) connection.setRequestProperty("Authorization", "Bearer $key")
+        connection.setRequestProperty("x-tenant-id", tenant)
+        connection.setRequestProperty("Content-Type", "application/json")
+        val body = JSONObject().put("p_ids", JSONArray(ids)).put("p_sender", sender)
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        return connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }.rows()
+            .associate { it.getString("id") to it.getString("delivery_status") }
+    } finally {
+        connection.disconnect()
     }
 }
