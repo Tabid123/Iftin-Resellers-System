@@ -5,6 +5,8 @@ import android.content.res.AssetManager
 import android.util.LruCache
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Star
@@ -87,6 +89,14 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         catalog.optJSONObject("packages")?.optJSONArray(providerId.orEmpty()).rows()
             .filter { category == null || it.optString("category_id") == categoryId }
     }
+    var featuredId by rememberSaveable { mutableStateOf<String?>(null) }
+    val featuredPackage = remember(catalog, providerId, featuredId) {
+        catalog.optJSONObject("packages")?.optJSONArray(providerId.orEmpty()).rows()
+            .firstOrNull { it.optString("id") == featuredId }
+    }
+    LaunchedEffect(featuredPackage) {
+        if (featuredPackage != null) categoryId = featuredPackage.optString("category_id").takeUnless { it.isBlank() || featuredPackage.isNull("category_id") }
+    }
     val purchase = packages.firstOrNull { it.optString("id") == purchaseId }
 
     fun back() {
@@ -94,8 +104,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             purchaseId != null -> purchaseId = null
             offlineSetup -> offlineSetup = false
             tab != 0 -> tab = 0
-            categoryId != null -> categoryId = null
-            providerId != null -> selectProvider(null)
+            categoryId != null -> { featuredId = null; categoryId = null }
+            providerId != null -> { featuredId = null; selectProvider(null) }
             else -> offline = false
         }
     }
@@ -136,8 +146,15 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp))
         }
         screenStates.SaveableStateProvider(screenKey) {
+            val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+            val featuredIndex = packages.indexOfFirst { it.optString("id") == featuredId }
+            LaunchedEffect(featuredId, featuredIndex, showPackages, purchase, tab) {
+                if (showPackages && featuredIndex >= 0 && purchase == null && tab == 0) {
+                    listState.scrollToItem(featuredIndex + 1)
+                }
+            }
             LazyColumn(
-                state = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
+                state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -211,26 +228,25 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             }
                             if (shopError) Text("Dukaanka lama furi karin.")
                         }
-                        if (popular.isNotEmpty()) item {
+                        item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.TrendingUp, null, tint = primary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.TrendingUp, null, tint = primary, modifier = Modifier.size(20.dp))
                                 Text("Xirmooyinka ugu Caansan", fontWeight = FontWeight.Bold)
                             }
-                        }
-                        items(popular) { featured ->
-                            val id = featured.optString("provider_id")
-                            val packId = featured.optString("package_id")
-                            val available = catalog.optJSONObject("packages")?.optJSONArray(id).rows()
-                                .firstOrNull { it.optString("id") == packId }
-                            if (available != null) {
-                                val network = featured.optString("provider_name")
-                                val subtitle = listOf(network, available.optString("connection_type_label")).filter { it.isNotBlank() }.joinToString(" - ")
-                                val price = available.optDouble("selling_price")
-                                HomeLink(Icons.Outlined.Bolt, featured.optString("data_amount").ifBlank { available.optString("package_name") },
-                                    subtitle, if (price.isFinite()) String.format(Locale.US, "$%.2f", price) else "", primary, tinted = false) {
-                                    selectProvider(id)
-                                    categoryId = available.optString("category_id").ifBlank { null }
-                                    purchaseId = packId
+                            Spacer(Modifier.height(12.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (popular.isEmpty()) {
+                                    Surface(shape = RoundedCornerShape(12.dp), color = Color.White,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE7E2EC))) {
+                                        Text("Weli xirmo caan ah lama dejin.", Modifier.fillMaxWidth().padding(16.dp), fontSize = 14.sp)
+                                    }
+                                }
+                                popular.forEach { featured ->
+                                    PopularPackageRow(featured, providers, primary) {
+                                        featuredId = featured.optString("package_id")
+                                        categoryId = null
+                                        selectProvider(featured.optString("provider_id"))
+                                    }
                                 }
                             }
                         }
@@ -242,7 +258,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
                     items(packages, key = { it.getString("id") }) { pack -> if (usesShillings) PackageCard(pack, brand, usesShillings = true)
-                        else PackageCard(pack, brand) { purchaseId = pack.getString("id") } }
+                        else Box(Modifier.then(if (pack.optString("id") == featuredId) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
+                            PackageCard(pack, brand) { purchaseId = pack.getString("id") }
+                        } }
                 }
             }
         }
@@ -250,6 +268,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             tab = next
             if (next == 0) {
                 selectProvider(null)
+                featuredId = null
                 categoryId = null
                 offline = false
                 offlineSetup = false
@@ -690,5 +709,34 @@ private fun ProfileOption(label: String, icon: ImageVector, primary: Color, dest
         }
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = if (destructive) primary else Color.Unspecified)
         Text("›", color = primary, fontSize = 22.sp)
+    }
+}
+
+@Composable
+private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>, primary: Color, onClick: () -> Unit) {
+    val provider = providers.firstOrNull { it.optString("id") == featured.optString("provider_id") }
+    val network = featured.optString("provider_name")
+    val name = featured.optString("package_name")
+    val price = featured.optDouble("selling_price")
+    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = Color.White,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE7E2EC))) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+                StorefrontImage(provider?.optString("provider_logo") ?: featured.optString("provider_logo"),
+                    Modifier.size(36.dp), providerLogo(network))
+            }
+            Column(Modifier.weight(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Wifi, null, Modifier.size(16.dp), tint = primary)
+                    Text(featured.optString("data_amount").ifBlank { name }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("$network - $name", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (price.isFinite()) Text(String.format(Locale.US, if (price > 0 && price < .10) "$%.4f" else "$%.2f", price),
+                fontWeight = FontWeight.Bold, color = primary)
+        }
     }
 }

@@ -113,18 +113,18 @@ class MainActivity : ComponentActivity() {
 
     private fun readCatalog(): JSONObject? {
         val cached = getPreferences(MODE_PRIVATE).getString("catalog-offline-v1", null)
-        if (cached != null) {
-            try {
-                return JSONObject(cached)
-            } catch (_: org.json.JSONException) {
-                // Fall back to the packaged snapshot.
-            }
-        }
-        return try {
+        val packaged = try {
             assets.open("catalog.json").bufferedReader().use { JSONObject(it.readText()) }
         } catch (_: IOException) {
             null
         }
+        val saved = cached?.let {
+            try { JSONObject(it) } catch (_: org.json.JSONException) { null }
+        } ?: return packaged
+        if (!saved.has("featuredPackages")) {
+            packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
+        }
+        return saved
     }
 
     private val apiSettings by lazy {
@@ -139,6 +139,16 @@ class MainActivity : ComponentActivity() {
         val updated = JSONObject(current.toString())
 
         if (activeProvider == null) {
+            if (tenant.optString("slug") == "ayaan") {
+                val featured = try {
+                    rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
+                } catch (_: IOException) {
+                    null
+                } catch (_: org.json.JSONException) {
+                    null
+                }
+                if (featured != null && featured.length() > 0) updated.put("featuredPackages", featured)
+            }
             val oldProviders = providers.rows().associateBy { it.getString("id") }
             val fresh = rpc(apiSettings, tenant, "get_active_providers", JSONObject())
             updated.put("providers", JSONArray(fresh.rows().map { provider ->
