@@ -15,9 +15,16 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,6 +63,20 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         error = ""
     }
 
+    fun verifyCode() {
+        when {
+            SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = "Koodhku wuu dhacay. Codso mid cusub."
+            input != challenge -> error = "Koodhku waa khaldan yahay."
+            else -> {
+                prefs.edit().putString(tenant, phone).apply()
+                registered = phone
+                challenge = ""
+                input = ""
+                error = ""
+            }
+        }
+    }
+
     val context = LocalContext.current
     var orders by remember(tenant) { mutableStateOf(emptyList<JSONObject>()) }
     var statuses by remember(tenant) { mutableStateOf(emptyMap<String, String>()) }
@@ -78,8 +99,19 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         }
     }
 
-    if (ayaanLogin && registered == null && challenge.isEmpty()) {
-        AyaanLogin(phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode)
+    if (ayaanLogin && registered == null) {
+        if (challenge.isEmpty()) {
+            AyaanLogin(phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode)
+        } else {
+            AyaanVerification(phone, challenge, input, error, {
+                input = it.filter { digit -> digit in '0'..'9' }.take(4)
+                error = ""
+            }, ::verifyCode, ::newCode) {
+                challenge = ""
+                input = ""
+                error = ""
+            }
+        }
         return
     }
 
@@ -129,17 +161,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
             Button(enabled = input.length == 4, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), onClick = {
-                when {
-                    SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = "Koodhku wuu dhacay. Codso mid cusub."
-                    input != challenge -> error = "Koodhku waa khaldan yahay."
-                    else -> {
-                        prefs.edit().putString(tenant, phone).apply()
-                        registered = phone
-                        challenge = ""
-                        input = ""
-                        error = ""
-                    }
-                }
+                verifyCode()
             }) { Text("Verify") }
             TextButton(onClick = ::newCode) { Text("Koodh cusub") }
             TextButton(onClick = { challenge = ""; input = ""; error = "" }) { Text("Bedel Lambarka Telefoonka") }
@@ -243,13 +265,12 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
 }
 
 @Composable
-private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit) {
+private fun AyaanAuthPage(content: @Composable () -> Unit) {
     val blue = Color(0xFF143DD8)
     val ink = Color(0xFF182138)
     val border = Color(0xFFDCE3F0)
     val context = LocalContext.current
     val window = (context as? android.app.Activity)?.window
-    var showPhoneError by remember { mutableStateOf(false) }
     var privacyError by remember { mutableStateOf(false) }
 
     DisposableEffect(window) {
@@ -267,6 +288,7 @@ private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: ()
         Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding(),
         contentAlignment = Alignment.Center
     ) {
+        val compact = WindowInsets.ime.getBottom(LocalDensity.current) > 0 || maxHeight < 430.dp
         val screenHeight = maxHeight
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = screenHeight)
@@ -274,66 +296,155 @@ private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: ()
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            val logoShape = RoundedCornerShape(30.dp)
-            Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
-                StorefrontImage("", Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
+            if (!compact) {
+                val logoShape = RoundedCornerShape(30.dp)
+                Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
+                    StorefrontImage("", Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("AYAAN DATA", color = blue, fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.width(28.dp).height(1.dp).background(border))
+                    Text("Internet aad ku kalsoon tahay", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Box(Modifier.width(28.dp).height(1.dp).background(border))
+                }
+                Spacer(Modifier.height(22.dp))
             }
-            Spacer(Modifier.height(16.dp))
-            Text("AYAAN DATA", color = blue, fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.width(28.dp).height(1.dp).background(border))
-                Text("Internet aad ku kalsoon tahay", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Box(Modifier.width(28.dp).height(1.dp).background(border))
+            content()
+            if (!compact) {
+                Spacer(Modifier.height(28.dp))
+                Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
+                Text(
+                    "Secure privacy policy",
+                    Modifier.clickable {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://iftinagents.com/t/ayaan/privacy-policy"))
+                        privacyError = try { context.startActivity(intent); false }
+                        catch (_: android.content.ActivityNotFoundException) { true }
+                    }.padding(horizontal = 12.dp, vertical = 18.dp),
+                    color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline
+                )
+                if (privacyError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(22.dp))
-            Surface(
-                modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp), color = Color.White,
-                border = BorderStroke(1.dp, border), shadowElevation = 2.dp
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Geli lambarka telefoonkaaga", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val shape = RoundedCornerShape(12.dp)
-                        Row(
-                            Modifier.height(52.dp).border(1.dp, border, shape).padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            StorefrontImage("", Modifier.size(26.dp, 18.dp).clip(RoundedCornerShape(3.dp)),
-                                fallback = "somalia-flag-hq.png")
-                            Text("+252", fontSize = 16.sp, color = ink, fontWeight = FontWeight.Medium)
-                        }
-                        OutlinedTextField(
-                            value = phone, onValueChange = { changePhone(it); showPhoneError = false },
-                            modifier = Modifier.weight(1f), shape = shape, singleLine = true,
-                            placeholder = { Text("61 xxx xxxx", color = Color(0xFF566078)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
-                            isError = showPhoneError
-                        )
+        }
+    }
+}
+
+private val AyaanBlue = Color(0xFF143DD8)
+private val AyaanInk = Color(0xFF182138)
+private val AyaanBorder = Color(0xFFDCE3F0)
+
+@Composable
+private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit) {
+    val blue = AyaanBlue
+    val ink = AyaanInk
+    val border = AyaanBorder
+    var showPhoneError by remember { mutableStateOf(false) }
+    AyaanAuthPage {
+        Surface(
+            modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp), color = Color.White,
+            border = BorderStroke(1.dp, border), shadowElevation = 2.dp
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Geli lambarka telefoonkaaga", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        Modifier.height(52.dp).border(1.dp, border, shape).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StorefrontImage("", Modifier.size(26.dp, 18.dp).clip(RoundedCornerShape(3.dp)),
+                            fallback = "somalia-flag-hq.png")
+                        Text("+252", fontSize = 16.sp, color = ink, fontWeight = FontWeight.Medium)
                     }
-                    if (showPhoneError) Text("Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                    Button(
-                        onClick = { if (phone.length == 9) onLogin() else showPhoneError = true },
-                        modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White)
-                    ) { Text("Login", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                    OutlinedTextField(
+                        value = phone, onValueChange = { changePhone(it); showPhoneError = false },
+                        modifier = Modifier.weight(1f), shape = shape, singleLine = true,
+                        placeholder = { Text("61 xxx xxxx", color = Color(0xFF566078)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
+                        isError = showPhoneError
+                    )
+                }
+                if (showPhoneError) Text("Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Button(
+                    onClick = { if (phone.length == 9) onLogin() else showPhoneError = true },
+                    modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White)
+                ) { Text("Login", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AyaanVerification(
+    phone: String, challenge: String, input: String, error: String,
+    onInput: (String) -> Unit, verify: () -> Unit, newCode: () -> Unit, changePhone: () -> Unit
+) {
+    val blue = AyaanBlue
+    val border = AyaanBorder
+    val shape = RoundedCornerShape(12.dp)
+    AyaanAuthPage {
+        Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            color = Color.White, border = BorderStroke(1.dp, border), shadowElevation = 2.dp) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Xaqiijinta lambarka +252 $phone", Modifier.fillMaxWidth(),
+                    fontSize = 13.sp, textAlign = TextAlign.Center, color = AyaanInk)
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.fillMaxWidth().clip(shape).background(blue.copy(alpha = .05f))
+                    .border(1.dp, blue.copy(alpha = .12f), shape).padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.VerifiedUser, null, tint = blue, modifier = Modifier.size(15.dp))
+                        Text("Koodkaagu waa", color = blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        challenge.forEach { digit ->
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)).background(blue.copy(alpha = .10f)),
+                                contentAlignment = Alignment.Center) {
+                                Text(digit.toString(), color = blue, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text("Geli koodkan hoosta", fontSize = 12.sp, color = AyaanInk)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Koodka Xaqiijinta", color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(6.dp))
+                BasicTextField(input, onInput, modifier = Modifier.fillMaxWidth()
+                    .semantics { contentDescription = "Koodka Xaqiijinta" }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    cursorBrush = SolidColor(Color.Transparent),
+                    decorationBox = { innerTextField ->
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                repeat(4) { index ->
+                                    val digit = input.getOrNull(index)?.toString().orEmpty()
+                                    Box(Modifier.size(44.dp).border(1.dp, border, shape),
+                                        contentAlignment = Alignment.Center) {
+                                        Text(digit, color = blue, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                            Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) { innerTextField() }
+                        }
+                    },
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.Transparent, fontSize = 1.sp))
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                TextButton(onClick = newCode, modifier = Modifier.align(Alignment.End)) { Text("Code cusub", color = blue) }
+                Button(onClick = verify, enabled = input.length == 4, modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = blue,
+                        disabledContainerColor = blue.copy(alpha = .72f), disabledContentColor = Color.White)) {
+                    Text("Verify", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(onClick = changePhone, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Bedel Lambarka Telefoonka", color = AyaanInk)
                 }
             }
-            Spacer(Modifier.height(28.dp))
-            Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
-            Text(
-                "Secure privacy policy",
-                Modifier.clickable {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://iftinagents.com/t/ayaan/privacy-policy"))
-                    privacyError = try { context.startActivity(intent); false }
-                    catch (_: android.content.ActivityNotFoundException) { true }
-                }.padding(horizontal = 12.dp, vertical = 18.dp),
-                color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline
-            )
-            if (privacyError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
     }
 }
