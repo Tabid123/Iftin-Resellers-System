@@ -59,6 +59,15 @@ Deno.serve(async(req)=>{
     for(const k of ['password','security_credential'])if(b[k]!=null&&(typeof b[k]!=='string'||b[k].length>4096))return json({error:'invalid_credentials'},400);
     return json({integration:await rpc('amtel_admin_save',{...scope,p_account_phone:b.account_phone,p_receiver_party:b.receiver_party,p_third_party_id:b.third_party_id,p_password:b.password||null,p_security_credential:b.security_credential||null,p_pos_device_id:b.pos_device_id})});
    }
+   case 'set_active':{
+    if(typeof b.is_active!=='boolean')return json({error:'invalid_active_flag'},400);
+    const r=await admin.rpc('amtel_admin_set_active',{...scope,p_is_active:b.is_active});
+    if(r.error){
+     const allowed=['credentials_not_configured','test_connection_required','dispatch_not_ready','tenant_not_eligible','valid_offer_mapping_required'];
+     return json({error:allowed.includes(r.error.message)?r.error.message:'amtel_activation_rejected'},409);
+    }
+    return json({success:true,integration:r.data});
+   }
    case 'map':{
     if(!uuid.test(String(b.package_id??''))||(b.offer_id!==null&&(!Number.isInteger(b.offer_id)||b.offer_id<=0)))return json({error:'invalid_mapping'},400);
     return json({catalog:await rpc('amtel_admin_map',{...scope,p_package_id:b.package_id,p_offer_id:b.offer_id})});
