@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { RewardsFeatureControl } from '@/components/rewards/RewardsFeatureControl'
 import { Link, useLocation } from '@/lib/router-compat'
 import { platformSupabase as supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -7,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { ShoppingBag, Store, Users } from 'lucide-react'
+import { Gift, ShoppingBag, Store, Users } from 'lucide-react'
 
 type Tenant = {
   id: string; name: string; slug: string; status: string
@@ -32,6 +31,10 @@ export default function FeaturesPage() {
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [plans, setPlans] = useState<Plan[]>([])
   const [features, setFeatures] = useState<Feature[]>([])
+  const [rewardFeatures, setRewardFeatures] = useState<{tenant_id: string; enabled: boolean}[]>([])
+  const [rewardError, setRewardError] = useState('')
+  const [tab, setTab] = useState<'shop' | 'rewards'>('shop')
+  const [filter, setFilter] = useState<'all' | 'on' | 'off'>('all')
   const [selectedId, setSelectedId] = useState(tenantParam)
   const [selectedPlan, setSelectedPlan] = useState('')
   const [search, setSearch] = useState('')
@@ -42,12 +45,13 @@ export default function FeaturesPage() {
   useEffect(() => {
     let live = true
     ;(async () => {
-      const [t, p, f] = await Promise.all([
+      const [t, p, f, rewards] = await Promise.all([
         supabase.from('tenants')
           .select('id,name,slug,status,plan_id,billing_cycle,current_period_end,trial_ends_at,support_phone,delivery_mode')
           .order('name'),
         supabase.from('subscription_plans').select('id,name,is_active').order('display_order'),
         (supabase as any).from('tenant_shop_features').select('tenant_id,enabled,plan_id'),
+        (supabase as any).from('tenant_reward_features').select('tenant_id,enabled'),
       ])
       if (!live) return
       if (t.error || p.error || f.error) {
@@ -57,6 +61,8 @@ export default function FeaturesPage() {
         setPlans((p.data ?? []) as Plan[])
         setFeatures((f.data ?? []) as Feature[])
       }
+      if (rewards.error) setRewardError(rewards.error.message || 'Rewards lama soo akhrin karo')
+      else setRewardFeatures(rewards.data ?? [])
       setLoading(false)
     })()
     return () => { live = false }
@@ -64,11 +70,25 @@ export default function FeaturesPage() {
 
   const tenant = tenants.find(t => t.id === selectedId)
   const feature = features.find(f => f.tenant_id === selectedId)
-  const isOn = feature?.enabled === true
+  const isRewards = tab === 'rewards'
+  const activeFeatures = isRewards ? rewardFeatures : features
+  const featureLabel = isRewards ? 'Rewards Points' : 'eCommerce'
+  const isOn = activeFeatures.some(f => f.tenant_id === selectedId && f.enabled)
+  const canEnableRewards = !!tenant && canActivateShop(tenant) && tenant.delivery_mode === 'android_device'
+  const pageError = error || (isRewards ? rewardError : '')
   const activePlans = plans.filter(p => p.is_active)
   const displayedPlans = plans.filter(p => p.is_active || p.id === feature?.plan_id)
-  const enabledCount = features.filter(f => f.enabled).length
+  const enabledIds = new Set(activeFeatures.filter(f => f.enabled).map(f => f.tenant_id))
+  const enabledCount = tenants.filter(t => enabledIds.has(t.id)).length
   const matches = tenants.filter(t => (t.name + ' ' + t.slug).toLowerCase().includes(search.toLowerCase().trim()))
+    .filter(t => filter === 'all' || (filter === 'on' ? enabledIds.has(t.id) : !enabledIds.has(t.id)))
+    .sort((a, b) => Number(enabledIds.has(b.id)) - Number(enabledIds.has(a.id)) || a.name.localeCompare(b.name))
+  function selectTab(next: 'shop' | 'rewards') {
+    if (busy) return
+    setTab(next)
+    setFilter('all')
+    setSearch('')
+  }
 
   useEffect(() => {
     const fromTenant = activePlans.some(p => p.id === tenant?.plan_id) ? tenant?.plan_id : undefined
@@ -109,6 +129,27 @@ export default function FeaturesPage() {
     }
   }
 
+  async function saveRewards(nextEnabled: boolean) {
+    if (busy || !tenant || rewardError || (nextEnabled && !canEnableRewards)) return
+    const action = nextEnabled ? 'ON' : 'OFF'
+    if (!window.confirm('Ma hubtaa inaad Rewards Points ' + action + ' uga dhigto ' + tenant.name + '?')) return
+    setBusy(true)
+    try {
+      const { data, error: saveError } = await (supabase as any)
+        .from('tenant_reward_features')
+        .upsert({ tenant_id: tenant.id, enabled: nextEnabled }, { onConflict: 'tenant_id' })
+        .select('tenant_id,enabled').single()
+      if (saveError) throw saveError
+      if (data?.tenant_id !== tenant.id || data.enabled !== nextEnabled) throw new Error('Rewards lama xaqiijin')
+      setRewardFeatures(old => [...old.filter(f => f.tenant_id !== tenant.id), data])
+      toast({ title: 'Rewards Points ' + action + ' — ' + tenant.name })
+    } catch (e: unknown) {
+      toast({ title: 'Lama kaydin', description: e instanceof Error ? e.message : 'Hubi database-ka', variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="min-h-full px-4 py-6 sm:px-7 lg:px-8 lg:py-8">
       <div className="mx-auto max-w-[1300px] space-y-6">
@@ -122,20 +163,21 @@ export default function FeaturesPage() {
             <div><p className="text-xs text-slate-500">Tenants</p><strong className="text-2xl">{tenants.length}</strong></div>
           </CardContent></Card>
           <Card className="rounded-2xl border-slate-200 bg-white shadow-sm"><CardContent className="flex items-center gap-3 p-4"><span className="rounded-xl bg-emerald-50 p-3 text-emerald-600"><Store className="h-5 w-5" /></span>
-            <div><p className="text-xs text-slate-500">eCommerce ON</p><strong className="text-2xl">{enabledCount}</strong></div>
+            <div><p className="text-xs text-slate-500">{featureLabel} ON</p><strong className="text-2xl">{loading || pageError ? "—" : enabledCount}</strong></div>
           </CardContent></Card>
           <Card className="rounded-2xl border-slate-200 bg-white shadow-sm"><CardContent className="flex items-center gap-3 p-4"><span className="rounded-xl bg-slate-100 p-3 text-slate-600"><ShoppingBag className="h-5 w-5" /></span>
-            <div><p className="text-xs text-slate-500">eCommerce OFF</p><strong className="text-2xl">{Math.max(0, tenants.length - enabledCount)}</strong></div>
+            <div><p className="text-xs text-slate-500">{featureLabel} OFF</p><strong className="text-2xl">{loading || pageError ? "—" : tenants.length - enabledCount}</strong></div>
           </CardContent></Card>
         </div>
-        <div className="border-b"><span className="inline-flex items-center gap-2 border-b-[3px] border-blue-600 px-3 py-3 text-sm font-semibold">
-          <ShoppingBag className="h-4 w-4" /> eCommerce
-        </span></div>
+        <div role="group" aria-label="Features" className="flex gap-4 overflow-x-auto border-b">
+          <button type="button" disabled={busy} aria-pressed={!isRewards} onClick={() => selectTab('shop')} className={'inline-flex shrink-0 items-center gap-2 border-b-[3px] px-3 py-3 text-sm font-semibold ' + (!isRewards ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}><ShoppingBag className="h-4 w-4"/> eCommerce</button>
+          <button type="button" disabled={busy} aria-pressed={isRewards} onClick={() => selectTab('rewards')} className={'inline-flex shrink-0 items-center gap-2 border-b-[3px] px-3 py-3 text-sm font-semibold ' + (isRewards ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}><Gift className="h-4 w-4"/> Rewards Points</button>
+        </div>
 
         {loading && <p className="py-6 text-sm text-slate-500">Features waa la soo akhrinayaa...</p>}
-        {error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+        {pageError && <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">{pageError}</p>}
 
-        {!loading && !error && (
+        {!loading && !pageError && (
           <div className="grid gap-5 lg:grid-cols-2">
             <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
               <CardHeader><CardTitle className="text-base">1. Dooro tenant-ka</CardTitle></CardHeader>
@@ -153,9 +195,17 @@ export default function FeaturesPage() {
                   </select>
                 </label>
                 <Input aria-label="Raadi tenant" placeholder="Raadi tenant..." value={search} onChange={e => setSearch(e.target.value)} />
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Filter tenants">
+                  {(['all', 'on', 'off'] as const).map(value => (
+                    <Button key={value} type="button" size="sm" disabled={busy} variant={filter === value ? 'default' : 'outline'} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+                      {value === 'all' ? 'Dhammaan (' + tenants.length + ')' : value === 'on' ? 'ON (' + enabledCount + ')' : 'OFF (' + (tenants.length - enabledCount) + ')'}
+                    </Button>
+                  ))}
+                </div>
+                <p className="text-xs text-slate-500">{featureLabel} — tenant-yada ON ah ayaa ugu horreeya.</p>
                 <div className="max-h-96 space-y-1 overflow-y-auto rounded-xl border border-slate-100 p-2">
                   {matches.map(t => {
-                    const on = features.some(f => f.tenant_id === t.id && f.enabled)
+                    const on = enabledIds.has(t.id)
                     return <button type="button" key={t.id} disabled={busy} onClick={() => setSelectedId(t.id)}
                       className={'flex w-full justify-between rounded-xl border px-4 py-3 text-left text-sm ' +
                         (selectedId === t.id ? 'border-blue-600 bg-blue-50' : 'border-transparent hover:bg-slate-50')}>
@@ -175,7 +225,7 @@ export default function FeaturesPage() {
                     <div className="space-y-4">
                       <div className="flex items-center justify-between gap-3">
                         <div><strong className="block">{tenant.name}</strong><span className="text-xs text-slate-500">/{tenant.slug}</span></div>
-                        <Badge variant={isOn ? 'default' : 'secondary'}>{isOn ? 'eCommerce ON' : 'eCommerce OFF'}</Badge>
+                        <Badge variant={isOn ? 'default' : 'secondary'}>{featureLabel + (isOn ? ' ON' : ' OFF')}</Badge>
                       </div>
                       <div className="grid grid-cols-2 gap-3 text-sm">
                         <div><span className="block text-xs text-slate-500">Status</span><strong>{tenant.status}</strong></div>
@@ -194,8 +244,18 @@ export default function FeaturesPage() {
                 </CardContent>
               </Card>
 
-              {tenant && <RewardsFeatureControl key={tenant.id} tenantId={tenant.id} tenantName={tenant.name} canEnable={canActivateShop(tenant) && tenant.delivery_mode==='android_device'}/>}
-              <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+              {isRewards ? <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+                <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Gift className="h-5 w-5 text-amber-600"/> 3. Rewards Points &amp; ON/OFF</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-sm text-slate-500">{!tenant ? 'Marka hore tenant dooro.' : 'Maamul Rewards Points ee ' + tenant.name + '.'}</p>
+                  {tenant && !canEnableRewards && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Rewards wuxuu u baahan yahay subscription active/trial ah iyo Android Device delivery.</p>}
+                  <div className="grid grid-cols-2 gap-3">
+                    <Button type="button" disabled={busy || !canEnableRewards || isOn} variant={isOn ? 'default' : 'outline'} onClick={() => void saveRewards(true)}>{busy ? 'Kaydin...' : 'ON — Fur Rewards'}</Button>
+                    <Button type="button" disabled={busy || !tenant || !isOn} variant={!isOn ? 'secondary' : 'outline'} onClick={() => void saveRewards(false)}>{busy ? 'Kaydin...' : 'OFF — Xir Rewards'}</Button>
+                  </div>
+                  <p className="text-sm text-slate-500">OFF ma tirtiro points-ka iyo taariikhda rewards-ka. Billing-ka tenant-ka lama beddelayo.</p>
+                </CardContent>
+              </Card> : <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
                 <CardHeader><CardTitle className="text-base">3. Plan-ka eCommerce & ON/OFF</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <label className="block space-y-1 text-sm font-medium">Dooro plan-ka
@@ -231,7 +291,7 @@ export default function FeaturesPage() {
                     {' '}OFF ma tirtiro categories, alaab, stock ama dalabyadii hore.
                   </p>
                 </CardContent>
-              </Card>
+              </Card>}
             </div>
           </div>
         )}
