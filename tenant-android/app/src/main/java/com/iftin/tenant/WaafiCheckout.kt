@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-internal fun submitWaafi(context: Context, tenant: String, pack: JSONObject, method: String, sender: String, receiver: String): String {
+internal fun submitWaafi(context: Context, tenant: String, pack: JSONObject, method: String, sender: String, receiver: String, provider: String): String {
     val settings = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
     val prefs = context.getSharedPreferences("waafi-attempts", Context.MODE_PRIVATE)
     val signature = listOf(tenant, pack, method, sender, receiver).joinToString("|")
@@ -37,7 +37,7 @@ internal fun submitWaafi(context: Context, tenant: String, pack: JSONObject, met
             throw IOException(result.optString("message", "Xaaladda lacagta lama xaqiijin."))
         }
         val receipt = "Lacagta waa la xaqiijiyey. " + result.optString("reference_id", ref)
-        recordNativePurchase(context, tenant, pack, sender, receiver, receipt, result.optString("order_id"))
+        recordNativePurchase(context, tenant, pack, sender, receiver, receipt, result.optString("order_id"), provider)
         prefs.edit().remove(signature).commit()
         return receipt
     } finally { connection.disconnect() }

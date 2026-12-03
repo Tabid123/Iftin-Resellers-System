@@ -23,9 +23,11 @@ private fun savePurchase(context: Context, tenant: String, order: JSONObject) {
         .edit().putString(tenant, rows.toString()).commit()) throw IOException("Dalabka lama kaydin.")
 }
 
-internal fun recordNativePurchase(context: Context, tenant: String, pack: JSONObject, sender: String, receiver: String, note: String, orderId: String = "") {
+internal fun recordNativePurchase(context: Context, tenant: String, pack: JSONObject, sender: String, receiver: String, note: String, orderId: String = "", provider: String = "") {
     savePurchase(context, tenant, JSONObject().put("package_name", pack.optString("package_name"))
         .put("sender_phone", sender).put("receiver_phone", receiver).put("note", note)
+        .put("selling_price", pack.opt("selling_price")).put("source", "Online")
+        .put("provider_id", provider).put("created_at", nativeOrderDate())
         .apply { if (orderId.isNotBlank()) put("id", orderId) })
 }
 
@@ -48,7 +50,7 @@ internal fun queueNativeOffline(context: Context, tenant: String, provider: Stri
         .put("payment_provider_id", payment.getString("id")).put("payment_number", payment.getString("payment_number"))
         .put("status", "pending_payment").put("delivery_status", "pending")
     savePurchase(context, tenant, JSONObject(order.toString()).put("queued", true)
-        .put("note", "Dalabka ayaa sugaya internet."))
+        .put("note", "Dalabka ayaa sugaya internet.").put("source", "Offline").put("created_at", nativeOrderDate()))
     return dial
 }
 
@@ -86,3 +88,5 @@ private fun markSynced(context: Context, tenant: String, id: String) {
     }
     context.getSharedPreferences("native-purchases", Context.MODE_PRIVATE).edit().putString(tenant, JSONArray(rows).toString()).commit()
 }
+
+private fun nativeOrderDate(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())

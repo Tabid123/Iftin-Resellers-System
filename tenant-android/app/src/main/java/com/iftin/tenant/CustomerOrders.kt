@@ -1,6 +1,10 @@
 package com.iftin.tenant
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -27,7 +31,8 @@ import java.net.URL
 import java.util.UUID
 
 @Composable
-internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "") {
+internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false) {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -75,13 +80,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         if (registered != null) {
             if (orders.isEmpty()) Text("Weli dalab qalabkan lagama samayn.")
             orders.forEach { order ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(order.optString("package_name"), style = MaterialTheme.typography.titleMedium)
-                        Text("+252 " + order.optString("receiver_phone"))
-                        Text(statuses[order.optString("id")] ?: order.optString("note"))
-                    }
-                }
+                val provider = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
+                NativeOrderCard(order, provider, statuses[order.optString("id")], primary, usesShillings)
             }
             TextButton(onClick = {
                 prefs.edit().remove(tenant).apply()
@@ -190,5 +190,40 @@ private fun TenantAuthBrand(title: String, logo: String, subtitle: String) {
         Text(title, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(subtitle, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: String?, primary: Color, usesShillings: Boolean) {
+    val network = provider?.optString("provider_name").orEmpty()
+    val date = order.optString("created_at").take(10)
+    val source = order.optString("source")
+    val details = listOf(network, source, date).filter { it.isNotBlank() }.joinToString(" · ")
+    val price = order.optDouble("selling_price")
+    val statusColor = when (status?.lowercase(Locale.ROOT)) {
+        "delivered" -> Color(0xFF087443)
+        "failed" -> MaterialTheme.colorScheme.error
+        else -> primary
+    }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Color.White,
+        border = BorderStroke(1.dp, primary.copy(alpha = .13f))) {
+        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.size(38.dp), providerLogo(network))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(order.optString("package_name"), fontWeight = FontWeight.Bold)
+                Text(details.ifBlank { "+252 " + order.optString("receiver_phone") }, fontSize = 12.sp)
+                if (status == null) Text(order.optString("note"), fontSize = 12.sp)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (price.isFinite()) {
+                    val display = if (usesShillings) String.format(Locale.US, "Sh%,.0f", price)
+                        else String.format(Locale.US, "$%.2f", price)
+                    Text(display, color = primary, fontWeight = FontWeight.Bold)
+                }
+                if (!status.isNullOrBlank()) Surface(color = statusColor.copy(alpha = .10f), shape = RoundedCornerShape(6.dp)) {
+                    Text(status, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = statusColor, fontSize = 11.sp)
+                }
+            }
+        }
     }
 }

@@ -5,6 +5,14 @@ import android.content.res.AssetManager
 import android.util.LruCache
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.History
@@ -56,6 +64,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
     val name = tenant.getString("name")
+    val context = LocalContext.current
+    val isAyaan = tenant.optString("slug") == "ayaan"
+    val popular = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
+    var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = tenant.optString("slug") == "kaafiye-market"
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -88,7 +100,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
     }
 
-    BackHandler(providerId != null || offline || offlineSetup || tab != 0) { back() }
+    BackHandler(purchaseId != null || providerId != null || offline || offlineSetup || tab != 0) { back() }
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
@@ -118,6 +130,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     fontSize = if (providerId == null) 20.sp else 16.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+                if (tab == 3) Text("Verified Account", color = accent, fontSize = 12.sp)
                 if (showPackages && category != null) Text(providerName, color = Color.White.copy(alpha = .8f), fontSize = 14.sp)
             }
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp))
@@ -134,9 +147,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
-                    item { TenantProfile(tenant, primary, signedInPhone) }
+                    item { TenantProfile(tenant, primary) }
                 } else if (tab == 1) {
-                    item { CustomerOrders(tenant.getString("id")) }
+                    item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings) }
                 } else if (offlineSetup) {
                     item { OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }) { offlineSetup = false; offline = true } }
                 } else if (!showPackages) {
@@ -186,6 +199,38 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         Text(label, fontSize = if (provider == null) 12.sp else 10.sp, fontWeight = FontWeight.SemiBold,
                                             textAlign = TextAlign.Center, color = if (item == null) Color.White else Color(0xFF16131C), maxLines = 2)
                                     }
+                                }
+                            }
+                        }
+                    }
+                    if (isAyaan && provider == null && !offline) {
+                        item {
+                            HomeLink(Icons.Outlined.ShoppingBag, "Dukaanka", "Alaab tayo leh ka iibso halkan", "Booqo →", primary) {
+                                val uri = android.net.Uri.parse("https://iftinagents.com/t/ayaan/shop")
+                                shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+                            }
+                            if (shopError) Text("Dukaanka lama furi karin.")
+                        }
+                        if (popular.isNotEmpty()) item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.TrendingUp, null, tint = primary, modifier = Modifier.size(18.dp))
+                                Text("Xirmooyinka ugu Caansan", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        items(popular) { featured ->
+                            val id = featured.optString("provider_id")
+                            val packId = featured.optString("package_id")
+                            val available = catalog.optJSONObject("packages")?.optJSONArray(id).rows()
+                                .firstOrNull { it.optString("id") == packId }
+                            if (available != null) {
+                                val network = featured.optString("provider_name")
+                                val subtitle = listOf(network, available.optString("connection_type_label")).filter { it.isNotBlank() }.joinToString(" - ")
+                                val price = available.optDouble("selling_price")
+                                HomeLink(Icons.Outlined.Bolt, featured.optString("data_amount").ifBlank { available.optString("package_name") },
+                                    subtitle, if (price.isFinite()) String.format(Locale.US, "$%.2f", price) else "", primary, tinted = false) {
+                                    selectProvider(id)
+                                    categoryId = available.optString("category_id").ifBlank { null }
+                                    purchaseId = packId
                                 }
                             }
                         }
@@ -334,7 +379,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     scope.launch {
                         try {
                             val receipt = if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
-                                submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack, selected.getString("id"), sender, receiver)
+                                submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack, selected.getString("id"), sender, receiver, providerId)
                             }
                             else {
                                 val dial = withContext(Dispatchers.IO) {
@@ -344,7 +389,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
                                 "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
                             }
-                            if (!offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt)
+                            if (!offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
                             message = receipt
                             methodId = null
                         } catch (_: android.content.ActivityNotFoundException) {
@@ -475,7 +520,7 @@ private fun decodeAsset(assets: AssetManager, path: String, limit: Int): ImageBi
     return bitmap
 }
 
-private fun providerLogo(name: String): String? = when (name.lowercase()) {
+internal fun providerLogo(name: String): String? = when (name.lowercase()) {
     "somtel", "amtel" -> "logos/${name.lowercase()}.png"
     "hormuud", "somnet", "somlink" -> "logos/${name.lowercase()}.jpg"
     else -> null
@@ -539,8 +584,30 @@ private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -
     }
 }
 
+private fun openExternal(context: android.content.Context, intent: android.content.Intent): Boolean = try {
+    context.startActivity(intent)
+    true
+} catch (_: android.content.ActivityNotFoundException) {
+    false
+}
+
 @Composable
-private fun TenantProfile(tenant: JSONObject, primary: Color, signedInPhone: String) {
+private fun HomeLink(icon: ImageVector, title: String, subtitle: String, trailing: String, primary: Color, tinted: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (tinted) primary.copy(alpha = .10f) else Color.White)
+        .border(1.dp, primary.copy(alpha = .12f), shape).clickable(onClick = onClick).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, color = if (tinted) primary else Color.Unspecified)
+            Text(subtitle, fontSize = 12.sp)
+        }
+        Text(trailing, color = primary, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun TenantProfile(tenant: JSONObject, primary: Color) {
     val context = LocalContext.current
     val name = tenant.optString("name")
     val number = tenant.optString("support_phone").filter { it in '0'..'9' }
@@ -555,41 +622,73 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, signedInPhone: Str
             error = true
         }
     }
+    val tenantId = tenant.getString("id")
+    val isAyaan = tenant.optString("slug") == "ayaan"
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    fun logout() {
+        context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
+            .edit().remove(tenantId).apply()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Verified Account", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (local.length >= 7) {
-            ProfileOption("Chat on Whatsapp", primary) {
+            ProfileOption("Chat on Whatsapp", Icons.Outlined.ChatBubbleOutline, primary) {
                 launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$support")))
             }
-            ProfileOption("Customer support call", primary) {
+            ProfileOption("Customer support call", Icons.Outlined.Call, primary) {
                 launch(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+$support", null)))
             }
         }
-        ProfileOption("Lawadaag Asxaabtaada", primary) {
+        if (isAyaan) ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
+            launch(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://play.google.com/store/apps/details?id=app.lovable.5178b6a28d534275a37667022407be64")))
+        }
+        ProfileOption("Lawadaag Asxaabtaada", Icons.Outlined.Share, primary) {
             val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, "$name\nhttps://iftinagents.com/t/${tenant.optString("slug", "ayaan")}")
             }
             launch(android.content.Intent.createChooser(share, null))
         }
-        ProfileOption("Log Out", MaterialTheme.colorScheme.error) {
-            context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
-                .edit().remove(tenant.getString("id")).apply()
+        val danger = MaterialTheme.colorScheme.error
+        ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
+        if (isAyaan) {
+            ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
+            StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp).width(220.dp).height(56.dp),
+                fallback = "iftin-digital-solutions-logo.png")
+        } else {
+            Text("Iftin Digital Solutions", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), fontWeight = FontWeight.Bold)
         }
-        Text("Iftin Digital Solutions", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), fontWeight = FontWeight.Bold)
         if (error) Text("Ficilka lama furi karin.")
     }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete Account") },
+        text = { Text("Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?") },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = {
+            val offline = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
+            val edit = offline.edit()
+            offline.all.keys.filter { it.startsWith("$tenantId:") }.forEach { edit.remove(it) }
+            edit.apply()
+            confirmDelete = false
+            logout()
+        }) { Text("Delete Account") } }
+    )
 }
 
 @Composable
-private fun ProfileOption(label: String, primary: Color, action: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
+private fun ProfileOption(label: String, icon: ImageVector, primary: Color, destructive: Boolean = false, action: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(Color.White)
+        Modifier.fillMaxWidth().clip(shape).background(if (destructive) primary.copy(alpha = .08f) else Color.White)
             .border(1.dp, Color(0xFFE7E2EC), shape).clickable(onClick = action).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Box(Modifier.size(32.dp).clip(shape).background(primary.copy(alpha = .09f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = primary, modifier = Modifier.size(18.dp))
+        }
+        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = if (destructive) primary else Color.Unspecified)
         Text("›", color = primary, fontSize = 22.sp)
     }
 }
