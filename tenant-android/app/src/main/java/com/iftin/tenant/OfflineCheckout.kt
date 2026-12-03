@@ -16,14 +16,17 @@ internal fun nativePurchases(context: Context, tenant: String): JSONArray =
 
 @Synchronized
 private fun savePurchase(context: Context, tenant: String, order: JSONObject) {
-    val rows = JSONArray(listOf(order) + nativePurchases(context, tenant).rows())
+    val id = order.optString("id")
+    val previous = nativePurchases(context, tenant).rows()
+    val rows = JSONArray(listOf(order) + previous.filterNot { id.isNotBlank() && it.optString("id") == id })
     if (!context.getSharedPreferences("native-purchases", Context.MODE_PRIVATE)
         .edit().putString(tenant, rows.toString()).commit()) throw IOException("Dalabka lama kaydin.")
 }
 
-internal fun recordNativePurchase(context: Context, tenant: String, pack: JSONObject, sender: String, receiver: String, note: String) {
+internal fun recordNativePurchase(context: Context, tenant: String, pack: JSONObject, sender: String, receiver: String, note: String, orderId: String = "") {
     savePurchase(context, tenant, JSONObject().put("package_name", pack.optString("package_name"))
-        .put("sender_phone", sender).put("receiver_phone", receiver).put("note", note))
+        .put("sender_phone", sender).put("receiver_phone", receiver).put("note", note)
+        .apply { if (orderId.isNotBlank()) put("id", orderId) })
 }
 
 internal fun queueNativeOffline(context: Context, tenant: String, provider: String, pack: JSONObject,

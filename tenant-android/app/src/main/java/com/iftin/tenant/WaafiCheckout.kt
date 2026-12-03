@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-internal fun submitWaafi(context: Context, tenant: String, pack: String, method: String, sender: String, receiver: String): String {
+internal fun submitWaafi(context: Context, tenant: String, pack: JSONObject, method: String, sender: String, receiver: String): String {
     val settings = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
     val prefs = context.getSharedPreferences("waafi-attempts", Context.MODE_PRIVATE)
     val signature = listOf(tenant, pack, method, sender, receiver).joinToString("|")
@@ -16,7 +16,7 @@ internal fun submitWaafi(context: Context, tenant: String, pack: String, method:
             if (!prefs.edit().putString(signature, it).commit()) throw IOException("Dalabka lama keydin.")
         }
     }
-    val body = JSONObject().put("tenant_id", tenant).put("package_id", pack).put("payment_provider_id", method)
+    val body = JSONObject().put("tenant_id", tenant).put("package_id", pack.getString("id")).put("payment_provider_id", method)
         .put("payer_phone", sender).put("receiver_phone", receiver).put("client_reference", ref)
     val connection = URL(settings.getString("url").trimEnd('/') + "/functions/v1/waafipay-purchase").openConnection() as HttpURLConnection
     try {
@@ -36,8 +36,10 @@ internal fun submitWaafi(context: Context, tenant: String, pack: String, method:
             if (result.optString("error") in setOf("payment_declined", "payment_cancelled", "insufficient_balance", "payment_failed")) prefs.edit().remove(signature).commit()
             throw IOException(result.optString("message", "Xaaladda lacagta lama xaqiijin."))
         }
+        val receipt = "Lacagta waa la xaqiijiyey. " + result.optString("reference_id", ref)
+        recordNativePurchase(context, tenant, pack, sender, receiver, receipt, result.optString("order_id"))
         prefs.edit().remove(signature).commit()
-        return "Lacagta waa la xaqiijiyey. " + result.optString("reference_id", ref)
+        return receipt
     } finally { connection.disconnect() }
 }
 

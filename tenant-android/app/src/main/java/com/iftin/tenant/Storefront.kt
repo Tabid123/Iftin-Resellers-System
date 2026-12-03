@@ -320,7 +320,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     scope.launch {
                         try {
                             val receipt = if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
-                                submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack.getString("id"), selected.getString("id"), sender, receiver)
+                                submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack, selected.getString("id"), sender, receiver)
                             }
                             else {
                                 val dial = withContext(Dispatchers.IO) {
@@ -330,7 +330,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
                                 "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
                             }
-                            if (!offline) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt)
+                            if (!offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt)
                             message = receipt
                             methodId = null
                         } catch (_: android.content.ActivityNotFoundException) {
