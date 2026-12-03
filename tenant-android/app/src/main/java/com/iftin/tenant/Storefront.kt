@@ -239,11 +239,21 @@ private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Un
 @Composable
 private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean) {
     val tenant = catalog.getJSONObject("tenant")
-    val methods by produceState(emptyList<JSONObject>(), tenant.getString("id")) {
-        value = withContext(Dispatchers.IO) {
-            try { if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") } else loadPayments(tenant).rows() }
-            catch (_: java.io.IOException) { emptyList() }
-            catch (_: org.json.JSONException) { emptyList() }
+    var methods by remember(tenant, offline) { mutableStateOf(emptyList<JSONObject>()) }
+    var loading by remember(tenant, offline) { mutableStateOf(true) }
+    var failed by remember(tenant, offline) { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tenant.getString("id"), offline, retry) {
+        loading = true
+        failed = false
+        try {
+            methods = withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
+        } catch (_: java.io.IOException) {
+            if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
+        } catch (_: org.json.JSONException) {
+            if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
+        } finally {
+            loading = false
         }
     }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -251,15 +261,17 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
-    val selected = methods.firstOrNull { it.optString("id") == methodId }
+    val selected = methods.firstOrNull { it.optString("id") == methodId && (!offline || !it.optBoolean("is_waafipay")) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        methods.forEach { method ->
+        if (loading) CircularProgressIndicator()
+        if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
+        if (!loading && !failed) methods.forEach { method ->
             val id = method.optString("id")
             val name = method.optString("provider_name")
             val shape = RoundedCornerShape(16.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(Color.White)
-                    .clickable { methodId = id }.padding(16.dp),
+                    .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { methodId = id }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
@@ -267,7 +279,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 Box(Modifier.size(32.dp).border(2.dp, if (id == methodId) brand else Color.Gray, CircleShape))
             }
         }
-        if (methods.isEmpty()) Text("Hab lacag-bixin lama helin. Dib u fur IIBSO.")
+        if (!loading && !failed && methods.isEmpty()) Text("Tenant-kan hab lacag-bixin oo shidan ma leh.")
         if (message.isNotBlank()) Text(message)
     }
     if (selected != null) {
