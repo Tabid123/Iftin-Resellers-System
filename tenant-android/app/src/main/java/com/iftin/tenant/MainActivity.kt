@@ -97,8 +97,9 @@ class MainActivity : ComponentActivity() {
                         }
                         val signedInPhone = phone
                         if (signedInPhone == null) {
-                            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"))
+                            val isAyaan = tenant.optString("slug") == "ayaan"
+                            Box(Modifier.fillMaxSize().then(if (isAyaan) Modifier else Modifier.padding(24.dp)), contentAlignment = Alignment.Center) {
+                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), ayaanLogin = isAyaan)
                             }
                         } else {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,

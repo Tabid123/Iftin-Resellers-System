@@ -1,6 +1,14 @@
 package com.iftin.tenant
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
@@ -32,7 +40,7 @@ import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
-    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false) {
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false) {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -70,8 +78,14 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         }
     }
 
+    if (ayaanLogin && registered == null && challenge.isEmpty()) {
+        AyaanLogin(phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode)
+        return
+    }
+
     Column(
-        Modifier.fillMaxWidth().then(if (tenantName != null) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+        Modifier.fillMaxWidth().then(if (tenantName != null) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .then(if (ayaanLogin) Modifier.padding(24.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (tenantName != null) {
@@ -224,6 +238,102 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
                     Text(status, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = statusColor, fontSize = 11.sp)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit) {
+    val blue = Color(0xFF143DD8)
+    val ink = Color(0xFF182138)
+    val border = Color(0xFFDCE3F0)
+    val context = LocalContext.current
+    val window = (context as? android.app.Activity)?.window
+    var showPhoneError by remember { mutableStateOf(false) }
+    var privacyError by remember { mutableStateOf(false) }
+
+    DisposableEffect(window) {
+        val status = window?.statusBarColor
+        val navigation = window?.navigationBarColor
+        window?.statusBarColor = android.graphics.Color.rgb(20, 61, 216)
+        window?.navigationBarColor = android.graphics.Color.rgb(20, 61, 216)
+        onDispose {
+            if (status != null) window?.statusBarColor = status
+            if (navigation != null) window?.navigationBarColor = navigation
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding(),
+        contentAlignment = Alignment.Center
+    ) {
+        val screenHeight = maxHeight
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = screenHeight)
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            val logoShape = RoundedCornerShape(30.dp)
+            Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
+                StorefrontImage("", Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("AYAAN DATA", color = blue, fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.width(28.dp).height(1.dp).background(border))
+                Text("Internet aad ku kalsoon tahay", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Box(Modifier.width(28.dp).height(1.dp).background(border))
+            }
+            Spacer(Modifier.height(22.dp))
+            Surface(
+                modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp), color = Color.White,
+                border = BorderStroke(1.dp, border), shadowElevation = 2.dp
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Geli lambarka telefoonkaaga", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val shape = RoundedCornerShape(12.dp)
+                        Row(
+                            Modifier.height(52.dp).border(1.dp, border, shape).padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StorefrontImage("", Modifier.size(26.dp, 18.dp).clip(RoundedCornerShape(3.dp)),
+                                fallback = "somalia-flag-hq.png")
+                            Text("+252", fontSize = 16.sp, color = ink, fontWeight = FontWeight.Medium)
+                        }
+                        OutlinedTextField(
+                            value = phone, onValueChange = { changePhone(it); showPhoneError = false },
+                            modifier = Modifier.weight(1f), shape = shape, singleLine = true,
+                            placeholder = { Text("61 xxx xxxx", color = Color(0xFF566078)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
+                            isError = showPhoneError
+                        )
+                    }
+                    if (showPhoneError) Text("Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    Button(
+                        onClick = { if (phone.length == 9) onLogin() else showPhoneError = true },
+                        modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White)
+                    ) { Text("Login", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+            Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
+            Text(
+                "Secure privacy policy",
+                Modifier.clickable {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://iftinagents.com/t/ayaan/privacy-policy"))
+                    privacyError = try { context.startActivity(intent); false }
+                    catch (_: android.content.ActivityNotFoundException) { true }
+                }.padding(horizontal = 12.dp, vertical = 18.dp),
+                color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline
+            )
+            if (privacyError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
     }
 }

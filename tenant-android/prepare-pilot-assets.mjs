@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
@@ -43,3 +44,18 @@ await cp('public/offline-assets/tenant-bootstrap', output + '/offline-assets/ten
 await cp('public/storage/payment-logos', output + '/payment-logos', { recursive: true });
 
 await cp('public/iftin-digital-solutions-logo.png', output + '/iftin-digital-solutions-logo.png');
+
+if (slug === 'ayaan') {
+  const logo = snapshot.tenant.logo_url;
+  if (!logo?.startsWith('/offline-assets/tenant-bootstrap/')) {
+    throw new Error('Ayaan Data login requires its bundled tenant logo');
+  }
+  const logoPath = 'public' + logo;
+  const loginLogo = output + '/ayaan-login-logo.png';
+  if (logoPath.toLowerCase().endsWith('.svg')) {
+    execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', loginLogo, logoPath]);
+  } else {
+    await cp(logoPath, loginLogo);
+  }
+  await cp('src/assets/somalia-flag-hq.png', output + '/somalia-flag-hq.png');
+}
