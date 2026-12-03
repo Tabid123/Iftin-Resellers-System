@@ -354,10 +354,10 @@ const CategorySelection = () => {
                     style={{ animationDelay: `${index * 100}ms`, animationFillMode: 'forwards' }}
                   >
                     <CachedImage
-                      src={isSomlinkCategoryPage ? somlinkCategoryMark : versionedCategoryImage(category)}
+                      src={versionedCategoryImage(category) || (isSomlinkCategoryPage ? somlinkCategoryMark : undefined)}
                       alt={category.category_name}
                       kind="category"
-                      bundledName={isSomlinkCategoryPage ? null : category.category_name}
+                      bundledName={isSomlinkCategoryPage && !category.category_image?.trim() ? null : category.category_name}
                       providerName={providerName}
                       className="w-12 h-12 object-contain"
                       loading="eager"
