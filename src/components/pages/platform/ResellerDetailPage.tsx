@@ -12,6 +12,7 @@ import ThemePreview from '@/components/platform/ThemePreview'
 import PartnerApiTab from '@/components/platform/PartnerApiTab'
 import WaafiPayIntegrationSettings from '@/components/admin/WaafiPayIntegrationSettings'
 import SomlinkIntegrationSettings from '@/components/admin/SomlinkIntegrationSettings'
+import AmtelIntegrationSettings from '@/components/admin/AmtelIntegrationSettings'
 import CachedImage from '@/components/CachedImage'
 
 
@@ -909,6 +910,7 @@ export default function ResellerDetailPage() {
       {tenant && <WaafiPayIntegrationSettings tenantId={tenant.id} client={supabase} />}
 
       {tenant && <SomlinkIntegrationSettings key={tenant.id} tenantId={tenant.id} client={supabase} />}
+      {tenant && <AmtelIntegrationSettings key={'amtel-'+tenant.id} tenantId={tenant.id} client={supabase} />}
 
       {tenant && <PartnerApiTab tenant={tenant} onRefresh={load} client={supabase} />}
 
