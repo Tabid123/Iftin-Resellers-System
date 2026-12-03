@@ -15,7 +15,10 @@ type Tenant = {
   support_phone: string | null; delivery_mode: string | null
 }
 type Plan = { id: string; name: string; is_active: boolean }
-type Feature = { tenant_id: string; enabled: boolean; plan_id: string | null }
+type Feature = { tenant_id: string; enabled: boolean; plan_id: string | null; activated_at: string | null; expires_at: string | null }
+const termFields = 'tenant_id,enabled,plan_id,activated_at,expires_at'
+const termDate = (value?: string | null) => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', dateStyle: 'medium', timeStyle: 'short' }) : '—'
+const termActive = (f?: Feature) => !!f?.enabled && !!f.expires_at && new Date(f.expires_at).getTime() > Date.now()
 
 export function canActivateShop(t: Tenant) {
   if (!['active', 'trial'].includes(t.status)) return false
@@ -31,7 +34,7 @@ export default function FeaturesPage() {
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [plans, setPlans] = useState<Plan[]>([])
   const [features, setFeatures] = useState<Feature[]>([])
-  const [rewardFeatures, setRewardFeatures] = useState<{tenant_id: string; enabled: boolean}[]>([])
+  const [rewardFeatures, setRewardFeatures] = useState<Feature[]>([])
   const [rewardError, setRewardError] = useState('')
   const [tab, setTab] = useState<'shop' | 'rewards'>('shop')
   const [filter, setFilter] = useState<'all' | 'on' | 'off'>('all')
@@ -41,6 +44,8 @@ export default function FeaturesPage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [, tick] = useState(0)
+  useEffect(() => { const timer = window.setInterval(() => tick(n => n + 1), 1000); return () => window.clearInterval(timer) }, [])
 
   useEffect(() => {
     let live = true
@@ -50,8 +55,8 @@ export default function FeaturesPage() {
           .select('id,name,slug,status,plan_id,billing_cycle,current_period_end,trial_ends_at,support_phone,delivery_mode')
           .order('name'),
         supabase.from('subscription_plans').select('id,name,is_active').order('display_order'),
-        (supabase as any).from('tenant_shop_features').select('tenant_id,enabled,plan_id'),
-        (supabase as any).from('tenant_reward_features').select('tenant_id,enabled'),
+        (supabase as any).from('tenant_shop_features').select(termFields),
+        (supabase as any).from('tenant_reward_features').select(termFields),
       ])
       if (!live) return
       if (t.error || p.error || f.error) {
@@ -73,12 +78,13 @@ export default function FeaturesPage() {
   const isRewards = tab === 'rewards'
   const activeFeatures = isRewards ? rewardFeatures : features
   const featureLabel = isRewards ? 'Rewards Points' : 'eCommerce'
-  const isOn = activeFeatures.some(f => f.tenant_id === selectedId && f.enabled)
+  const selectedFeature = activeFeatures.find(f => f.tenant_id === selectedId)
+  const isOn = termActive(selectedFeature)
   const canEnableRewards = !!tenant && canActivateShop(tenant) && tenant.delivery_mode === 'android_device'
   const pageError = error || (isRewards ? rewardError : '')
   const activePlans = plans.filter(p => p.is_active)
-  const displayedPlans = plans.filter(p => p.is_active || p.id === feature?.plan_id)
-  const enabledIds = new Set(activeFeatures.filter(f => f.enabled).map(f => f.tenant_id))
+  const displayedPlans = plans.filter(p => p.is_active || p.id === selectedFeature?.plan_id)
+  const enabledIds = new Set(activeFeatures.filter(termActive).map(f => f.tenant_id))
   const enabledCount = tenants.filter(t => enabledIds.has(t.id)).length
   const matches = tenants.filter(t => (t.name + ' ' + t.slug).toLowerCase().includes(search.toLowerCase().trim()))
     .filter(t => filter === 'all' || (filter === 'on' ? enabledIds.has(t.id) : !enabledIds.has(t.id)))
@@ -95,8 +101,8 @@ export default function FeaturesPage() {
     const defaultPlan = activePlans.find(p =>
       tenant?.billing_cycle === 'monthly' ? p.name === 'Monthly $15' : p.name === 'Yearly'
     )?.id
-    setSelectedPlan(feature?.plan_id ?? fromTenant ?? defaultPlan ?? '')
-  }, [selectedId, tenant?.plan_id, tenant?.billing_cycle, feature?.plan_id, plans])
+    setSelectedPlan(selectedFeature?.plan_id ?? fromTenant ?? defaultPlan ?? '')
+  }, [selectedId, tenant?.plan_id, tenant?.billing_cycle, selectedFeature?.plan_id, tab, plans])
 
   async function save(nextEnabled: boolean) {
     if (busy || !tenant || !selectedPlan) return
@@ -117,7 +123,7 @@ export default function FeaturesPage() {
       const { data, error: saveError } = await (supabase as any)
         .from('tenant_shop_features')
         .upsert({ tenant_id: tenant.id, enabled: nextEnabled, plan_id: selectedPlan }, { onConflict: 'tenant_id' })
-        .select('tenant_id,enabled,plan_id')
+        .select(termFields)
         .single()
       if (saveError) throw saveError
       setFeatures(old => [...old.filter(f => f.tenant_id !== tenant.id), data as Feature])
@@ -130,15 +136,15 @@ export default function FeaturesPage() {
   }
 
   async function saveRewards(nextEnabled: boolean) {
-    if (busy || !tenant || rewardError || (nextEnabled && !canEnableRewards)) return
+    if (busy || !tenant || rewardError || (nextEnabled && (!canEnableRewards || !plans.some(p => p.id === selectedPlan && p.is_active)))) return
     const action = nextEnabled ? 'ON' : 'OFF'
     if (!window.confirm('Ma hubtaa inaad Rewards Points ' + action + ' uga dhigto ' + tenant.name + '?')) return
     setBusy(true)
     try {
       const { data, error: saveError } = await (supabase as any)
         .from('tenant_reward_features')
-        .upsert({ tenant_id: tenant.id, enabled: nextEnabled }, { onConflict: 'tenant_id' })
-        .select('tenant_id,enabled').single()
+        .upsert({ tenant_id: tenant.id, enabled: nextEnabled, plan_id: selectedPlan || null }, { onConflict: 'tenant_id' })
+        .select(termFields).single()
       if (saveError) throw saveError
       if (data?.tenant_id !== tenant.id || data.enabled !== nextEnabled) throw new Error('Rewards lama xaqiijin')
       setRewardFeatures(old => [...old.filter(f => f.tenant_id !== tenant.id), data])
@@ -209,7 +215,7 @@ export default function FeaturesPage() {
                     return <button type="button" key={t.id} disabled={busy} onClick={() => setSelectedId(t.id)}
                       className={'flex w-full justify-between rounded-xl border px-4 py-3 text-left text-sm ' +
                         (selectedId === t.id ? 'border-blue-600 bg-blue-50' : 'border-transparent hover:bg-slate-50')}>
-                      <span>{t.name}</span><span className={on ? 'font-bold text-emerald-700' : 'text-slate-400'}>{on ? 'ON' : 'OFF'}</span>
+                      <span>{t.name}<span className="block text-xs text-slate-500">{(() => { const f = activeFeatures.find(x => x.tenant_id === t.id); return f?.expires_at ? (plans.find(p => p.id === f.plan_id)?.name ?? 'Plan') + ' · Expiry: ' + termDate(f.expires_at) : '—' })()}</span></span><span className={on ? 'font-bold text-emerald-700' : 'text-slate-400'}>{on ? 'ON' : 'OFF'}</span>
                     </button>
                   })}
                   {!matches.length && <p className="p-3 text-sm text-slate-500">Tenant lama helin.</p>}
@@ -232,10 +238,16 @@ export default function FeaturesPage() {
                         <div><span className="block text-xs text-slate-500">Tenant plan</span>
                           <strong>{plans.find(p => p.id === tenant.plan_id)?.name ?? tenant.billing_cycle ?? '—'}</strong></div>
                         <div><span className="block text-xs text-slate-500">Billing cycle</span><strong>{tenant.billing_cycle ?? '—'}</strong></div>
-                        <div><span className="block text-xs text-slate-500">Expiry</span>
+                        <div><span className="block text-xs text-slate-500">Tenant subscription expiry</span>
                           <strong>{formattedDate(tenant.status === 'trial' ? tenant.trial_ends_at : tenant.current_period_end)}</strong></div>
                         <div><span className="block text-xs text-slate-500">Delivery</span><strong>{tenant.delivery_mode ?? '—'}</strong></div>
                         <div><span className="block text-xs text-slate-500">Support</span><strong>{tenant.support_phone ?? '—'}</strong></div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 rounded-xl border p-3 text-sm">
+                        <div><span className="block text-xs text-slate-500">Feature plan</span><strong>{plans.find(p => p.id === selectedFeature?.plan_id)?.name ?? '—'}</strong></div>
+                        <div><span className="block text-xs text-slate-500">Feature status</span><strong>{isOn ? 'Active' : selectedFeature?.expires_at && new Date(selectedFeature.expires_at).getTime() <= Date.now() ? 'Expired' : 'OFF'}</strong></div>
+                        <div><span className="block text-xs text-slate-500">Waqtiga la furay</span><strong>{termDate(selectedFeature?.activated_at)}</strong></div>
+                        <div><span className="block text-xs text-slate-500">Feature expiry (EAT)</span><strong>{termDate(selectedFeature?.expires_at)}</strong></div>
                       </div>
                       <Link to={'/admin/resellers/' + tenant.id} className="text-sm font-medium text-blue-600 underline">
                         Faahfaahinta tenant-ka
@@ -248,9 +260,15 @@ export default function FeaturesPage() {
                 <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Gift className="h-5 w-5 text-amber-600"/> 3. Rewards Points &amp; ON/OFF</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <p className="text-sm text-slate-500">{!tenant ? 'Marka hore tenant dooro.' : 'Maamul Rewards Points ee ' + tenant.name + '.'}</p>
+                  <label className="block space-y-1 text-sm font-medium">Dooro plan-ka Rewards
+                    <select aria-label="Plan-ka Rewards" value={selectedPlan} disabled={!tenant || busy} onChange={e => setSelectedPlan(e.target.value)} className="w-full rounded-md border bg-background p-3">
+                      <option value="">Dooro plan...</option>
+                      {displayedPlans.map(p => <option key={p.id} value={p.id}>{p.name}{p.is_active ? '' : ' (inactive)'}</option>)}
+                    </select>
+                  </label>
                   {tenant && !canEnableRewards && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Rewards wuxuu u baahan yahay subscription active/trial ah iyo Android Device delivery.</p>}
                   <div className="grid grid-cols-2 gap-3">
-                    <Button type="button" disabled={busy || !canEnableRewards || isOn} variant={isOn ? 'default' : 'outline'} onClick={() => void saveRewards(true)}>{busy ? 'Kaydin...' : 'ON — Fur Rewards'}</Button>
+                    <Button type="button" disabled={busy || !canEnableRewards || !selectedPlan || (isOn && selectedPlan === selectedFeature?.plan_id)} variant={isOn ? 'default' : 'outline'} onClick={() => void saveRewards(true)}>{busy ? 'Kaydin...' : 'ON — Fur Rewards'}</Button>
                     <Button type="button" disabled={busy || !tenant || !isOn} variant={!isOn ? 'secondary' : 'outline'} onClick={() => void saveRewards(false)}>{busy ? 'Kaydin...' : 'OFF — Xir Rewards'}</Button>
                   </div>
                   <p className="text-sm text-slate-500">OFF ma tirtiro points-ka iyo taariikhda rewards-ka. Billing-ka tenant-ka lama beddelayo.</p>
