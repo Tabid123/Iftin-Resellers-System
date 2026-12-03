@@ -10,6 +10,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import android.os.SystemClock
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -21,7 +27,7 @@ import java.net.URL
 import java.util.UUID
 
 @Composable
-internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
+internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "") {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -59,9 +65,14 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxWidth().then(if (tenantName != null) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (tenantName != null) {
+            TenantAuthBrand(tenantName, logo, "Internet aad ku kalsoon tahay")
+        }
         if (registered != null) {
-            Text("+252 " + registered, style = MaterialTheme.typography.titleLarge)
             if (orders.isEmpty()) Text("Weli dalab qalabkan lagama samayn.")
             orders.forEach { order ->
                 Card(Modifier.fillMaxWidth()) {
@@ -81,19 +92,19 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
                 error = ""
             }) { Text("Ka bax") }
         } else if (challenge.isEmpty()) {
-            tenantName?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
-            Text("Geli lambarkaaga", style = MaterialTheme.typography.titleLarge)
+            Text("Geli lambarka telefoonkaaga", fontWeight = FontWeight.Medium)
             OutlinedTextField(
                 phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) },
-                label = { Text("Lambarkaaga") }, prefix = { Text("+252") },
+                placeholder = { Text("61 xxx xxxx") }, prefix = { Text("🇸🇴 +252  ") },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
-            Button(enabled = phone.length == 9, onClick = ::newCode) { Text("Login") }
+            Button(enabled = phone.length == 9, onClick = ::newCode, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Login") }
         } else {
-            Text("Xaqiiji lambarkaaga", style = MaterialTheme.typography.titleLarge)
-            Text("Geli koodhka shaashadda ka muuqda.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Xaqiijinta lambarka +252 $phone", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text("Koodkaagu waa", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 challenge.forEach { digit ->
                     Card { Text(digit.toString(), Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge) }
                 }
@@ -103,7 +114,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
                 label = { Text("Koodhka xaqiijinta") }, modifier = Modifier.fillMaxWidth(),
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
-            Button(enabled = input.length == 4, onClick = {
+            Button(enabled = input.length == 4, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), onClick = {
                 when {
                     SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = "Koodhku wuu dhacay. Codso mid cusub."
                     input != challenge -> error = "Koodhku waa khaldan yahay."
@@ -115,21 +126,24 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null) {
                         error = ""
                     }
                 }
-            }) { Text("Xaqiiji") }
+            }) { Text("Verify") }
             TextButton(onClick = ::newCode) { Text("Koodh cusub") }
-            TextButton(onClick = { challenge = ""; input = ""; error = "" }) { Text("Beddel lambarka") }
+            TextButton(onClick = { challenge = ""; input = ""; error = "" }) { Text("Bedel Lambarka Telefoonka") }
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
+        if (tenantName != null) Text("Powered by Iftin Digital Solutions", Modifier.fillMaxWidth().padding(top = 12.dp), textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-internal fun OfflineNumbers(tenant: String, onContinue: () -> Unit) {
+internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, onContinue: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
     var sender by remember(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
     var receiver by remember(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Diiwaangeli lambaradaada", style = MaterialTheme.typography.titleLarge)
+        TenantAuthBrand("Iibso Internet adigoo Offline", logo,
+            "Diiwaangeli lambarka aad lacagta ka dirayso iyo lambarka aad internet-ka u rabto.")
+        Text("Mahadsanid!", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         OutlinedTextField(sender, { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
             label = { Text("Lambarka lacagta diraayo") }, prefix = { Text("+252") },
             modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
@@ -139,7 +153,8 @@ internal fun OfflineNumbers(tenant: String, onContinue: () -> Unit) {
         Button(enabled = sender.length == 9 && receiver.length == 9, onClick = {
             prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).apply()
             onContinue()
-        }, modifier = Modifier.fillMaxWidth()) { Text("Sii wad") }
+        }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
+        TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip →") }
     }
 }
 
@@ -163,5 +178,17 @@ private fun fetchNativeOrderStatuses(context: Context, tenant: String, sender: S
             .associate { it.getString("id") to it.getString("delivery_status") }
     } finally {
         connection.disconnect()
+    }
+}
+
+@Composable
+private fun TenantAuthBrand(title: String, logo: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (logo.isNotBlank() && logo != "null") StorefrontImage(logo, Modifier.size(100.dp))
+        Text(title, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(subtitle, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
 }

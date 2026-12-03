@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                         val signedInPhone = phone
                         if (signedInPhone == null) {
                             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                                CustomerOrders(tenantId, tenant.getString("name"))
+                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"))
                             }
                         } else {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,

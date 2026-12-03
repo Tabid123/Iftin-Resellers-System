@@ -106,7 +106,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text(
                     when {
                         purchase != null -> "Dooro habka lacag bixinta"
-                        tab != 0 -> StorefrontTabs[tab].first
+                        tab == 1 -> "Dhaq dhaqaaqaaga"
+                        tab == 2 -> "Notifications"
+                        tab == 3 -> "+252$signedInPhone"
                         showPackages -> category?.optString("category_name") ?: providerName
                         provider != null -> "$name - $providerName"
                         offline || offlineSetup -> "Offline Mode"
@@ -136,7 +138,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id")) }
                 } else if (offlineSetup) {
-                    item { OfflineNumbers(tenant.getString("id")) { offlineSetup = false; offline = true } }
+                    item { OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }) { offlineSetup = false; offline = true } }
                 } else if (!showPackages) {
                     item { StorefrontBanners(catalog, primary) }
                     item {
@@ -438,7 +440,7 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 }
 
 @Composable
-private fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false) {
+internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = if (crop) context.resources.displayMetrics.widthPixels else (64 * density).toInt()
@@ -554,7 +556,7 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, signedInPhone: Str
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("+252 $signedInPhone", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Text("Verified Account", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (local.length >= 7) {
             ProfileOption("Chat on Whatsapp", primary) {
                 launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$support")))
@@ -570,6 +572,11 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, signedInPhone: Str
             }
             launch(android.content.Intent.createChooser(share, null))
         }
+        ProfileOption("Log Out", MaterialTheme.colorScheme.error) {
+            context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
+                .edit().remove(tenant.getString("id")).apply()
+        }
+        Text("Iftin Digital Solutions", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), fontWeight = FontWeight.Bold)
         if (error) Text("Ficilka lama furi karin.")
     }
 }
