@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
 import { useNavigate } from "@/lib/router-compat";
 import { supabase, setTenantHeader } from '@/integrations/supabase/client';
@@ -7,7 +8,7 @@ import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { SimpleAdminSidebar } from '@/components/admin/SimpleAdminSidebar';
 import { AdminDashboardSkeleton } from '@/components/admin/AdminLoadingSkeleton';
 import AdminPwaInstall from '@/components/admin/AdminPwaInstall';
-import { Menu, RefreshCw, Globe, Moon, Sun, Plus, Pencil, Volume2, VolumeX, CalendarIcon, Wallet } from 'lucide-react';
+import { Menu, RefreshCw, Globe, Moon, Sun, Plus, Pencil, Volume2, VolumeX, CalendarIcon, Wallet, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -110,6 +111,28 @@ const SimpleAdminDashboard = () => {
   } = useTenantCapabilities();
   const readyForStats = tenantReady && !loadingPermissions && !loadingMode && !permissionsError && !modeError;
   const [clock, setClock] = useState(new Date());
+  // Read the current tenant's ecommerce term only in the authorized admin dashboard.
+  const ecommerceTenantId = tenant?.id;
+  const canReadEcommerceTerm = !!ecommerceTenantId && readyForStats && can('manage_settings');
+  const { data: ecommerceTerm } = useQuery({
+    queryKey: ['admin-ecommerce-expiry', ecommerceTenantId],
+    enabled: canReadEcommerceTerm,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('tenant_shop_features')
+        .select('enabled,expires_at').eq('tenant_id', ecommerceTenantId).maybeSingle();
+      if (error) throw error;
+      return data as { enabled: boolean; expires_at: string | null } | null;
+    },
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+  const ecommerceExpiry = ecommerceTerm?.expires_at ? new Date(ecommerceTerm.expires_at) : null;
+  const ecommerceRemainingMs = ecommerceExpiry ? ecommerceExpiry.getTime() - clock.getTime() : NaN;
+  const showEcommerceWarning = canReadEcommerceTerm && ecommerceTerm?.enabled === true &&
+    Number.isFinite(ecommerceRemainingMs) && ecommerceRemainingMs > 0 && ecommerceRemainingMs <= 3 * 24 * 60 * 60 * 1000;
+  const ecommerceDays = Math.ceil(ecommerceRemainingMs / (24 * 60 * 60 * 1000));
+
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const [stats, setStats] = useState<DashboardStats>({
@@ -431,6 +454,14 @@ const SimpleAdminDashboard = () => {
               </div>
             </div>
           </header>
+
+          {showEcommerceWarning && ecommerceExpiry && (
+            <div role="alert" className="mx-3 mt-3 rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-4 text-amber-950 dark:text-amber-100">
+              <h2 className="flex items-center gap-2 font-bold text-sm"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" /> Digniin Ecommerce</h2>
+              <p className="mt-2 text-sm">Adeeggaaga Ecommerce waxaa ka harsan {ecommerceDays} {ecommerceDays === 1 ? 'maalin' : 'maalmood'}. Fadlan cusbooneysii si uusan adeeggu kaaga go'in.</p>
+              <p className="mt-1 text-xs font-semibold">Waqtiga uu dhacayo: {ecommerceExpiry.toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', dateStyle: 'medium', timeStyle: 'short' })} (EAT)</p>
+            </div>
+          )}
 
           <div className="px-4 py-2 text-sm text-gray-500 flex items-center gap-1">🏠 Home &gt; Dashboard</div>
 
