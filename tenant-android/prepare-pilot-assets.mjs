@@ -47,15 +47,19 @@ await cp('public/iftin-digital-solutions-logo.png', output + '/iftin-digital-sol
 
 if (slug === 'ayaan') {
   const logo = snapshot.tenant.logo_url;
-  if (!logo?.startsWith('/offline-assets/tenant-bootstrap/')) {
-    throw new Error('Ayaan Data login requires its bundled tenant logo');
-  }
-  const logoPath = 'public' + logo;
   const loginLogo = output + '/ayaan-login-logo.png';
-  if (logoPath.toLowerCase().endsWith('.svg')) {
-    execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', loginLogo, logoPath]);
+  if (!logo?.startsWith('/offline-assets/tenant-bootstrap/')) {
+    // The tenant record can omit a logo. Use the published logo for com.iftin.ayaan.
+    const playIcon = 'https://play-lh.googleusercontent.com/pRGar7KZ8BX3b0kbZ_eMBnyT9qqrKXZ3u7SK5FR4RWfn0t5C2eBrH_pgGmu171n6yyVoq655_LM6t8NXhJTptUU=w384-h384';
+    const response = await fetch(playIcon, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) {
+      throw new Error('Unable to download the published Ayaan Data logo');
+    }
+    await writeFile(loginLogo, new Uint8Array(await response.arrayBuffer()));
+  } else if (logo.toLowerCase().endsWith('.svg')) {
+    execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', loginLogo, 'public' + logo]);
   } else {
-    await cp(logoPath, loginLogo);
+    await cp('public' + logo, loginLogo);
   }
   await cp('src/assets/somalia-flag-hq.png', output + '/somalia-flag-hq.png');
 }
