@@ -15,11 +15,34 @@ function queryEnvelope(c:any,id:string){
  const time=new Date(Date.now()+3*3600000).toISOString().replace(/\D/g,'').slice(0,14);
  return '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:api="http://cps.huawei.com/synccpsinterface/api_requestmgr" xmlns:req="http://cps.huawei.com/synccpsinterface/request" xmlns:com="http://cps.huawei.com/synccpsinterface/common"><soapenv:Header/><soapenv:Body><api:Request><req:Header><req:Version>1.0</req:Version><req:CommandID>InitTrans_Query Airtime Inventory</req:CommandID><req:OriginatorConversationID>'+esc(id)+'</req:OriginatorConversationID><req:Caller><req:CallerType>2</req:CallerType><req:ThirdPartyID>'+esc(c.third_party_id)+'</req:ThirdPartyID><req:Password>'+esc(c.password)+'</req:Password></req:Caller><req:KeyOwner>1</req:KeyOwner><req:Timestamp>'+time+'</req:Timestamp></req:Header><req:Body><req:Identity><req:Initiator><req:IdentifierType>12</req:IdentifierType><req:Identifier>'+esc(c.account_phone)+'</req:Identifier><req:SecurityCredential>'+esc(c.security_credential)+'</req:SecurityCredential><req:ShortCode>'+esc(c.account_phone)+'</req:ShortCode></req:Initiator><req:ReceiverParty><req:IdentifierType>4</req:IdentifierType><req:Identifier>'+esc(c.account_phone)+'</req:Identifier></req:ReceiverParty></req:Identity><req:TransactionRequest><req:Parameters>'+param('AccountType','Airtime Account for Agent')+param('TargetOrgList',c.account_phone)+'</req:Parameters></req:TransactionRequest><req:ReferenceData>'+ref('POSDeviceID',c.pos_device_id)+'</req:ReferenceData></req:Body></api:Request></soapenv:Body></soapenv:Envelope>';
 }
+function transportError(error:unknown){
+ const e=error instanceof Error?error:new Error('unknown');
+ const cause=e.cause instanceof Error?e.cause.message:'';
+ const detail=e.name+' '+e.message+' '+cause;
+ if(/certificate|unknownissuer|invalid peer|cert verification|self.signed|notvalidforname/i.test(detail))return 'Amtel TLS certificate verification failed';
+ if(/tls|ssl|handshake/i.test(detail))return 'Amtel TLS handshake failed';
+ if(/dns|lookup|name resolution|resolve host|nodename/i.test(detail))return 'Amtel DNS resolution failed';
+ if(/connection refused|econnrefused/i.test(detail))return 'Amtel TCP connection refused on port 3000';
+ if(/network is unreachable|no route|enetunreach/i.test(detail))return 'Amtel network route unavailable';
+ if(/reset|econnreset|unexpected eof|broken pipe/i.test(detail))return 'Amtel connection closed before HTTP response';
+ if(/timeout|timed out|abort/i.test(detail))return 'Amtel connection timed out';
+ return 'Amtel network transport failed before HTTP response';
+}
 async function queryBalance(c:any){
  const id='S_'+crypto.randomUUID().replace(/-/g,'');
- const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/xml; charset=utf-8',SOAPAction:'""'},body:queryEnvelope(c,id),redirect:'error',signal:AbortSignal.timeout(20000)});
+ let response:Response;
+ const started=Date.now();
+ try{
+  response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/xml; charset=utf-8',SOAPAction:'""'},body:queryEnvelope(c,id),redirect:'error',signal:AbortSignal.timeout(20000)});
+ }catch(error){
+  const message=transportError(error);
+  console.warn('Amtel balance transport diagnostic',JSON.stringify({message,elapsed_ms:Date.now()-started}));
+  throw new Error(message);
+ }
  if(!response.ok)throw new Error('Amtel HTTP '+response.status);
- const xml=await response.text();
+ let xml:string;
+ try{xml=await response.text();}catch(error){const message=transportError(error);console.warn('Amtel balance response diagnostic',JSON.stringify({message,elapsed_ms:Date.now()-started}));throw new Error(message);}
+ console.info('Amtel balance HTTP diagnostic',JSON.stringify({http_status:response.status,elapsed_ms:Date.now()-started}));
  if(xml.length>500000||/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<(?:[\w.-]+:)?Result(?:\s|>)/.test(xml)||tag(xml,'OriginatorConversationID')!==id)throw new Error('Amtel response could not be verified');
  const result=tag(xml,'ResultCode');
  if(result!=='0'||tag(xml,'ResultType')!=='0')throw new Error('Amtel rejected balance query'+(result&&/^\d{1,10}$/.test(result)?' (code '+result+')':''));
@@ -76,7 +99,7 @@ Deno.serve(async(req)=>{
     const c=await rpc('amtel_admin_credentials',scope);if(!c?.password||!c?.security_credential)return json({error:'credentials_not_configured'},400);
     let balance:number|null;
     try{balance=await queryBalance(c);}catch(e){
-     const msg=e instanceof Error&&/^Amtel (HTTP|rejected|response)/.test(e.message)?e.message:'Amtel network/TLS connection failed or timed out';
+     const msg=e instanceof Error&&/^Amtel (HTTP|rejected|response|TLS|DNS|TCP|network|connection)/.test(e.message)?e.message:'Amtel network/TLS connection failed or timed out';
      const integration=await rpc('amtel_admin_record_test',{...scope,p_revision:c.revision,p_connected:false,p_balance:null,p_error:msg});
      return json({success:false,integration,error:msg});
     }
