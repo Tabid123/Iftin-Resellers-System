@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                             val isAyaan = tenant.optString("slug") == "ayaan"
                             Box(Modifier.fillMaxSize().then(if (isAyaan) Modifier else Modifier.padding(24.dp)), contentAlignment = Alignment.Center) {
                                 CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), ayaanLogin = isAyaan,
+                                    phoneExample = if (tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market") "65 xxx xxxx" else "61 xxx xxxx",
                                     supportPhone = tenant.optString("support_phone").takeUnless { tenant.isNull("support_phone") }.orEmpty())
                             }
                         } else {

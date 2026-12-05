@@ -53,7 +53,7 @@ import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
-    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null) {
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx") {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -163,7 +163,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             Text("Geli lambarka telefoonkaaga", fontWeight = FontWeight.Medium)
             OutlinedTextField(
                 phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) },
-                placeholder = { Text("61 xxx xxxx") }, prefix = { Text("🇸🇴 +252  ") },
+                placeholder = { Text(phoneExample) }, prefix = { Text("🇸🇴 +252  ") },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
