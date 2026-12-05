@@ -15,6 +15,10 @@ export default function ResellerNewPage() {
   const [seedFull, setSeedFull] = useState(true)
   const [sourceTenants, setSourceTenants] = useState<any[]>([])
   const [sourceId, setSourceId] = useState('')
+  const [market, setMarket] = useState<'' | 'muqdisho' | 'hargeisa'>('')
+  const hargeisaTemplate = sourceTenants.find(tenant => tenant.slug === 'kaafiye-market')
+  const muqdishoTemplates = sourceTenants.filter(tenant => tenant.slug !== 'kaafiye-market')
+  const seedSourceId = market === 'hargeisa' ? hargeisaTemplate?.id : sourceId
   const [form, setForm] = useState({
     name: '', slug: '', owner_email: '', owner_password: '',
     plan_id: '', primary_color: '276 100% 20%',
@@ -43,8 +47,8 @@ export default function ResellerNewPage() {
     supabase.from('tenants').select('id, name, slug').order('name').then(({ data }) => {
       const list = data ?? []
       setSourceTenants(list)
-      const demo = list.find((t: any) => t.slug === 'demo')
-      setSourceId(((demo ?? list[0]) as any)?.id ?? '')
+      const demo = list.find(tenant => tenant.slug === 'demo')
+      setSourceId((demo ?? list.find(tenant => tenant.slug !== 'kaafiye-market'))?.id ?? '')
     })
   }, [])
 
@@ -52,6 +56,8 @@ export default function ResellerNewPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true)
     try {
+      if (!market) throw new Error('Dooro Muqdisho ama Hargeisa')
+      if (seedFull && !seedSourceId) throw new Error('Template-ka suuqa la doortay lama helin')
       // Slug waa subdomain kaliya (tusaale "marwan"), ma aha domain buuxa
       const slug = form.slug.toLowerCase().trim().split('.')[0].replace(/[^a-z0-9-]/g, '')
       if (slug.length < 2) throw new Error('Slug waa inuu noqdaa ugu yaraan 2 xaraf (tusaale: marwan)')
@@ -109,9 +115,9 @@ export default function ResellerNewPage() {
         }
       }
 
-      if (seedFull && sourceId) {
+      if (seedFull && seedSourceId) {
         const { data: sd, error: se } = await (supabase as any).rpc('seed_tenant_from_template', {
-          p_target: tenantId, p_source: sourceId,
+          p_target: tenantId, p_source: seedSourceId,
         })
         if (se) {
           toast({ title: 'Reseller la sameeyay, xogta ma buuxsamin', description: se.message, variant: 'destructive' })
@@ -138,6 +144,26 @@ export default function ResellerNewPage() {
         <CardHeader><CardTitle>Faahfaahin</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={submit} className="space-y-5">
+            <div>
+              <Label htmlFor="tenant-market">Suuqa app-ka</Label>
+              <select id="tenant-market" required value={market}
+                className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                onChange={e => {
+                  const next = e.target.value === 'hargeisa' ? 'hargeisa' : 'muqdisho'
+                  setMarket(next)
+                  setSeedFull(next === 'muqdisho')
+                  setForm(current => ({ ...current, prepare_data: false, template_key: '' }))
+                }}>
+                <option value="" disabled>Dooro suuqa app-ka</option>
+                <option value="muqdisho">Muqdisho</option>
+                <option value="hargeisa">Hargeisa</option>
+              </select>
+              {market === 'hargeisa' && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Xogta diyaarsan waxaa laga soo qaadan karaa Kaafiye Market. Muujinta Sh iyo lacag-bixinta app-ka cusub waxay u baahan yihiin dejin gaar ah.
+                </p>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label>Magaca</Label>
@@ -245,35 +271,37 @@ export default function ResellerNewPage() {
                 {form.is_trial ? 'Trial reseller — 3 maalmood bilaash ah.' : 'Monthly reseller — $15 bishii, wuxuu dhacayaa bisha xigta. Renewal-ku waa $15.'}
               </div>
             )}
-            <div className="rounded-lg border p-3 space-y-3 bg-muted/30">
-              <div>
-                <Label>Ma rabtaa xogta shirkadaha iyo xirmooyinka in laguugu diyaariyo?</Label>
-                <select className="mt-1 w-full h-10 rounded-md border bg-background px-3"
-                  value={form.prepare_data ? 'yes' : 'no'}
-                  onChange={e => setForm({
-                    ...form,
-                    prepare_data: e.target.value === 'yes',
-                    template_key: e.target.value === 'yes' ? 'xog-dhameystiran-iftin' : '',
-                  })}>
-                  <option value="no">Maya — tenant madhan</option>
-                  <option value="yes">Haa — xog diyaarsan</option>
-                </select>
-              </div>
-              {form.prepare_data && (
+            {market === 'muqdisho' && (
+              <div className="rounded-lg border p-3 space-y-3 bg-muted/30">
                 <div>
-                  <Label>Master Template</Label>
+                  <Label>Ma rabtaa xogta shirkadaha iyo xirmooyinka in laguugu diyaariyo?</Label>
                   <select className="mt-1 w-full h-10 rounded-md border bg-background px-3"
-                    value={form.template_key}
-                    onChange={e => setForm({ ...form, template_key: e.target.value })}>
-                    <option value="xog-dhameystiran-iftin">Xog Dhameystiran – Iftin Internet</option>
+                    value={form.prepare_data ? 'yes' : 'no'}
+                    onChange={e => setForm({
+                      ...form,
+                      prepare_data: e.target.value === 'yes',
+                      template_key: e.target.value === 'yes' ? 'xog-dhameystiran-iftin' : '',
+                    })}>
+                    <option value="no">Maya — tenant madhan</option>
+                    <option value="yes">Haa — xog diyaarsan</option>
                   </select>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Providers, categories, packages, delivery instructions, Maamuus, Somlink iyo
-                    payment methods ayaa tenant-kan loogu samaynayaa IDs cusub. Xogtu tenant kale lama wadaagayso.
-                  </p>
                 </div>
-              )}
-            </div>
+                {form.prepare_data && (
+                  <div>
+                    <Label>Master Template</Label>
+                    <select className="mt-1 w-full h-10 rounded-md border bg-background px-3"
+                      value={form.template_key}
+                      onChange={e => setForm({ ...form, template_key: e.target.value })}>
+                      <option value="xog-dhameystiran-iftin">Xog Dhameystiran – Iftin Internet</option>
+                    </select>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Providers, categories, packages, delivery instructions, Maamuus, Somlink iyo
+                      payment methods ayaa tenant-kan loogu samaynayaa IDs cusub. Xogtu tenant kale lama wadaagayso.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <Label>Delivery mode</Label>
@@ -331,15 +359,20 @@ export default function ResellerNewPage() {
                 onChange={e => setForm({ ...form, primary_color: e.target.value })} />
             </div>
 
-            <div className="rounded-lg border p-3 space-y-2 bg-muted/30">
+            {market && <div className="rounded-lg border p-3 space-y-2 bg-muted/30">
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input type="checkbox" checked={seedFull} onChange={e => setSeedFull(e.target.checked)} />
                 Xog dhameystiran ku buuxi (shirkado, categories, packages, USSD)
               </label>
-              {seedFull && (
+              {seedFull && market === 'hargeisa' && (
+                <p className="text-sm font-medium">
+                  {hargeisaTemplate ? hargeisaTemplate.name : 'Template-ka Kaafiye Market lama helin'}
+                </p>
+              )}
+              {seedFull && market === 'muqdisho' && (
                 <select className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   value={sourceId} onChange={e => setSourceId(e.target.value)}>
-                  {sourceTenants.map(t => (
+                  {muqdishoTemplates.map(t => (
                     <option key={t.id} value={t.id}>{t.name} ({t.slug})</option>
                   ))}
                 </select>
@@ -347,9 +380,9 @@ export default function ResellerNewPage() {
               <p className="text-xs text-muted-foreground">
                 Lambarka lacag-bixinta wuu bannaanaanayaa — reseller-ku wuu gelinayaa. Dalabyada iyo macaamiisha lama koobiyeeyo.
               </p>
-            </div>
+            </div>}
 
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || !market || (seedFull && !seedSourceId)}>
               {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Samee Reseller
             </Button>
