@@ -207,7 +207,8 @@ const DataPackages = () => {
       
       if (!actualProviderId) return [];
       
-      return allPackages[actualProviderId] || [];
+      const cachedRows = allPackages[actualProviderId] || [];
+      return isHargeisa ? cachedRows.filter((row: { is_active?: boolean }) => row.is_active === true) : cachedRows;
     } catch (e) {
       console.error('Error loading cached packages:', e);
     }
@@ -215,7 +216,7 @@ const DataPackages = () => {
   };
 
   const { data: packages = [], isFetching: isFetchingPackages } = useQuery({
-    queryKey: workspaceQueryKey(workspaceId, 'packages', provider),
+    queryKey: workspaceQueryKey(workspaceId, 'packages', provider, isHargeisa ? 'active-hargeisa-v1' : 'default'),
     queryFn: async () => {
       // Try cache first for offline
       const cachedPackages = getCachedPackages();
@@ -376,7 +377,13 @@ const DataPackages = () => {
 
   const handlePurchase = (packageData: any) => {
     if (isHargeisa) {
-      toast({ title: 'Lacag-bixinta Sh weli lama furin', variant: 'destructive' });
+      toast({
+        title: packageData.hasDeliveryCost ? 'Lacag-bixinta ZAAD (Sh) lama heli karo' : 'Kharashka dirista ayaa maqan',
+        description: packageData.hasDeliveryCost
+          ? 'Kharashka dirista waa la dejiyey. Xaqiijinta lacag-bixinta ZAAD ee Sh weli diyaar uma aha.'
+          : 'Maamulka ha dejiyo kharashka dirista ee xirmadan.',
+        variant: 'destructive',
+      });
       return;
     }
     if (isOrderingBlocked()) {
@@ -714,6 +721,7 @@ const DataPackages = () => {
                   categoryId: pkg.category_id,
                   name: pkg.package_name,
                   price: `${formatPrice(pkg.selling_price)}`,
+                  hasDeliveryCost: (pkg as typeof pkg & { has_delivery_cost?: boolean }).has_delivery_cost === true,
                   costPrice: Number(pkg.cost_price ?? (pkg as any).base_price ?? 0),
                   data: pkg.data_amount,
                   validity: pkg.validity_days,
