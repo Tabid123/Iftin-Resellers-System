@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from '@/lib/router-compat';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -158,6 +159,7 @@ export const ProvidersCustomView = ({ isSo }: { isSo: boolean }) => {
 // ========== PACKAGES ==========
 export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const { can } = useAdminPermissions();
+  const navigate = useNavigate();
   const { enabled: rewardsEnabled } = useRewardsFeature();
   const tenantState = useTenant();
   const isKaafiye = tenantState.tenant?.slug === 'kaafiye-market';
@@ -178,6 +180,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const [rewardRule, setRewardRule] = useState({ points: '0', value: '0', unit: 'USD' });
   const [rewardReady, setRewardReady] = useState(false);
   const [savingPackage, setSavingPackage] = useState(false);
+  const [sessionRequired, setSessionRequired] = useState(false);
   const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
 
   const loadPackages = useCallback(async () => {
@@ -369,6 +372,20 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const savePackage = async () => {
     if(savingPackage)return;
     if(rewardsEnabled&&!rewardReady)return;
+    // The RPC requires an authenticated admin session. Never fall back to anon.
+    const {data:sessionData,error:sessionError}=await supabase.auth.getSession();
+    if(sessionError||!sessionData.session?.access_token){
+      setSessionRequired(true);
+      toast.error(isSo?'Session-ka admin-ka wuu dhammaaday. Fadlan dib u gal.':'Your admin session has expired. Please sign in again.');
+      return;
+    }
+    const {data:userData,error:userError}=await supabase.auth.getUser();
+    if(userError||!userData.user){
+      setSessionRequired(true);
+      toast.error(isSo?'Admin login-ka lama xaqiijin. Fadlan dib u gal.':'Admin login could not be verified. Sign in again.');
+      return;
+    }
+    setSessionRequired(false);
     if (!newPkg.package_name || !newPkg.selling_price || !newPkg.provider_id) { toast.error(isSo ? 'Buuxi meelaha lagama maarmaanka ah' : 'Fill required fields'); return; }
     const ussdCheck = validateUssdTemplate(newPkg.ussd_code || '');
     if (!ussdCheck.valid) { toast.error(ussdCheck.error); return; }
@@ -386,8 +403,11 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       return;
     }
     const secretPrices = parseSecretPrices(newPkg.secret_prices);
+    const previous=editingId?packages.find(p=>p.id===editingId):null;
+    const priceChanged=!previous||String(previous.provider_id)!==newPkg.provider_id||Number(previous.selling_price)!==sellingPrice||
+      JSON.stringify([...secretPricesOf(previous)].sort((a,b)=>a-b))!==JSON.stringify([...secretPrices].sort((a,b)=>a-b));
     try {
-      const conflicts = await findPriceConflicts(newPkg.provider_id, sellingPrice, secretPrices, editingId);
+      const conflicts = priceChanged ? await findPriceConflicts(newPkg.provider_id, sellingPrice, secretPrices, editingId) : [];
       if (conflicts.length > 0) {
         const names = [...new Set(conflicts.map((item) => item.package_name))];
         const warning = isSo
@@ -423,7 +443,13 @@ Save anyway?`;
         const tid=tenantState.tenant?.id;
         if(!tid||tid!==activeWorkspaceId())throw new Error('Tenant changed');
         const {data,error}=await (supabase as any).rpc('save_package_with_rewards',{p_tenant_id:tid,p_package_id:editingId,p_payload:!editingId&&isKaafiye?{...payload,is_active:false}:payload,p_points:points,p_value:points===0?0:value,p_unit:rewardRule.unit});
-        if(error)throw error;
+        if(error){
+          if(error.code==='42501'&&/permission denied for function save_package_with_rewards/i.test(error.message||'')){
+            setSessionRequired(true);
+            throw new Error(isSo?'Admin session-ka lama helin. Fadlan dib u gal, kadib kaydi points-ka.':'Admin session missing. Sign in again to save reward points.');
+          }
+          throw error;
+        }
         if(!data?.id)throw new Error('Package save not confirmed');
         setPackages(prev=>editingId?prev.map(p=>p.id===editingId?{...p,...data}:p):[data,...prev]);
         toast.success(editingId?'Waa la cusboonaysiiyay':'Waa lagu daray');
@@ -664,6 +690,7 @@ Save anyway?`;
             </>}
           </section>}
           <input value={newPkg.connection_type_label} onChange={e => setNewPkg(p => ({...p, connection_type_label: e.target.value}))} placeholder={isSo ? 'Safka 2aad (tusaale: Data / Internet)' : 'Second line (e.g. Data / Internet)'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
+          {sessionRequired&&<div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2 text-sm"><p>{isSo?'Si aad u kaydiso, dib ugu gal admin-kaaga.':'Sign in to your admin account again to save.'}</p><button type="button" className="rounded-lg bg-primary text-primary-foreground px-3 py-2 font-semibold" onClick={()=>navigate('/dashboard/login')}>{isSo?'Admin Login':'Sign in'}</button></div>}
           <div className="flex gap-2">
             <button onClick={savePackage} disabled={savingPackage||(rewardsEnabled&&!rewardReady)} className="flex-1 py-2 bg-green-500 text-white rounded-lg text-sm font-medium active:bg-green-600">
               {editingId ? '💾 Save' : '➕ Add'}
