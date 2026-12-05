@@ -23,7 +23,7 @@ import { toast } from '@/hooks/use-toast';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Loader2 } from 'lucide-react';
 
-const PROVIDERS = ['Hormuud', 'Somnet', 'Somtel', 'Amtel', 'Somlink'];
+const PROVIDERS = ['Hormuud', 'Somnet', 'Somtel', 'Amtel', 'Somlink', 'Telesom'];
 const clampPriority = (value: number) => Math.min(5, Math.max(1, Number.isFinite(value) ? Math.trunc(value) : 1));
 
 interface EditDeviceDialogProps {
