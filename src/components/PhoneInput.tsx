@@ -214,7 +214,7 @@ const PhoneInput = () => {
                 inputMode="numeric"
                 pattern="[0-9]*"
                 autoComplete="tel-national"
-                placeholder="61 xxx xxxx"
+                placeholder={tenant?.market === 'hargeisa' || isKaafiye ? '65 xxx xxxx' : '61 xxx xxxx'}
                 value={phoneNumber}
                 onClick={playPhonePrompt}
                 onChange={handlePhoneNumberChange}
