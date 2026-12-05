@@ -19,6 +19,7 @@ import { activeWorkspaceId } from '@/lib/workspaceKeys';
 import { useTenant } from '@/contexts/TenantContext';
 import { useAdminPermissions } from '@/hooks/useAdminPermissions';
 import { packagesForSystemCode } from '@/lib/packagesForSystemCode';
+import { useRewardsFeature } from '@/components/rewards/useRewardsFeature';
 
 // ========== PROVIDERS ==========
 export const ProvidersCustomView = ({ isSo }: { isSo: boolean }) => {
@@ -157,6 +158,7 @@ export const ProvidersCustomView = ({ isSo }: { isSo: boolean }) => {
 // ========== PACKAGES ==========
 export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const { can } = useAdminPermissions();
+  const { enabled: rewardsEnabled } = useRewardsFeature();
   const tenantState = useTenant();
   const isKaafiye = tenantState.tenant?.slug === 'kaafiye-market';
   const formatSell = (value: number) => isKaafiye ? 'Sh ' + value.toLocaleString('en-US') : '$' + value.toFixed(2);
@@ -173,6 +175,9 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const [page, setPage] = useState(0);
   const [totalRows, setTotalRows] = useState(0);
   const [activeTotal, setActiveTotal] = useState(0);
+  const [rewardRule, setRewardRule] = useState({ points: '0', value: '0', unit: 'USD' });
+  const [rewardReady, setRewardReady] = useState(false);
+  const [savingPackage, setSavingPackage] = useState(false);
   const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
 
   const loadPackages = useCallback(async () => {
@@ -344,7 +349,26 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     toast.success(isSo ? 'Waa la tirtiray' : 'Deleted');
   };
 
+  useEffect(() => {
+    let live = true;
+    setRewardReady(false);
+    setRewardRule({points:'0',value:'0',unit:'USD'});
+    const tid=tenantState.tenant?.id;
+    if(!showAdd || !rewardsEnabled || !tid) return () => { live=false; };
+    if(!editingId){setRewardReady(true);return () => {live=false;};}
+    void (async()=>{
+      const {data,error}=await (supabase as any).from('tenant_reward_packages').select('points,reward_value,unit').eq('tenant_id',tid).eq('package_id',editingId).maybeSingle();
+      if(!live)return;
+      if(error){toast.error('Rewards settings lama soo helin: '+error.message);return;}
+      setRewardRule({points:String(data?.points??0),value:String(data?.reward_value??0),unit:data?.unit==='GB'?'GB':'USD'});
+      setRewardReady(true);
+    })();
+    return () => {live=false;};
+  },[showAdd,editingId,rewardsEnabled,tenantState.tenant?.id]);
+
   const savePackage = async () => {
+    if(savingPackage)return;
+    if(rewardsEnabled&&!rewardReady)return;
     if (!newPkg.package_name || !newPkg.selling_price || !newPkg.provider_id) { toast.error(isSo ? 'Buuxi meelaha lagama maarmaanka ah' : 'Fill required fields'); return; }
     const ussdCheck = validateUssdTemplate(newPkg.ussd_code || '');
     if (!ussdCheck.valid) { toast.error(ussdCheck.error); return; }
@@ -391,6 +415,20 @@ Save anyway?`;
       ...(isKaafiye ? { hide_cost_price: true, original_price_sh: originalPrice } : {}), validity_days: newPkg.validity_days, provider_id: newPkg.provider_id,
       category_id: newPkg.category_id || null, ussd_code: newPkg.ussd_code || null, connection_type_label: newPkg.connection_type_label,
     };
+    if(rewardsEnabled){
+      const points=Number(rewardRule.points),value=Number(rewardRule.value);
+      if(!Number.isSafeInteger(points)||points<0||points>1000000||!Number.isFinite(value)||value<0||value>1000000||Math.abs(value*10000-Math.round(value*10000))>0.00001){toast.error('Geli points tiro dhan ah iyo qiimo sax ah (ugu badnaan 4 jajab).');return;}
+      setSavingPackage(true);
+      try{
+        const tid=tenantState.tenant?.id;
+        if(!tid||tid!==activeWorkspaceId())throw new Error('Tenant changed');
+        const {data,error}=await (supabase as any).rpc('save_package_with_rewards',{p_tenant_id:tid,p_package_id:editingId,p_payload:!editingId&&isKaafiye?{...payload,is_active:false}:payload,p_points:points,p_value:points===0?0:value,p_unit:rewardRule.unit});
+        if(error)throw error;
+        if(!data?.id)throw new Error('Package save not confirmed');
+        setPackages(prev=>editingId?prev.map(p=>p.id===editingId?{...p,...data}:p):[data,...prev]);
+        toast.success(editingId?'Waa la cusboonaysiiyay':'Waa lagu daray');
+      }catch(e:any){toast.error(e?.message||'Package lama kaydin');return;}finally{setSavingPackage(false);}
+    } else {
     if (editingId) {
       const { error } = await supabase.from('data_packages_config').update(payload).eq('id', editingId);
       if (error) { toast.error('Error: ' + error.message); return; }
@@ -401,6 +439,7 @@ Save anyway?`;
       if (error) { toast.error('Error: ' + error.message); return; }
       setPackages(prev => [data, ...prev]);
       toast.success(isSo ? 'Waa lagu daray' : 'Added');
+    }
     }
     setNewPkg({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
     setShowAdd(false); setEditingId(null);
@@ -616,9 +655,17 @@ Save anyway?`;
               className="w-full px-3 py-2 rounded-lg bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 text-sm outline-none"
             />
           </label>
+          {rewardsEnabled && <section className="rounded-xl border border-amber-200 bg-amber-50/50 dark:bg-amber-950/20 p-3 space-y-2">
+            <h3 className="font-bold text-sm text-amber-700 dark:text-amber-300">🎁 Reward Points</h3>
+            {!rewardReady?<p className="text-xs text-muted-foreground">Loading reward settings...</p>:<>
+              <label className="block text-xs font-medium">{isSo?'Points-ka xirmadan':'Reward points per purchase'}<input type="number" min="0" max="1000000" step="1" inputMode="numeric" value={rewardRule.points} onChange={e=>setRewardRule(p=>({...p,points:e.target.value}))} className="w-full mt-1 rounded-lg border bg-background px-3 py-2 text-sm"/></label>
+              <div className="grid grid-cols-2 gap-2"><label className="text-xs font-medium">{isSo?'Qiimaha points-ka':'Points value'}<input type="number" min="0" max="1000000" step="0.0001" inputMode="decimal" value={rewardRule.value} onChange={e=>setRewardRule(p=>({...p,value:e.target.value}))} className="w-full mt-1 rounded-lg border bg-background px-3 py-2 text-sm"/></label><label className="text-xs font-medium">{isSo?'Nooca':'Unit'}<select value={rewardRule.unit} onChange={e=>setRewardRule(p=>({...p,unit:e.target.value}))} className="w-full mt-1 rounded-lg border bg-background px-3 py-2 text-sm"><option value="USD">USD — Lacag</option><option value="GB">GB — Internet</option></select></label></div>
+              <p className="text-xs text-muted-foreground">{isSo?'0 points = xirmadan abaalmarin ma leh.':'0 points disables rewards for this package.'}</p>
+            </>}
+          </section>}
           <input value={newPkg.connection_type_label} onChange={e => setNewPkg(p => ({...p, connection_type_label: e.target.value}))} placeholder={isSo ? 'Safka 2aad (tusaale: Data / Internet)' : 'Second line (e.g. Data / Internet)'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           <div className="flex gap-2">
-            <button onClick={savePackage} className="flex-1 py-2 bg-green-500 text-white rounded-lg text-sm font-medium active:bg-green-600">
+            <button onClick={savePackage} disabled={savingPackage||(rewardsEnabled&&!rewardReady)} className="flex-1 py-2 bg-green-500 text-white rounded-lg text-sm font-medium active:bg-green-600">
               {editingId ? '💾 Save' : '➕ Add'}
             </button>
             {editingId && <button onClick={() => { setEditingId(null); setShowAdd(false); }} className="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>}
