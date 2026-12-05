@@ -88,6 +88,8 @@ const PaymentProviders = () => {
   const { isReallyOnline } = useConnectivity();
   const { queueOrder } = useOfflineSync();
   const paymentTenantState = useTenant();
+  const paymentTenant = paymentTenantState.tenant;
+  const isHargeisa = paymentTenant?.market === 'hargeisa' || paymentTenant?.slug === 'kaafiye-market';
   const workspaceId = (paymentTenantState as any).tenant?.id ?? null;
   const { provider } = useParams<{ provider: string }>();
   const location = useLocation();
@@ -433,12 +435,16 @@ const PaymentProviders = () => {
 
     const displayPayment = selectedPayment ?? paymentProviders[0];
     const displayAmount = packageData?.price?.replace('$', '') || '0';
-    setUssdCodeForDisplay(buildPaymentUssd(displayPayment ?? {}, displayAmount) ?? '');
+    setUssdCodeForDisplay(isHargeisa ? '' : buildPaymentUssd(displayPayment ?? {}, displayAmount) ?? '');
     setShowPaymentModal(false);
     setShowConfirmationScreen(true);
   };
 
   const handlePaymentComplete = async () => {
+    if (isHargeisa) {
+      toast({ title: 'Xaqiijinta lacagta ZAAD Sh weli lama furin', variant: 'destructive' });
+      return;
+    }
     if (isOrderingBlocked()) {
       toast({
         title: 'Dalab lama sameyn karo',

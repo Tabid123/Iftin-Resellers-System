@@ -376,16 +376,6 @@ const DataPackages = () => {
   };
 
   const handlePurchase = (packageData: any) => {
-    if (isHargeisa) {
-      toast({
-        title: packageData.hasDeliveryCost ? 'Lacag-bixinta ZAAD (Sh) lama heli karo' : 'Kharashka dirista ayaa maqan',
-        description: packageData.hasDeliveryCost
-          ? 'Kharashka dirista waa la dejiyey. Xaqiijinta lacag-bixinta ZAAD ee Sh weli diyaar uma aha.'
-          : 'Maamulka ha dejiyo kharashka dirista ee xirmadan.',
-        variant: 'destructive',
-      });
-      return;
-    }
     if (isOrderingBlocked()) {
       toast({
         title: 'Dalab lama sameyn karo',
@@ -415,7 +405,7 @@ const DataPackages = () => {
 
     const packageCategory = categories.find(c => c.id === packageData.categoryId);
     const categoryName = packageCategory?.category_name || '';
-    if (isOffline) {
+    if (isOffline && !isHargeisa) {
       setSelectedPackageData(packageData);
       setShowConfirmationScreen(true);
     } else {
@@ -720,7 +710,7 @@ const DataPackages = () => {
                   providerId: pkg.provider_id || resolvedProviderId || provider,
                   categoryId: pkg.category_id,
                   name: pkg.package_name,
-                  price: `${formatPrice(pkg.selling_price)}`,
+                  price: `Sh${current.toLocaleString('en-US')}`,
                   hasDeliveryCost: (pkg as typeof pkg & { has_delivery_cost?: boolean }).has_delivery_cost === true,
                   costPrice: Number(pkg.cost_price ?? (pkg as any).base_price ?? 0),
                   data: pkg.data_amount,
