@@ -143,6 +143,8 @@ class MainActivity : ComponentActivity() {
         if (!saved.has("featuredPackages")) {
             packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
         }
+        val market = packaged?.optJSONObject("tenant")?.optString("market").orEmpty()
+        if (market.isNotEmpty()) saved.optJSONObject("tenant")?.put("market", market)
         return saved
     }
 
@@ -179,7 +181,7 @@ class MainActivity : ComponentActivity() {
             }))
         } else {
             val input = JSONObject().put("p_provider_id", activeProvider)
-            val packageRpc = if (tenant.optString("slug") == "kaafiye-market") "get_kaafiye_preview_packages" else "get_public_packages"
+            val packageRpc = if (tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market") "get_kaafiye_preview_packages" else "get_public_packages"
             val freshPackages = rpc(apiSettings, tenant, packageRpc, input)
             val sanitized = JSONArray(freshPackages.rows().map { pack ->
                 JSONObject().put("id", pack.getString("id"))

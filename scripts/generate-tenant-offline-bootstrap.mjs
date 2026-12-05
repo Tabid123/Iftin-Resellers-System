@@ -70,11 +70,11 @@ async function rpc(name, tenantId, body = {}) {
 let tenantRow;
 if (serviceKey) {
   const tenantRows = await fetchJson(
-    `${supabaseUrl}/rest/v1/tenants?slug=eq.${encodeURIComponent(tenantSlug)}&select=id,slug,name,logo_url,primary_color,accent_color,status,trial_ends_at,current_period_end,support_phone,delivery_mode&limit=1`,
+    `${supabaseUrl}/rest/v1/tenants?slug=eq.${encodeURIComponent(tenantSlug)}&select=id,slug,name,logo_url,primary_color,accent_color,status,trial_ends_at,current_period_end,support_phone,delivery_mode,market&limit=1`,
   );
   tenantRow = tenantRows?.[0];
 } else {
-  const resolved = await rpc('get_tenant_by_slug', null, { p_slug: tenantSlug });
+  const resolved = await rpc('get_storefront_tenant', null, { p_slug: tenantSlug });
   tenantRow = Array.isArray(resolved) ? resolved[0] : resolved;
 }
 
@@ -86,6 +86,7 @@ if (!tenantRow?.id) throw new Error(`Tenant not found for slug: ${tenantSlug}`);
 const tenant = {
   id: tenantRow.id,
   slug: tenantRow.slug,
+  market: tenantRow.market ?? 'muqdisho',
   name: tenantRow.name,
   logo_url: tenantRow.logo_url ?? null,
   primary_color: tenantRow.primary_color ?? null,
@@ -136,7 +137,7 @@ for (const provider of Array.isArray(providers) ? providers : []) {
   if (!providerId) continue;
   const [providerCategories, providerPackages] = await Promise.all([
     rpc('get_active_categories', tenantId, { p_provider_id: providerId }),
-    rpc(tenantSlug === 'kaafiye-market' ? 'get_kaafiye_preview_packages' : 'get_public_packages', tenantId, { p_provider_id: providerId }),
+    rpc(tenant.market === 'hargeisa' ? 'get_kaafiye_preview_packages' : 'get_public_packages', tenantId, { p_provider_id: providerId }),
   ]);
   if (Array.isArray(providerCategories)) categories.push(...providerCategories);
   packages[providerId] = Array.isArray(providerPackages) ? providerPackages : [];

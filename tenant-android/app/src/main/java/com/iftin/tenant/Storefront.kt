@@ -75,7 +75,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val isAyaan = tenant.optString("slug") == "ayaan"
     val popular = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
     var shopError by rememberSaveable { mutableStateOf(false) }
-    val usesShillings = tenant.optString("slug") == "kaafiye-market"
+    val usesShillings = tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market"
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
