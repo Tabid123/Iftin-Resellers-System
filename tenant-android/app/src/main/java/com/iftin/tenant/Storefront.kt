@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -62,7 +63,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val headerContent = themeColor(tenant.optString("accent_color"), tenantBarContentColor(primary))
@@ -167,10 +168,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         else -> name
                     },
                     color = headerContent,
-                    fontSize = if (tab == 1) 18.sp else if (providerId == null) 20.sp else 16.sp,
-                    fontWeight = if (tab == 1) FontWeight.Medium else FontWeight.ExtraBold
+                    fontSize = if (tab in 1..3) 18.sp else if (providerId == null) 20.sp else 16.sp,
+                    fontWeight = if (tab in 1..3) FontWeight.Medium else FontWeight.ExtraBold
                 )
-                if (tab == 3) Text("Verified Account", color = headerContent, fontSize = 12.sp)
+                if (tab == 3) Text("Verified Account", color = headerContent.copy(alpha = .70f), fontSize = 14.sp)
                 if (showPackages && category != null) Text(providerName, color = headerContent.copy(alpha = .8f), fontSize = 14.sp)
             }
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp))
@@ -194,7 +195,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
-                    item { TenantProfile(tenant, primary) }
+                    item { TenantProfile(tenant, primary, loadSupportContacts) }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (offlineSetup) {
@@ -608,22 +609,43 @@ private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -
         val notifications = rows
         when {
             failed -> TextButton(onClick = { attempt++ }) { Text("Dib u isku day") }
-            notifications == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = primary)
-            notifications.isEmpty() -> Text("Weli fariin kuma jirto", Modifier.fillMaxWidth().padding(top = 32.dp), textAlign = TextAlign.Center)
+            notifications == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 48.dp).size(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            notifications.isEmpty() -> Column(
+                Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Icon(Icons.Outlined.Notifications, null, tint = muted, modifier = Modifier.size(64.dp))
+                Spacer(Modifier.height(16.dp))
+                Text("Weli fariin kuma jirto", fontSize = 18.sp, color = muted)
+                Spacer(Modifier.height(8.dp))
+                Text("Waxaad halkan ka arki doontaa fariimaha cusub", fontSize = 14.sp, color = muted, textAlign = TextAlign.Center)
+            }
             else -> notifications.forEach { notification ->
-                Surface(shape = RoundedCornerShape(8.dp), color = Color.White, shadowElevation = 1.dp) {
+                Surface(shape = RoundedCornerShape(8.dp), color = Color.White, shadowElevation = 1.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E7EB))) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Outlined.Notifications, null, tint = primary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Notifications, null, tint = primary, modifier = Modifier.padding(top = 4.dp).size(20.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(notification.optString("title"), fontWeight = FontWeight.Medium)
-                            Text(notification.optString("message"), fontSize = 14.sp)
-                            Text(notification.optString("created_at").take(16).replace('T', ' '), fontSize = 12.sp)
+                            Text(notification.optString("message"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(4.dp))
+                            Text(notificationDate(notification.optString("created_at")), fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun notificationDate(raw: String): String {
+    val normalized = raw.replace(' ', 'T')
+    val date = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("UTC")
+        isLenient = false
+    }.parse(normalized.take(19), java.text.ParsePosition(0)) ?: return raw
+    return java.text.SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US).format(date)
 }
 
 private fun openExternal(context: android.content.Context, intent: android.content.Intent): Boolean = try {
@@ -649,12 +671,22 @@ private fun HomeLink(icon: ImageVector, title: String, subtitle: String, trailin
 }
 
 @Composable
-private fun TenantProfile(tenant: JSONObject, primary: Color) {
+private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContacts: (String) -> JSONObject) {
     val context = LocalContext.current
     val name = tenant.optString("name")
-    val number = tenant.optString("support_phone").filter { it in '0'..'9' }
-    val local = number.removePrefix("252").removePrefix("0")
-    val support = "252$local"
+    val tenantId = tenant.getString("id")
+    val contacts by produceState(JSONObject(), tenantId) {
+        value = withContext(Dispatchers.IO) {
+            try { loadSupportContacts(tenantId) }
+            catch (_: java.io.IOException) { JSONObject() }
+            catch (_: org.json.JSONException) { JSONObject() }
+        }
+    }
+    fun supportNumber(key: String): String {
+        val configured = contacts.optString(key).filter { it in '0'..'9' }.removePrefix("252").removePrefix("0")
+        val fallback = tenant.optString("support_phone").filter { it in '0'..'9' }.removePrefix("252").removePrefix("0")
+        return "252" + configured.takeIf { it.length >= 7 }.orEmpty().ifBlank { fallback.ifBlank { "619535029" } }
+    }
     var error by remember { mutableStateOf(false) }
     fun launch(intent: android.content.Intent) {
         try {
@@ -664,30 +696,31 @@ private fun TenantProfile(tenant: JSONObject, primary: Color) {
             error = true
         }
     }
-    val tenantId = tenant.getString("id")
     val isAyaan = tenant.optString("slug") == "ayaan"
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     fun logout() {
+        context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE).edit()
+            .remove("$tenantId:sender").remove("$tenantId:receiver").apply()
         context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
             .edit().remove(tenantId).apply()
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (local.length >= 7) {
-            ProfileOption("Chat on Whatsapp", Icons.Outlined.ChatBubbleOutline, primary) {
-                launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$support")))
-            }
-            ProfileOption("Customer support call", Icons.Outlined.Call, primary) {
-                launch(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+$support", null)))
-            }
+    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProfileOption("Chat on Whatsapp", Icons.Outlined.ChatBubbleOutline, primary) {
+            launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + supportNumber("support_whatsapp"))))
         }
+        ProfileOption("Customer support call", Icons.Outlined.Call, primary) {
+            launch(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+" + supportNumber("support_call"), null)))
+        }
+
         if (isAyaan) ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
             launch(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                android.net.Uri.parse("https://play.google.com/store/apps/details?id=app.lovable.5178b6a28d534275a37667022407be64")))
+                android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.iftin.ayaan")))
         }
         ProfileOption("Lawadaag Asxaabtaada", Icons.Outlined.Share, primary) {
             val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_TEXT, "$name\nhttps://iftinagents.com/t/${tenant.optString("slug", "ayaan")}")
+                putExtra(android.content.Intent.EXTRA_SUBJECT, name)
+                putExtra(android.content.Intent.EXTRA_TEXT, "Soo degso $name App - Internet bundles iibso si fudud!\nhttps://iftinagents.com/t/${tenant.optString("slug", "ayaan")}")
             }
             launch(android.content.Intent.createChooser(share, null))
         }
@@ -695,7 +728,8 @@ private fun TenantProfile(tenant: JSONObject, primary: Color) {
         ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
         if (isAyaan) {
             ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
-            StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp).width(220.dp).height(56.dp),
+            StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(48.dp)
+                .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
                 fallback = "iftin-digital-solutions-logo.png")
         } else {
             Text("Iftin Digital Solutions", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), fontWeight = FontWeight.Bold)
@@ -704,7 +738,7 @@ private fun TenantProfile(tenant: JSONObject, primary: Color) {
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete Account") },
+        title = { Text("Ma hubtaa in aad tirtirayso account-ka?") },
         text = { Text("Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?") },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         confirmButton = { TextButton(onClick = {
@@ -723,15 +757,16 @@ private fun ProfileOption(label: String, icon: ImageVector, primary: Color, dest
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(if (destructive) primary.copy(alpha = .08f) else Color.White)
-            .border(1.dp, Color(0xFFE7E2EC), shape).clickable(onClick = action).padding(16.dp),
+            .border(1.dp, if (destructive) primary.copy(alpha = .20f) else Color(0xFFE7E2EC), shape).clickable(onClick = action).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(32.dp).clip(shape).background(primary.copy(alpha = .09f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = primary, modifier = Modifier.size(18.dp))
+        Box(Modifier.size(40.dp).clip(shape).background(primary.copy(alpha = if (destructive) .20f else .10f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = primary, modifier = Modifier.size(20.dp))
         }
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = if (destructive) primary else Color.Unspecified)
-        Text("›", color = primary, fontSize = 22.sp)
+        Icon(Icons.Outlined.ChevronRight, null, tint = if (destructive) primary.copy(alpha = .70f)
+            else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 

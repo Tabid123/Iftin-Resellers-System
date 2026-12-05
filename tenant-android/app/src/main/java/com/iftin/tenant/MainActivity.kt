@@ -90,7 +90,10 @@ class MainActivity : ComponentActivity() {
                         var phone by remember(tenantId) { mutableStateOf(session.getString(tenantId, null)) }
                         DisposableEffect(tenantId) {
                             val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
-                                if (key == tenantId) phone = prefs.getString(tenantId, null)
+                                if (key == tenantId) {
+                                    phone = prefs.getString(tenantId, null)
+                                    if (phone == null) activeProvider = null
+                                }
                             }
                             session.registerOnSharedPreferenceChangeListener(listener)
                             onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -105,7 +108,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
                                 { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
-                                signedInPhone)
+                                signedInPhone, ::loadSupportContacts)
                         }
                     }
                 }
@@ -191,11 +194,20 @@ class MainActivity : ComponentActivity() {
         return updated
     }
 
-    private fun loadNotifications(tenantId: String): JSONArray {
+    private fun loadSupportContacts(tenantId: String): JSONObject =
+        loadTenantRows(tenantId, "support-contacts",
+            "tenant_fab_contacts?select=support_whatsapp,support_call&tenant_id=eq.$tenantId&limit=1")
+            .optJSONObject(0) ?: JSONObject()
+
+    private fun loadNotifications(tenantId: String): JSONArray =
+        loadTenantRows(tenantId, "notifications",
+            "notifications?select=id,title,message,created_at&tenant_id=eq.$tenantId&is_active=eq.true&order=created_at.desc")
+
+    private fun loadTenantRows(tenantId: String, resource: String, path: String): JSONArray {
         val cache = getPreferences(MODE_PRIVATE)
-        val key = "notifications:$tenantId"
+        val key = "$resource:$tenantId"
         val endpoint = apiSettings.getString("url").trimEnd('/')
-        val connection = URL("$endpoint/rest/v1/notifications?select=id,title,message,created_at&tenant_id=eq.$tenantId&is_active=eq.true&order=created_at.desc")
+        val connection = URL("$endpoint/rest/v1/$path")
             .openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 4_000
@@ -205,6 +217,7 @@ class MainActivity : ComponentActivity() {
             if (!publicKey.startsWith("sb_publishable_")) {
                 connection.setRequestProperty("Authorization", "Bearer $publicKey")
             }
+            connection.setRequestProperty("x-tenant-id", tenantId)
             val rows = connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
             cache.edit().putString(key, rows.toString()).apply()
             return rows
