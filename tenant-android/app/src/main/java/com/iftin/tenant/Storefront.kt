@@ -65,7 +65,7 @@ import java.util.Locale
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
-    val headerContent = tenantBarContentColor(primary)
+    val headerContent = themeColor(tenant.optString("accent_color"), tenantBarContentColor(primary))
     val name = tenant.getString("name")
     val context = LocalContext.current
     val isAyaan = tenant.optString("slug") == "ayaan"
@@ -137,7 +137,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     offline = true
                 }
             }
-            StorefrontNavigation(tab, primary, ::selectTab)
+            StorefrontNavigation(tab, primary, headerContent, ::selectTab)
         }
         return
     }
@@ -167,8 +167,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         else -> name
                     },
                     color = headerContent,
-                    fontSize = if (providerId == null) 20.sp else 16.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontSize = if (tab == 1) 18.sp else if (providerId == null) 20.sp else 16.sp,
+                    fontWeight = if (tab == 1) FontWeight.Medium else FontWeight.ExtraBold
                 )
                 if (tab == 3) Text("Verified Account", color = headerContent, fontSize = 12.sp)
                 if (showPackages && category != null) Text(providerName, color = headerContent.copy(alpha = .8f), fontSize = 14.sp)
@@ -196,7 +196,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 3) {
                     item { TenantProfile(tenant, primary) }
                 } else if (tab == 1) {
-                    item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings) }
+                    item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (offlineSetup) {
                     item { OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }) { offlineSetup = false; offline = true } }
                 } else if (!showPackages) {
@@ -294,7 +294,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         }
-        if (purchase == null) StorefrontNavigation(tab, primary, ::selectTab)
+        if (purchase == null) StorefrontNavigation(tab, primary, headerContent, ::selectTab)
     }
 }
 
@@ -309,11 +309,10 @@ private fun tenantBarContentColor(primary: Color): Color =
     if (primary.luminance() > .179f) Color.Black else Color.White
 
 @Composable
-private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
-    val contentColor = tenantBarContentColor(primary)
+private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().background(primary).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
         StorefrontTabs.forEachIndexed { index, (label, icon) ->
-            val tint = if (index == tab) contentColor else contentColor.copy(alpha = .78f)
+            val tint = contentColor
             Column(
                 Modifier.weight(1f).clickable { onSelect(index) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

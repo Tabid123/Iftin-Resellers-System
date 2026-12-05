@@ -52,7 +52,7 @@ import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
-    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "") {
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null) {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -134,12 +134,23 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             TenantAuthBrand(tenantName, logo, "Internet aad ku kalsoon tahay")
         }
         if (registered != null) {
-            if (orders.isEmpty()) Text("Weli dalab qalabkan lagama samayn.")
+            if (orders.isEmpty() && onBrowse != null) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Wali dalabo ma samayn lambarkaan", textAlign = TextAlign.Center)
+                    Text("Lambarka: +252 $registered", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = onBrowse, shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
+                        Text("Bilow Iibsashada")
+                    }
+                }
+            } else if (orders.isEmpty()) Text("Weli dalab qalabkan lagama samayn.")
             orders.forEach { order ->
                 val provider = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
                 NativeOrderCard(order, provider, statuses[order.optString("id")], primary, usesShillings)
             }
-            TextButton(onClick = {
+            if (onBrowse == null) TextButton(onClick = {
                 prefs.edit().remove(tenant).apply()
                 registered = null
                 challenge = ""
@@ -251,30 +262,39 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
     val network = provider?.optString("provider_name").orEmpty()
     val date = order.optString("created_at").take(10)
     val source = order.optString("source")
-    val details = listOf(network, source, date).filter { it.isNotBlank() }.joinToString(" · ")
+    val displayDate = date.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString("/") ?: date
     val price = order.optDouble("selling_price")
     val statusColor = when (status?.lowercase(Locale.ROOT)) {
         "delivered" -> Color(0xFF087443)
         "failed" -> MaterialTheme.colorScheme.error
-        else -> primary
+        else -> Color(0xFF854D0E)
     }
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Color.White,
-        border = BorderStroke(1.dp, primary.copy(alpha = .13f))) {
+        shadowElevation = 1.dp, border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.size(38.dp), providerLogo(network))
+            if (provider != null) Box(Modifier.size(56.dp).border(2.dp, Color(0xFF22C55E), CircleShape).padding(8.dp),
+                contentAlignment = Alignment.Center) {
+                StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(order.optString("package_name"), fontWeight = FontWeight.Bold)
-                Text(details.ifBlank { "+252 " + order.optString("receiver_phone") }, fontSize = 12.sp)
+                if (network.isNotBlank()) Text(network, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (source.isNotBlank()) Surface(color = primary.copy(alpha = .10f), shape = RoundedCornerShape(4.dp)) {
+                        Text(source, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = primary, fontSize = 10.sp)
+                    }
+                    if (displayDate.isNotBlank()) Text(displayDate, fontSize = 12.sp)
+                }
                 if (status == null) Text(order.optString("note"), fontSize = 12.sp)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (price.isFinite()) {
                     val display = if (usesShillings) String.format(Locale.US, "Sh%,.0f", price)
                         else String.format(Locale.US, "$%.2f", price)
-                    Text(display, color = primary, fontWeight = FontWeight.Bold)
+                    Text(display, color = primary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
-                if (!status.isNullOrBlank()) Surface(color = statusColor.copy(alpha = .10f), shape = RoundedCornerShape(6.dp)) {
-                    Text(status, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = statusColor, fontSize = 11.sp)
+                if (!status.isNullOrBlank()) Surface(color = statusColor.copy(alpha = .10f), shape = CircleShape) {
+                    Text(status, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = statusColor, fontSize = 11.sp)
                 }
             }
         }
