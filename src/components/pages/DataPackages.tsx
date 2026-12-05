@@ -53,10 +53,11 @@ const DataPackages = () => {
   const { isReallyOnline } = useConnectivity();
   const tenantState = useTenant();
   const rewardPoints=useRewardPackagePoints();
-  const isKaafiyeMarket = (tenantState as any).tenant?.slug === 'kaafiye-market';
+  const storefrontTenant = 'tenant' in tenantState ? tenantState.tenant : null;
+  const isHargeisa = storefrontTenant?.market === 'hargeisa' || storefrontTenant?.slug === 'kaafiye-market';
   const { data: kaafiyeOriginalPrices } = useQuery({
     queryKey: ['kaafiye-package-original-prices'],
-    enabled: isKaafiyeMarket,
+    enabled: storefrontTenant?.slug === 'kaafiye-market',
     queryFn: async () => {
       const { data, error } = await (supabase as any).rpc('get_kaafiye_package_original_prices');
       if (error) throw error;
@@ -251,7 +252,7 @@ const DataPackages = () => {
             p.provider_name.toLowerCase() === provider?.toLowerCase()
           );
           if (prov) {
-            const { data, error } = await (supabase as any).rpc(isKaafiyeMarket ? 'get_kaafiye_preview_packages' : 'get_public_packages', { p_provider_id: prov.id });
+            const { data, error } = await (supabase as any).rpc(isHargeisa ? 'get_kaafiye_preview_packages' : 'get_public_packages', { p_provider_id: prov.id });
             if (error || activeWorkspaceId() !== workspaceId) return cachedPackages;
             const fresh = (data as any[]) || [];
             try {
@@ -264,7 +265,7 @@ const DataPackages = () => {
         return cachedPackages;
       }
       
-      const { data, error } = await (supabase as any).rpc(isKaafiyeMarket ? 'get_kaafiye_preview_packages' : 'get_public_packages', { p_provider_id: provider });
+      const { data, error } = await (supabase as any).rpc(isHargeisa ? 'get_kaafiye_preview_packages' : 'get_public_packages', { p_provider_id: provider });
       if (error || activeWorkspaceId() !== workspaceId) return cachedPackages;
       const fresh = (data as any[]) || [];
       try {
@@ -374,7 +375,7 @@ const DataPackages = () => {
   };
 
   const handlePurchase = (packageData: any) => {
-    if (isKaafiyeMarket) {
+    if (isHargeisa) {
       toast({ title: 'Lacag-bixinta Sh weli lama furin', variant: 'destructive' });
       return;
     }
@@ -690,13 +691,13 @@ const DataPackages = () => {
       </div>
 
       {/* Data Packages */}
-      <div className={isKaafiyeMarket ? "grid grid-cols-1 min-[340px]:grid-cols-2 items-stretch gap-3 p-4" : "p-4 space-y-4"}>
+      <div className={isHargeisa ? "grid grid-cols-1 min-[340px]:grid-cols-2 items-stretch gap-3 p-4" : "p-4 space-y-4"}>
         {filteredPackages.length === 0 && isFetchingPackages &&
           Array.from({ length: 4 }).map((_, index) => (
             <div key={`package-skeleton-${index}`} className="h-36 rounded-xl border border-border bg-muted animate-pulse" />
           ))}
         {filteredPackages.map((pkg) => {
-          if (isKaafiyeMarket) {
+          if (isHargeisa) {
             const original = (pkg as typeof pkg & { original_price_sh?: number }).original_price_sh ?? kaafiyeOriginalPrices?.get(pkg.id);
             const current = Number(pkg.selling_price);
             const hasDiscount = original != null && original > current;

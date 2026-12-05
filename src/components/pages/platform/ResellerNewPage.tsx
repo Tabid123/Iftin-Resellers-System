@@ -17,7 +17,7 @@ export default function ResellerNewPage() {
   const [sourceId, setSourceId] = useState('')
   const [market, setMarket] = useState<'' | 'muqdisho' | 'hargeisa'>('')
   const hargeisaTemplate = sourceTenants.find(tenant => tenant.slug === 'kaafiye-market')
-  const muqdishoTemplates = sourceTenants.filter(tenant => tenant.slug !== 'kaafiye-market')
+  const muqdishoTemplates = sourceTenants.filter(tenant => tenant.market !== 'hargeisa' && tenant.slug !== 'kaafiye-market')
   const seedSourceId = market === 'hargeisa' ? hargeisaTemplate?.id : sourceId
   const [form, setForm] = useState({
     name: '', slug: '', owner_email: '', owner_password: '',
@@ -44,11 +44,12 @@ export default function ResellerNewPage() {
         const yearly = list.find(p => p.name === 'Yearly')
         if (yearly) setForm(f => ({ ...f, plan_id: yearly.id }))
       })
-    supabase.from('tenants').select('id, name, slug').order('name').then(({ data }) => {
+    const tenantsQuery = (supabase.from('tenants') as any).select('id, name, slug, market').order('name')
+    tenantsQuery.then(({ data }: { data: { id: string; name: string; slug: string; market?: string }[] | null }) => {
       const list = data ?? []
       setSourceTenants(list)
       const demo = list.find(tenant => tenant.slug === 'demo')
-      setSourceId((demo ?? list.find(tenant => tenant.slug !== 'kaafiye-market'))?.id ?? '')
+      setSourceId((demo ?? list.find(tenant => tenant.market !== 'hargeisa' && tenant.slug !== 'kaafiye-market'))?.id ?? '')
     })
   }, [])
 
@@ -76,7 +77,7 @@ export default function ResellerNewPage() {
         throw new Error('Plan-ka ' + expectedPlan + ' lama helin. Dib u fur bogga.')
       }
       const { data, error } = await supabase.functions.invoke('platform-create-tenant', {
-        body: { ...form, slug },
+        body: { ...form, slug, market },
       })
       if (error) {
         // Edge function non-2xx: soo saar farriinta dhabta ah
@@ -160,7 +161,7 @@ export default function ResellerNewPage() {
               </select>
               {market === 'hargeisa' && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Xogta diyaarsan waxaa laga soo qaadan karaa Kaafiye Market. Muujinta Sh iyo lacag-bixinta app-ka cusub waxay u baahan yihiin dejin gaar ah.
+                  Xogta diyaarsan waxaa laga soo qaadan karaa Kaafiye Market. Qiimaha xirmooyinka wuxuu ku muuqdaa Sh. Lacag-bixinta Hargeisa weli lama furin.
                 </p>
               )}
             </div>

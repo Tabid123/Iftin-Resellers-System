@@ -13,6 +13,7 @@ import {
 
 
 export interface Tenant {
+  market?: "muqdisho" | "hargeisa";
   id: string;
   slug: string;
   name: string;
@@ -469,7 +470,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({
         // active tenant header just to perform this lookup: doing so used to
         // clear every React Query cache twice (id -> null -> id).
         const res = (await Promise.race([
-          supabaseAllTenants.rpc("get_tenant_by_slug", { p_slug: slug }),
+          (supabaseAllTenants as any).rpc("get_storefront_tenant", { p_slug: slug }),
           new Promise((_, reject) =>
             setTimeout(() => reject(new Error("tenant-lookup-timeout")), LOOKUP_TIMEOUT_MS),
           ),

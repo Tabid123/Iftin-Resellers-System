@@ -60,6 +60,7 @@ Deno.serve(async (req) => {
       daily_limit = 0,
       prepare_data = false,
       template_key = null,
+      market = 'muqdisho',
     } = body
 
 
@@ -75,7 +76,10 @@ Deno.serve(async (req) => {
     if (typeof owner_email !== 'string' || !normalizeOwnerEmail(owner_email)) {
       return json({ error: 'Owner email loo baahan yahay' }, 400)
     }
-    if (prepare_data === true && template_key !== 'xog-dhameystiran-iftin') {
+    if (market !== 'muqdisho' && market !== 'hargeisa') {
+      return json({ error: 'Dooro Muqdisho ama Hargeisa' }, 400)
+    }
+    if (prepare_data === true && (market !== 'muqdisho' || template_key !== 'xog-dhameystiran-iftin')) {
       return json({ error: 'template_not_allowed' }, 400)
     }
 
@@ -144,6 +148,7 @@ Deno.serve(async (req) => {
       .insert({
         slug,
         name,
+        market,
         primary_color: primary_color ?? null,
         support_phone: support_phone ? String(support_phone).replace(/\D/g, '').slice(-9) : null,
         logo_url: logo_url ?? null,
