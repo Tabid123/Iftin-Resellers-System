@@ -90,6 +90,8 @@ const PaymentProviders = () => {
   const paymentTenantState = useTenant();
   const paymentTenant = paymentTenantState.tenant;
   const isHargeisa = paymentTenant?.market === 'hargeisa' || paymentTenant?.slug === 'kaafiye-market';
+  const isKaafiye = paymentTenant?.slug === 'kaafiye-market';
+  const receiverPrefixes = useCallback((name: string) => isKaafiye && /somtel/i.test(name) ? ['65'] : getAllowedPrefixes(name), [isKaafiye]);
   const workspaceId = (paymentTenantState as any).tenant?.id ?? null;
   const { provider } = useParams<{ provider: string }>();
   const location = useLocation();
@@ -297,7 +299,7 @@ const PaymentProviders = () => {
     }
   }, []);
 
-  const getProviderPrefix = useCallback((name: string) => getAllowedPrefixes(name)[0] ?? '', []);
+  const getProviderPrefix = useCallback((name: string) => receiverPrefixes(name)[0] ?? '', [receiverPrefixes]);
   const getBrandBackgroundClass = useCallback((name: string) => {
     switch (name?.toLowerCase() || '') {
       case 'hormuud': return 'bg-hormuud';
@@ -366,12 +368,12 @@ const PaymentProviders = () => {
     }
     if (value.length <= 9) {
       setReceiverNumber(value);
-      const allowed = getAllowedPrefixes(providerName);
+      const allowed = receiverPrefixes(providerName);
       setReceiverNumberError(value.length >= 2 && !matchesAllowedPrefix(value, allowed)
         ? `Fadlan gali lambarka shirkada ${providerName} (${formatPrefixes(allowed)})`
         : '');
     }
-  }, [providerName, isADSL, lockedReceiver]);
+  }, [providerName, isADSL, lockedReceiver, receiverPrefixes]);
 
   const handleProceedToPayment = useCallback(() => {
     if (selectedProvider) setShowPaymentModal(true);
@@ -410,7 +412,7 @@ const PaymentProviders = () => {
         setReceiverNumberError('Fadlan gali lambarka oo dhan (9 digits)');
         return;
       }
-      const allowedReceiver = getAllowedPrefixes(providerName);
+      const allowedReceiver = receiverPrefixes(providerName);
       if (!matchesAllowedPrefix(receiverNumber, allowedReceiver)) {
         setReceiverNumberError(`Fadlan gali lambarka shirkada ${providerName} (${formatPrefixes(allowedReceiver)})`);
         return;
@@ -441,7 +443,7 @@ const PaymentProviders = () => {
   };
 
   const handlePaymentComplete = async () => {
-    if (isHargeisa) {
+    if (isHargeisa && !isKaafiye) {
       toast({ title: 'Xaqiijinta lacagta ZAAD Sh weli lama furin', variant: 'destructive' });
       return;
     }
@@ -457,6 +459,29 @@ const PaymentProviders = () => {
     const selectedPaymentProvider = paymentProviders.find(p => p.id === selectedProvider);
     const amount = packageData?.price?.replace('$', '') || '0';
     setIsProcessingPayment(true);
+
+    if (isKaafiye) {
+      try {
+        if (!isReallyOnline) throw new Error('Internet-ka ku xir si aad dalabka u bilowdo.');
+        const price = /^Sh([\d,]+)$/.exec(String(packageData?.price));
+        if (!price) throw new Error('Dib u fur xirmada si aad qiimaha u cusboonaysiiso.');
+        const { data: code, error } = await (supabase as any).rpc('start_kaafiye_zaad_checkout', {
+          p_package: packageData.id, p_payment: selectedProvider,
+          p_sender: paymentNumber, p_receiver: receiverNumber,
+          p_customer: (localStorage.getItem('verifiedPhone') || paymentNumber).replace(/^\+?252/, ''),
+          p_price: Number(price[1].replace(/,/g, '')),
+        });
+        if (error) throw error;
+        if (typeof code !== 'string' || !/^\*220\*\d+\*\d+#$/.test(code)) throw new Error('Koodhka ZAAD lama helin.');
+        setShowConfirmationScreen(false);
+        window.location.href = `tel:${encodeURIComponent(code)}`;
+      } catch (error: any) {
+        toast({ title: 'Dalabka lama bilaabin', description: error.message, variant: 'destructive' });
+      } finally {
+        setIsProcessingPayment(false);
+      }
+      return;
+    }
 
     if (!isReallyOnline || isOfflineFromState) {
       try {
@@ -754,7 +779,7 @@ const PaymentProviders = () => {
       <div className="space-y-2"><p className="text-xs text-muted-foreground font-medium uppercase">Lambarka lacagta diraayo</p><div className="flex items-center gap-3 bg-muted rounded-lg p-3 border border-border">{getProviderFromPrefix(paymentNumber).logo ? <img src={getProviderFromPrefix(paymentNumber).logo} alt={getProviderFromPrefix(paymentNumber).name} className="w-10 h-10 rounded-full object-contain" /> : <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-white font-bold">{getProviderFromPrefix(paymentNumber).name.charAt(0)}</div>}<span className="text-lg font-bold text-foreground">+252-{paymentNumber}</span></div></div>
       <div className="space-y-2"><p className="text-xs text-muted-foreground font-medium uppercase">Lambarka xirmada helaayo</p><div className="flex items-center gap-3 bg-muted rounded-lg p-3 border border-border">{getProviderFromPrefix(receiverNumber).logo ? <img src={getProviderFromPrefix(receiverNumber).logo} alt={getProviderFromPrefix(receiverNumber).name} className="w-10 h-10 rounded-full object-contain" /> : <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-white font-bold">{getProviderFromPrefix(receiverNumber).name.charAt(0)}</div>}<span className="text-lg font-bold text-foreground">+252-{receiverNumber}</span></div></div>
       <div className="bg-destructive text-destructive-foreground p-3 rounded-lg text-center"><p className="font-semibold text-sm">Ma hubtaa inaad {packageData?.price} ka dirtid {paymentNumber}?</p></div>
-      {isWaafiPaySelected ? null : <div className="flex items-center justify-between bg-muted rounded-lg p-3 border border-border"><code className="text-lg font-bold text-primary select-all">{ussdCodeForDisplay}</code><Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(ussdCodeForDisplay); toast({ title: "La copy-gareeye!", description: "USSD code-ka la copy-gareeye" }); }} className="ml-2"><Copy className="w-4 h-4" /></Button></div>}
+      {isWaafiPaySelected || isKaafiye ? null : <div className="flex items-center justify-between bg-muted rounded-lg p-3 border border-border"><code className="text-lg font-bold text-primary select-all">{ussdCodeForDisplay}</code><Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(ussdCodeForDisplay); toast({ title: "La copy-gareeye!", description: "USSD code-ka la copy-gareeye" }); }} className="ml-2"><Copy className="w-4 h-4" /></Button></div>}
       <div className="flex gap-3 pt-2"><Button variant="outline" onClick={() => { setShowConfirmationScreen(false); setShowPaymentModal(true); }} className="flex-1 py-5 text-base font-bold border-2">MAYA</Button><Button onClick={() => { if (!isProcessingPayment) handlePaymentComplete(); }} disabled={isProcessingPayment} className="flex-1 py-5 text-base font-bold bg-green-600 hover:bg-green-700 text-white disabled:opacity-50">HAA IIBSO</Button></div>
     </div></div>}
 
