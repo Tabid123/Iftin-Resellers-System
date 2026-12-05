@@ -63,3 +63,5 @@ if (slug === 'ayaan') {
   }
   await cp('src/assets/somalia-flag-hq.png', output + '/somalia-flag-hq.png');
 }
+
+await cp('tenant-android/assets/iftin-profile-logo.webp', output + '/iftin-profile-logo.webp');

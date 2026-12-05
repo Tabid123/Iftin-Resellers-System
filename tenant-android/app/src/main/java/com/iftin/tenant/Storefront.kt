@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,6 +64,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject) {
     val tenant = catalog.getJSONObject("tenant")
@@ -244,8 +247,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                             if (provider == null) providerLogo(label) else null
                                         )
                                         Spacer(Modifier.height(4.dp))
-                                        Text(label, fontSize = if (provider == null) 12.sp else 10.sp, fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center, color = if (item == null) Color.White else Color(0xFF16131C), maxLines = 2)
+                                        Text(label, modifier = if (provider != null) Modifier.fillMaxWidth().basicMarquee() else Modifier,
+                                            fontSize = if (provider == null) 12.sp else 10.sp, fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center, color = if (item == null) Color.White else Color(0xFF16131C), maxLines = if (provider != null) 1 else 2)
                                     }
                                 }
                             }
@@ -285,7 +289,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else {
                     val promotion = "$name ka iibso Internet adigoona qof wicin, waqti kasta, xitaa offline!"
                     if (promotion.isNotBlank() && promotion != "null") item {
-                        Text(promotion, Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(12.dp),
+                        Text(promotion, Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(12.dp).basicMarquee(),
+                            maxLines = 1,
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
                     items(packages, key = { it.getString("id") }) { pack -> if (usesShillings) PackageCard(pack, brand, usesShillings = true)
@@ -528,10 +533,10 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 }
 
 @Composable
-internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false) {
+internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
-    val limit = if (crop) context.resources.displayMetrics.widthPixels else (64 * density).toInt()
+    val limit = if (crop) context.resources.displayMetrics.widthPixels else (decodeWidthDp * density).toInt()
     val bitmap by produceState<ImageBitmap?>(null, path, fallback, limit) {
         value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
@@ -578,7 +583,7 @@ private fun providerColor(name: String, border: Boolean = false): Color = when (
     else -> Color(0xFF450066)
 }
 
-private fun themeColor(value: String, fallback: Color): Color {
+internal fun themeColor(value: String, fallback: Color): Color {
     if (value.startsWith("#")) return runCatching { Color(android.graphics.Color.parseColor(value)) }.getOrDefault(fallback)
     val normalized = value.removePrefix("hsl(").removeSuffix(")").replace(",", " ").trim()
     val parts = normalized.split(Regex("\\s+")).map { it.removeSuffix("%").toFloatOrNull() }
@@ -728,9 +733,9 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
         ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
         if (isAyaan) {
             ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
-            StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(48.dp)
+            StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
                 .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
-                fallback = "iftin-digital-solutions-logo.png")
+                fallback = "iftin-profile-logo.webp", decodeWidthDp = 220)
         } else {
             Text("Iftin Digital Solutions", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), fontWeight = FontWeight.Bold)
         }

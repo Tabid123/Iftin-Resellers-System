@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -307,7 +308,6 @@ private fun AyaanAuthPage(onPrivacy: () -> Unit, content: @Composable () -> Unit
     val ink = Color(0xFF182138)
     val border = Color(0xFFDCE3F0)
     val context = LocalContext.current
-    val window = (context as? android.app.Activity)?.window
     var linkError by remember { mutableStateOf(false) }
     fun openLink(url: String) {
         linkError = try {
@@ -315,17 +315,6 @@ private fun AyaanAuthPage(onPrivacy: () -> Unit, content: @Composable () -> Unit
             false
         } catch (_: android.content.ActivityNotFoundException) {
             true
-        }
-    }
-
-    DisposableEffect(window) {
-        val status = window?.statusBarColor
-        val navigation = window?.navigationBarColor
-        window?.statusBarColor = android.graphics.Color.rgb(20, 61, 216)
-        window?.navigationBarColor = android.graphics.Color.rgb(20, 61, 216)
-        onDispose {
-            if (status != null) window?.statusBarColor = status
-            if (navigation != null) window?.navigationBarColor = navigation
         }
     }
 
@@ -429,6 +418,7 @@ private fun AyaanVerification(
     val blue = AyaanBlue
     val border = AyaanBorder
     val shape = RoundedCornerShape(12.dp)
+    var codeFocused by remember { mutableStateOf(false) }
     AyaanAuthPage(onPrivacy) {
         Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp),
             color = Color.White, border = BorderStroke(1.dp, border), shadowElevation = 2.dp) {
@@ -458,6 +448,7 @@ private fun AyaanVerification(
                 Text("Koodka Xaqiijinta", color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 BasicTextField(input, onInput, modifier = Modifier.fillMaxWidth()
+                    .onFocusChanged { codeFocused = it.isFocused }
                     .semantics { contentDescription = "Koodka Xaqiijinta" }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     cursorBrush = SolidColor(Color.Transparent),
@@ -466,9 +457,13 @@ private fun AyaanVerification(
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 repeat(4) { index ->
                                     val digit = input.getOrNull(index)?.toString().orEmpty()
-                                    Box(Modifier.size(44.dp).border(1.dp, border, shape),
+                                    val active = codeFocused && index == input.length.coerceAtMost(3)
+                                    Box(Modifier.size(44.dp).clip(shape)
+                                        .background(if (active) blue.copy(alpha = .08f) else Color.Transparent)
+                                        .border(if (active) 2.dp else 1.dp, if (active) blue else border, shape),
                                         contentAlignment = Alignment.Center) {
-                                        Text(digit, color = blue, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                                        if (active && digit.isEmpty()) Box(Modifier.width(2.dp).height(21.dp).background(blue))
+                                        else Text(digit, color = blue, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }

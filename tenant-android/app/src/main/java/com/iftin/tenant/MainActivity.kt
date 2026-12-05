@@ -1,6 +1,10 @@
 package com.iftin.tenant
 
 import android.os.Bundle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -85,6 +89,16 @@ class MainActivity : ComponentActivity() {
                     }
                     catalog?.let { data ->
                         val tenant = data.getJSONObject("tenant")
+                        val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
+                        SideEffect {
+                            window.statusBarColor = barColor.toArgb()
+                            window.navigationBarColor = barColor.toArgb()
+                            val darkIcons = barColor.luminance() > .179f
+                            WindowCompat.getInsetsController(window, window.decorView).apply {
+                                isAppearanceLightStatusBars = darkIcons
+                                isAppearanceLightNavigationBars = darkIcons
+                            }
+                        }
                         val tenantId = tenant.getString("id")
                         val session = remember { getSharedPreferences("storefront-phone", MODE_PRIVATE) }
                         var phone by remember(tenantId) { mutableStateOf(session.getString(tenantId, null)) }
