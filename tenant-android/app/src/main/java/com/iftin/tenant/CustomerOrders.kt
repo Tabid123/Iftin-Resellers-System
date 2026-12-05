@@ -10,6 +10,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import androidx.compose.foundation.layout.*
@@ -17,7 +19,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,7 +52,7 @@ import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
-    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false) {
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "") {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -99,14 +104,19 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         }
     }
 
+    var showPrivacy by rememberSaveable(tenant) { mutableStateOf(false) }
     if (ayaanLogin && registered == null) {
+        if (showPrivacy) {
+            TenantPrivacyPolicy(tenantName.orEmpty(), supportPhone) { showPrivacy = false }
+            return
+        }
         if (challenge.isEmpty()) {
-            AyaanLogin(phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode)
+            AyaanLogin(phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode) { showPrivacy = true }
         } else {
             AyaanVerification(phone, challenge, input, error, {
                 input = it.filter { digit -> digit in '0'..'9' }.take(4)
                 error = ""
-            }, ::verifyCode, ::newCode) {
+            }, ::verifyCode, ::newCode, { showPrivacy = true }) {
                 challenge = ""
                 input = ""
                 error = ""
@@ -172,10 +182,20 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 }
 
 @Composable
-internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, onContinue: () -> Unit) {
+internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ayaan: Boolean = false, onContinue: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
     var sender by remember(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
     var receiver by remember(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
+    fun saveNumbers() {
+        prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).apply()
+        onContinue()
+    }
+    if (ayaan) {
+        AyaanOfflineForm(sender, receiver,
+            { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
+            { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) }, onSkip, ::saveNumbers)
+        return
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TenantAuthBrand("Iibso Internet adigoo Offline", logo,
             "Diiwaangeli lambarka aad lacagta ka dirayso iyo lambarka aad internet-ka u rabto.")
@@ -186,10 +206,7 @@ internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, on
         OutlinedTextField(receiver, { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) },
             label = { Text("Lambarka xirmada helaayo") }, prefix = { Text("+252") },
             modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        Button(enabled = sender.length == 9 && receiver.length == 9, onClick = {
-            prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).apply()
-            onContinue()
-        }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
+        Button(enabled = sender.length == 9 && receiver.length == 9, onClick = ::saveNumbers, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
         TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip →") }
     }
 }
@@ -265,7 +282,7 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
 }
 
 @Composable
-private fun AyaanAuthPage(content: @Composable () -> Unit) {
+private fun AyaanAuthPage(onPrivacy: () -> Unit, content: @Composable () -> Unit) {
     val blue = Color(0xFF143DD8)
     val ink = Color(0xFF182138)
     val border = Color(0xFFDCE3F0)
@@ -326,7 +343,7 @@ private fun AyaanAuthPage(content: @Composable () -> Unit) {
                 TextButton(onClick = { openLink("https://iftindigital.com") }) {
                     Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
                 }
-                TextButton(onClick = { openLink("https://iftinagents.com/t/ayaan/privacy-policy") }) {
+                TextButton(onClick = onPrivacy) {
                     Text("Secure privacy policy", color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline)
                 }
                 if (linkError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -340,12 +357,12 @@ private val AyaanInk = Color(0xFF182138)
 private val AyaanBorder = Color(0xFFDCE3F0)
 
 @Composable
-private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit) {
+private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit, onPrivacy: () -> Unit) {
     val blue = AyaanBlue
     val ink = AyaanInk
     val border = AyaanBorder
     var showPhoneError by remember { mutableStateOf(false) }
-    AyaanAuthPage {
+    AyaanAuthPage(onPrivacy) {
         Surface(
             modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
             shape = RoundedCornerShape(16.dp), color = Color.White,
@@ -387,12 +404,12 @@ private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: ()
 @Composable
 private fun AyaanVerification(
     phone: String, challenge: String, input: String, error: String,
-    onInput: (String) -> Unit, verify: () -> Unit, newCode: () -> Unit, changePhone: () -> Unit
+    onInput: (String) -> Unit, verify: () -> Unit, newCode: () -> Unit, onPrivacy: () -> Unit, changePhone: () -> Unit
 ) {
     val blue = AyaanBlue
     val border = AyaanBorder
     val shape = RoundedCornerShape(12.dp)
-    AyaanAuthPage {
+    AyaanAuthPage(onPrivacy) {
         Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp),
             color = Color.White, border = BorderStroke(1.dp, border), shadowElevation = 2.dp) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -451,5 +468,142 @@ private fun AyaanVerification(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TenantPrivacyPolicy(brand: String, supportPhone: String, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = AyaanBlue) }
+            Text("Privacy Policy", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = AyaanInk)
+        }
+        androidx.compose.foundation.lazy.LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Surface(shape = RoundedCornerShape(16.dp), color = AyaanBlue.copy(alpha = .08f)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(brand, color = AyaanBlue, fontWeight = FontWeight.Bold)
+                        Text("Your data is secure", fontSize = 14.sp)
+                        Text("$brand, operated by Iftin Digital Solutions, is committed to protecting your privacy. This Privacy Policy explains what information the app processes, why it is used, when it may be shared, how long it may be retained, and how you can contact us about your data.")
+                    }
+                }
+            }
+            items(tenantPrivacySections.size) { index ->
+                val (title, description) = tenantPrivacySections[index]
+                Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, AyaanBorder)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(title, color = AyaanInk, fontWeight = FontWeight.SemiBold)
+                        Text(description, fontSize = 14.sp)
+                    }
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Iftin Digital Solutions", fontWeight = FontWeight.SemiBold)
+                    Text("Privacy questions, access requests, corrections, and deletion requests", textAlign = TextAlign.Center)
+                    if (supportPhone.isNotBlank()) Text("Support: $supportPhone")
+                    Text("Website: iftinagents.com")
+                    Text("Last updated: October 4, 2026", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+private val tenantPrivacySections = listOf(
+    "Data We Collect" to "To provide internet-package purchasing and delivery, we may process your phone number, receiver number, order and transaction details, payment-provider references, and limited technical information needed for security, troubleshooting, notifications, and service delivery.",
+    "How We Use Data" to "We use this information to process purchases, deliver packages, show order history, prevent fraud or duplicate delivery, provide customer support, send service notifications, and improve reliability.",
+    "Data Sharing" to "We do not sell personal data. We may share only the information necessary to provide the service with infrastructure/database providers, payment processors, telecom operators, notification providers, and other vendors acting on our behalf, or when required by law.",
+    "Security" to "We use access controls, encrypted network connections, tenant isolation, and other reasonable technical and organizational safeguards designed to protect user information from unauthorized access, loss, or misuse.",
+    "Retention and Deletion" to "We retain order, transaction, and support records only for as long as reasonably necessary to provide the service, meet legal or accounting obligations, resolve disputes, and prevent fraud. You may request deletion of personal data that we are not legally required to retain.",
+    "Notifications" to "If notifications are enabled, we may use a device notification identifier to send order or service updates. You can disable notifications in your device settings.",
+    "Your Rights" to "You may request access, correction, or deletion of your personal data, subject to applicable legal and operational requirements. Contact us using the support information below.",
+)
+
+@Composable
+private fun AyaanOfflineForm(
+    sender: String, receiver: String, changeSender: (String) -> Unit, changeReceiver: (String) -> Unit,
+    onSkip: () -> Unit, onContinue: () -> Unit
+) {
+    val blue = AyaanBlue
+    val accent = Color(0xFF348AF4)
+    Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding()
+        .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+            OfflineStep("✓", "Login", true)
+            Box(Modifier.weight(1f).height(1.dp).background(blue))
+            OfflineStep("2", "Lambarada", true)
+            Box(Modifier.weight(1f).height(1.dp).background(AyaanBorder))
+            OfflineStep("3", "Iibso", false)
+        }
+        Spacer(Modifier.height(24.dp))
+        StorefrontImage("", Modifier.size(104.dp).clip(RoundedCornerShape(20.dp)), fallback = "ayaan-login-logo.png", crop = true)
+        Spacer(Modifier.height(16.dp))
+        Text("Iibso Internet adigoo Offline ah!", Modifier.widthIn(max = 384.dp), color = blue,
+            textAlign = TextAlign.Center, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(15.dp))
+        val noticeShape = RoundedCornerShape(12.dp)
+        Column(Modifier.widthIn(max = 384.dp).fillMaxWidth().clip(noticeShape).background(blue.copy(alpha = .05f))
+            .border(1.dp, blue.copy(alpha = .15f), noticeShape).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah.",
+                textAlign = TextAlign.Center, color = AyaanInk, fontSize = 14.sp, lineHeight = 21.sp)
+            Text("🎉 Mahadsanid!", fontSize = 17.sp, color = AyaanInk)
+        }
+        Spacer(Modifier.height(22.dp))
+        Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender)
+            OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver)
+            val ready = sender.length == 9 && receiver.length == 9
+            val buttonShape = RoundedCornerShape(12.dp)
+            Button(onClick = onContinue, enabled = ready, shape = buttonShape,
+                modifier = Modifier.fillMaxWidth().height(50.dp).clip(buttonShape)
+                    .background(Brush.horizontalGradient(listOf(blue, accent)), alpha = if (ready) 1f else .65f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White,
+                    disabledContainerColor = Color.Transparent, disabledContentColor = Color.White)) {
+                Text("Sii wad →", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            }
+            TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Skip →", color = blue)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineStep(number: String, title: String, active: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(27.dp).clip(CircleShape).background(if (active) AyaanBlue else AyaanBorder),
+            contentAlignment = Alignment.Center) {
+            Text(number, fontSize = 13.sp, color = if (active) Color.White else AyaanInk, fontWeight = FontWeight.Bold)
+        }
+        Text(title, fontSize = 12.sp, color = if (active) AyaanBlue else AyaanInk, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            singleLine = true, shape = shape, placeholder = { Text("61 xxx xxxx", color = AyaanInk.copy(alpha = .65f)) },
+            leadingIcon = {
+                Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StorefrontImage("", Modifier.size(22.dp, 15.dp).clip(RoundedCornerShape(3.dp)), fallback = "somalia-flag-hq.png")
+                    Text("+252", color = AyaanInk, fontWeight = FontWeight.Medium)
+                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(AyaanBorder))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AyaanBlue, unfocusedBorderColor = AyaanBorder))
     }
 }

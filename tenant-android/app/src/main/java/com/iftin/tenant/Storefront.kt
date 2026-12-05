@@ -111,6 +111,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
 
     BackHandler(purchaseId != null || providerId != null || offline || offlineSetup || tab != 0) { back() }
+    if (isAyaan && offlineSetup) {
+        OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true) {
+            offlineSetup = false
+            offline = true
+        }
+        return
+    }
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
