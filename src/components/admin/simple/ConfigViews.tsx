@@ -1103,9 +1103,13 @@ export const PaymentSettingsCustomView = ({ isSo }: { isSo: boolean }) => {
       is_waafipay: newPay.is_waafipay === true,
     };
     if (editingId) {
-      const { error } = await supabase.from('payment_providers_config').update(payload).eq('id', editingId);
-      if (error) { toast.error('Error: ' + error.message); return; }
-      setProviders(prev => prev.map(p => p.id === editingId ? { ...p, ...payload } : p));
+      const { data, error } = await supabase.from('payment_providers_config')
+        .update(payload).eq('id', editingId).select().maybeSingle();
+      if (error || !data) {
+        toast.error(error?.message ?? (isSo ? 'Isbeddelka lama kaydin.' : 'The changes were not saved.'));
+        return;
+      }
+      setProviders(prev => prev.map(p => p.id === editingId ? data : p));
       toast.success('Updated');
     } else {
       const { data, error } = await supabase.from('payment_providers_config').insert(payload).select().single();
