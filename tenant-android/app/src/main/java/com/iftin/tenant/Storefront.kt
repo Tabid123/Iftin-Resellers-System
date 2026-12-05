@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +65,7 @@ import java.util.Locale
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String) {
     val tenant = catalog.getJSONObject("tenant")
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
-    val accent = themeColor(tenant.optString("accent_color"), Color(0xFFE0E6EB))
+    val headerContent = tenantBarContentColor(primary)
     val name = tenant.getString("name")
     val context = LocalContext.current
     val isAyaan = tenant.optString("slug") == "ayaan"
@@ -111,10 +112,32 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
 
     BackHandler(purchaseId != null || providerId != null || offline || offlineSetup || tab != 0) { back() }
+    fun selectTab(next: Int) {
+        tab = next
+        offlineSetup = false
+        if (next == 0) {
+            selectProvider(null)
+            featuredId = null
+            categoryId = null
+            offline = false
+        }
+    }
     if (isAyaan && offlineSetup) {
-        OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true) {
-            offlineSetup = false
-            offline = true
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(primary).heightIn(min = 56.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = ::back) {
+                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = headerContent)
+                }
+                Text("Offline Mode", color = headerContent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Box(Modifier.weight(1f)) {
+                OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true) {
+                    offlineSetup = false
+                    offline = true
+                }
+            }
+            StorefrontNavigation(tab, primary, ::selectTab)
         }
         return
     }
@@ -122,13 +145,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
         Row(
-            Modifier.fillMaxWidth().background(if (showPackages) brand else primary)
+            Modifier.fillMaxWidth().background(primary)
                 .heightIn(min = if (showPackages) 76.dp else 56.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (providerId != null || offline || offlineSetup || tab != 0) {
                 TextButton(onClick = { back() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) {
-                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = if (showPackages) Color.White else accent)
+                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = headerContent)
                 }
             }
             Column(Modifier.weight(1f), horizontalAlignment = if (providerId == null) Alignment.Start else Alignment.CenterHorizontally) {
@@ -143,12 +166,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         offline || offlineSetup -> "Offline Mode"
                         else -> name
                     },
-                    color = if (showPackages) Color.White else accent,
+                    color = headerContent,
                     fontSize = if (providerId == null) 20.sp else 16.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
-                if (tab == 3) Text("Verified Account", color = accent, fontSize = 12.sp)
-                if (showPackages && category != null) Text(providerName, color = Color.White.copy(alpha = .8f), fontSize = 14.sp)
+                if (tab == 3) Text("Verified Account", color = headerContent, fontSize = 12.sp)
+                if (showPackages && category != null) Text(providerName, color = headerContent.copy(alpha = .8f), fontSize = 14.sp)
             }
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp))
         }
@@ -271,16 +294,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         }
-        if (purchase == null) StorefrontNavigation(tab, primary) { next ->
-            tab = next
-            if (next == 0) {
-                selectProvider(null)
-                featuredId = null
-                categoryId = null
-                offline = false
-                offlineSetup = false
-            }
-        }
+        if (purchase == null) StorefrontNavigation(tab, primary, ::selectTab)
     }
 }
 
@@ -291,19 +305,22 @@ private val StorefrontTabs = listOf(
     "Profile" to Icons.Outlined.Person
 )
 
+private fun tenantBarContentColor(primary: Color): Color =
+    if (primary.luminance() > .179f) Color.Black else Color.White
+
 @Composable
 private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
-    Divider(color = Color(0xFFE7E2EC))
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
+    val contentColor = tenantBarContentColor(primary)
+    Row(Modifier.fillMaxWidth().background(primary).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
         StorefrontTabs.forEachIndexed { index, (label, icon) ->
-            val tint = if (index == tab) primary else Color(0xFF9CA3AF)
+            val tint = if (index == tab) contentColor else contentColor.copy(alpha = .78f)
             Column(
                 Modifier.weight(1f).clickable { onSelect(index) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = tint, fontSize = 11.sp, fontWeight = if (index == tab) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
