@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {Gift,Share2,CheckCircle2,RefreshCw,ArrowLeft,MessageCircle} from 'lucide-react';
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
+import {Gift,Share2,CheckCircle2,RefreshCw,ArrowLeft,MessageCircle,ChevronRight,X} from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
 import {useTenant} from '@/contexts/TenantContext';
 import {supabase} from '@/integrations/supabase/client';
 import {readVerifiedPhone} from '@/lib/verifiedPhone';
@@ -28,7 +28,22 @@ export function CustomerRewards({announce=false}:{announce?:boolean}){
  useEffect(()=>{if(!announce||!enabled||!tenant?.id)return;const key='reward-promo:'+tenant.id;try{if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1');}catch{}setPromo(true);const timer=setTimeout(()=>setPromo(false),10000);return()=>clearTimeout(timer);},[announce,enabled,tenant?.id]);
  if(!enabled||!tenant)return null;
  return <><button type="button" aria-label="Rewards" onClick={()=>{setPromo(false);navigate('/rewards');}} className={announce?'h-10 w-10 rounded-full bg-white/15 flex items-center justify-center text-amber-300 shrink-0':'w-full rounded-xl border border-amber-200 bg-card p-3 flex items-center gap-2 text-amber-600 font-bold'}><Gift className="w-5 h-5"/>{!announce&&'My Rewards'}</button>
- <Dialog open={promo} onOpenChange={setPromo}><DialogContent className="max-w-[350px] rounded-2xl bg-primary text-primary-foreground text-center"><Gift className="w-14 h-14 mx-auto text-amber-300"/><DialogTitle>{tenant.name} Rewards</DialogTitle><DialogDescription className="text-primary-foreground">Iibso Xirmo oo hel points kuu noqonaayo lacag ama internet.</DialogDescription><button className="rounded-full bg-white text-primary p-2 font-bold" onClick={()=>{setPromo(false);navigate('/rewards');}}>Eeg Points-kayga</button></DialogContent></Dialog>
+ <Dialog.Root open={promo} onOpenChange={setPromo}>
+  <Dialog.Portal>
+   <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/35 data-[state=open]:animate-in data-[state=open]:fade-in-0"/>
+   <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] w-[calc(100%-40px)] max-w-[350px] -translate-x-1/2 -translate-y-1/2 isolate overflow-hidden rounded-2xl bg-gradient-to-br from-[#102B9B] via-[#1236C0] to-[#254FD1] px-5 py-5 text-white shadow-2xl ring-1 ring-white/15 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 duration-200">
+    <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full border-[25px] border-white/5"/>
+    <Dialog.Close aria-label="Xir banner-ka" className="absolute z-10 top-2 right-2 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"><X className="w-4 h-4"/></Dialog.Close>
+    <div className="relative flex flex-col items-center text-center">
+     <img src="/rewards-gift.svg" alt="" aria-hidden="true" className="w-24 h-auto select-none pointer-events-none"/>
+     <div className="mt-1 inline-flex rounded-full bg-amber-300 px-2.5 py-1 text-[10px] font-extrabold tracking-wide text-[#172D80]">CUSUB · {tenant.name.toUpperCase()} REWARDS</div>
+     <Dialog.Title className="mt-2 text-lg font-extrabold">Iibso xirmo, hel Points!</Dialog.Title>
+     <Dialog.Description className="mt-1 text-sm leading-relaxed text-blue-50">Iibso Xirmo oo hel points kuu noqonaayo lacag ama internet</Dialog.Description>
+     <button type="button" onClick={()=>{setPromo(false);navigate('/rewards');}} className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#1236C0]">Eeg Points-kayga <ChevronRight className="w-4 h-4"/></button>
+    </div>
+   </Dialog.Content>
+  </Dialog.Portal>
+ </Dialog.Root>
  </>;
 }
 export function RewardsPage(){
