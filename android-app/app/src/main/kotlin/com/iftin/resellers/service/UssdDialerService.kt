@@ -2510,6 +2510,16 @@ class UssdDialerService : Service() {
             try { UssdAccessibilityService.closeUssdSession() } catch (_: Exception) {}
             delay(700)
 
+            if (ussdPrefs.getString(KaafiyeSomtelConfirmation.CATEGORY_KEY, null) != null) {
+                launch()
+                for (poll in 1..180) {
+                    delay(250L)
+                    withContext(Dispatchers.Main) { UssdAccessibilityService.scanKaafiyeDialog() }
+                    if (!ussdPrefs.getString(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE, "").isNullOrBlank()) break
+                }
+                return true
+            }
+
             if (directCarrierCapture) {
                 val started = withContext(Dispatchers.Main) {
                     UssdAccessibilityService.startDirectCarrierCapture()
