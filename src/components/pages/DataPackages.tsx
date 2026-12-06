@@ -750,13 +750,20 @@ const DataPackages = () => {
           <div 
             key={pkg.id} 
             ref={(el) => { packageRefs.current[pkg.id] = el; }}
-            className={`bg-card rounded-xl border border-border shadow-sm p-4 transition-all ${
+            className={`relative overflow-hidden bg-card rounded-xl border border-border shadow-sm p-4 transition-all ${
               selectedPackageId === pkg.id ? 'ring-2 ring-primary shadow-lg' : ''
             }`}
           >
+            {rewardPoints[pkg.id]>0&&(
+              <span className="pointer-events-none absolute left-0 top-0 z-10 h-[72px] w-[72px] overflow-hidden" aria-label={`+${rewardPoints[pkg.id]} Points`}>
+                <span aria-hidden="true" className="absolute left-[-20px] top-[20px] flex h-[18px] w-[96px] -rotate-45 items-center justify-center bg-gradient-to-b from-[#FFDA61] to-[#E9A318] text-[9px] font-extrabold leading-none text-[#713F12] shadow-sm whitespace-nowrap">
+                  +{rewardPoints[pkg.id]} Points
+                </span>
+              </span>
+            )}
             <div className="flex justify-between items-start mb-2">
-              <div className="flex-1">
-                <h3 className="text-lg font-semibold text-foreground">{pkg.package_name}</h3>{rewardPoints[pkg.id]>0&&<span className="inline-block rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-xs font-bold">+{rewardPoints[pkg.id]} Points</span>}
+              <div className={`flex-1 min-w-0 ${rewardPoints[pkg.id]>0?'pl-10':''}`}>
+                <h3 className="text-lg font-semibold text-foreground">{pkg.package_name}</h3>
               </div>
               <div className="text-right">
                 {pkg.hide_cost_price === false && pkg.cost_price !== null && pkg.cost_price !== undefined && (
