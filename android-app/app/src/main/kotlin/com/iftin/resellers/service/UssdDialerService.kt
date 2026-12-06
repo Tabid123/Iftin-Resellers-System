@@ -2514,7 +2514,12 @@ class UssdDialerService : Service() {
                 launch()
                 for (poll in 1..180) {
                     delay(250L)
-                    withContext(Dispatchers.Main) { UssdAccessibilityService.scanKaafiyeDialog() }
+                    val connected = withContext(Dispatchers.Main) { UssdAccessibilityService.scanKaafiyeDialog() }
+                    if (!connected) {
+                        ussdPrefs.edit().putString(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE,
+                            "Accessibility service disconnected during Somtel confirmation").apply()
+                        break
+                    }
                     if (!ussdPrefs.getString(UssdAccessibilityService.KEY_LAST_USSD_RESPONSE, "").isNullOrBlank()) break
                 }
                 return true
