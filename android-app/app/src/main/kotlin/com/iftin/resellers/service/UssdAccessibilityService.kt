@@ -113,6 +113,12 @@ class UssdAccessibilityService : AccessibilityService() {
          * Xir session hore ka hor dial cusub. Cleanup-kan waa intentionally single-shot:
          * delayed retries used to survive past the next dial and could close the NEW dialog.
          */
+        fun scanKaafiyeDialog(): Boolean {
+            val service = instance ?: return false
+            service.tryClickConfirmButton(null)
+            return true
+        }
+
         fun closeUssdSession() {
             instance?.closeCurrentUssdSession()
         }
@@ -394,22 +400,12 @@ class UssdAccessibilityService : AccessibilityService() {
                             KaafiyeSomtelConfirmation.reply(category, prefix, receiver, expected, it)
                         }
                     }
-                    if (reply != null && !pinSubmittedForSession && enterPinInDialog(source, reply)) {
-                        pinSubmittedForSession = true
-                        val session = ussdSessionToken
-                        handler.postDelayed({
-                            if (session != ussdSessionToken ||
-                                prefs.getString(KaafiyeSomtelConfirmation.CATEGORY_KEY, null) != category) return@postDelayed
-                            val root = obtainBestUssdRoot(null) ?: return@postDelayed
-                            try {
-                                val matches = extractDialogText(root).orEmpty().split(" | ").any {
-                                    KaafiyeSomtelConfirmation.reply(category, prefix, receiver, amount!!, it) == reply
-                                }
-                                if (matches && verifyInputPresent(root, reply)) clickSendOrOkButton(root)
-                            } finally {
-                                root.recycle()
-                            }
-                        }, 300)
+                    if (reply != null && !pinSubmittedForSession) {
+                        if (verifyInputPresent(source, reply)) {
+                            pinSubmittedForSession = clickSendOrOkButton(source)
+                        } else {
+                            enterPinInDialog(source, reply)
+                        }
                     }
                 } else if (pinSubmittedForSession && !text.contains("Ma hubtaa", ignoreCase = true) &&
                     isTerminalResultRoot(source, text)) {
