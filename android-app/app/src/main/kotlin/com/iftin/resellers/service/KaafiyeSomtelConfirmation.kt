@@ -17,12 +17,8 @@ internal object KaafiyeSomtelConfirmation {
         if (parts.size !in 5..6 || parts[1] != prefix || localPhone(parts[2]) != localPhone(receiver)) return null
         if (parts.last().isEmpty() || !parts.last().all(Char::isDigit)) return null
         val money = parts[3]
-        val amount = when {
-            parts.size == 6 -> (money + "." + parts[4].padStart(2, '0')).toBigDecimalOrNull()
-            category == "Unlimited Data & Voice" && money.all(Char::isDigit) -> money.toBigDecimalOrNull()?.movePointLeft(2)
-            money.length == 3 && money.startsWith('0') -> money.toBigDecimalOrNull()?.movePointLeft(2)
-            else -> money.toBigDecimalOrNull()
-        } ?: return null
+        if (parts.size != 5 || !money.all(Char::isDigit)) return null
+        val amount = money.toBigDecimalOrNull()?.movePointLeft(2) ?: return null
         if (amount.signum() <= 0) return null
         return Request(category, "*$prefix*", amount)
     }
