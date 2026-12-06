@@ -29,21 +29,14 @@ internal object KaafiyeSomtelConfirmation {
         "Muraad" to "137",
         "VIP bundle" to "135"
     )
-    private val confirmation = Regex(
-        """Ma hubtaa inaad (?:[^$]{1,120}? )?\$([0-9]+(?:\.[0-9]{1,2})?) u furto Numberka (\+?\d+) Taabo 1 si aad u xaqiijiso ama taabo 2 si aad uga noqoto\.?""",
+    private val instruction = Regex(
+        """\bTaabo 1 si aad u xaqiijiso ama taabo 2 si aad uga noqoto\b""",
         RegexOption.IGNORE_CASE
     )
 
-    fun reply(category: String, dialCode: String, receiver: String, amount: BigDecimal, text: String): String? {
-        val prefix = categories[category] ?: return null
-        if (!dialCode.startsWith("*$prefix*") || amount.signum() <= 0) return null
-        val normalized = text.trim().replace(Regex("""\s+"""), " ")
-        val match = confirmation.matchEntire(normalized) ?: return null
-        val (actualAmount, actualReceiver) = match.destructured
-        if (actualAmount.toBigDecimalOrNull()?.compareTo(amount) != 0) return null
-        val expected = localPhone(receiver)
-        if (expected.length != 9 || localPhone(actualReceiver) != expected) return null
-        return "1"
+    fun reply(text: String): String? {
+        val normalized = text.replace(Regex("""[\s\p{Z}|]+"""), " ")
+        return if (instruction.containsMatchIn(normalized)) "1" else null
     }
 
     private fun localPhone(phone: String): String =
