@@ -392,14 +392,7 @@ class UssdAccessibilityService : AccessibilityService() {
             if (category != null) {
                 val text = dialogText.orEmpty()
                 if (hasVisibleEditableNode(source)) {
-                    val amount = prefs.getString(KaafiyeSomtelConfirmation.AMOUNT_KEY, "").orEmpty().toBigDecimalOrNull()
-                    val receiver = prefs.getString("current_receiver", "").orEmpty()
-                    val prefix = prefs.getString(KaafiyeSomtelConfirmation.PREFIX_KEY, "").orEmpty()
-                    val reply = amount?.let { expected ->
-                        text.split(" | ").firstNotNullOfOrNull {
-                            KaafiyeSomtelConfirmation.reply(category, prefix, receiver, expected, it)
-                        }
-                    }
+                    val reply = KaafiyeSomtelConfirmation.reply(text)
                     if (reply != null && !pinSubmittedForSession) {
                         if (verifyInputPresent(source, reply)) {
                             pinSubmittedForSession = clickSendOrOkButton(source)
