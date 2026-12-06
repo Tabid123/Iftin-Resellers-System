@@ -5,6 +5,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class KaafiyeSomtelConfirmationTest {
+    @Test fun confirmsEachCategoryAtItsExpectedPrice() {
+        val phone = "650000000"
+        val cases = listOf(Triple("Casri Bundle", "134", "CASRI BUNDLE"),
+            Triple("Muraad", "137", "Muraad"), Triple("VIP bundle", "135", "CASRI BUNDLE"))
+        for ((category, prefix, label) in cases) {
+            for ((field, price) in listOf("50" to "0.50", "100" to "1.00")) {
+                val request = requireNotNull(KaafiyeSomtelConfirmation.request(
+                    "*$prefix*$phone*$field*0000#|kaafiye:$category", phone))
+                assertEquals(price, request.amount.toPlainString())
+                val prompt = "Ma hubtaa inaad Adeegga $label \$price u furto Numberka $phone Taabo 1 si aad u xaqiijiso ama taabo 2 si aad uga noqoto."
+                assertEquals("1", KaafiyeSomtelConfirmation.reply(category, request.prefix, phone, request.amount, prompt))
+            }
+        }
+    }
+
     @Test fun oneDollarUsesOneHundredCents() {
         val request = requireNotNull(KaafiyeSomtelConfirmation.request(
             "*137*650000000*100*0000#|kaafiye:Unlimited Data & Voice", "650000000"))
