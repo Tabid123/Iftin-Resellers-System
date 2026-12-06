@@ -19,7 +19,7 @@ internal object KaafiyeSomtelConfirmation {
         val money = parts[3]
         val amount = when {
             parts.size == 6 -> (money + "." + parts[4].padStart(2, '0')).toBigDecimalOrNull()
-            category == "Unlimited Data & Voice" && money == "50" -> BigDecimal("0.50")
+            category == "Unlimited Data & Voice" && money.all(Char::isDigit) -> money.toBigDecimalOrNull()?.movePointLeft(2)
             money.length == 3 && money.startsWith('0') -> money.toBigDecimalOrNull()?.movePointLeft(2)
             else -> money.toBigDecimalOrNull()
         } ?: return null
