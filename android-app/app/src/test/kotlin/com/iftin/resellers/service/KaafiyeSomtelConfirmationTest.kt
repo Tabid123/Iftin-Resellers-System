@@ -14,7 +14,7 @@ class KaafiyeSomtelConfirmationTest {
                 val request = requireNotNull(KaafiyeSomtelConfirmation.request(
                     "*$prefix*$phone*$field*0000#|kaafiye:$category", phone))
                 assertEquals(price, request.amount.toPlainString())
-                val prompt = "Ma hubtaa inaad Adeegga $label \$price u furto Numberka $phone Taabo 1 si aad u xaqiijiso ama taabo 2 si aad uga noqoto."
+                val prompt = "Ma hubtaa inaad Adeegga $label \$$price u furto Numberka $phone Taabo 1 si aad u xaqiijiso ama taabo 2 si aad uga noqoto."
                 assertEquals("1", KaafiyeSomtelConfirmation.reply(category, request.prefix, phone, request.amount, prompt))
             }
         }
