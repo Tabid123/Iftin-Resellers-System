@@ -5,6 +5,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class KaafiyeSomtelConfirmationTest {
+    @Test fun oneDollarUsesOneHundredCents() {
+        val request = requireNotNull(KaafiyeSomtelConfirmation.request(
+            "*137*650000000*100*0000#|kaafiye:Unlimited Data & Voice", "650000000"))
+        assertEquals("1.00", request.amount.toPlainString())
+    }
+
     @Test fun confirmsFiftyCentsOnly() {
         val phone = "650000000"
         val request = requireNotNull(KaafiyeSomtelConfirmation.request(
