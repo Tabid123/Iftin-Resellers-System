@@ -20,6 +20,16 @@ class KaafiyeSomtelConfirmationTest {
         }
     }
 
+    @Test fun acceptsMissingOrChangedServiceName() {
+        val phone = "650000000"
+        for (label in listOf("", "Adeegga ", "Adeegga Xirmo Cusub ")) {
+            val prompt = "Ma hubtaa inaad ${label}\$0.50 u furto Numberka $phone Taabo 1 si aad u xaqiijiso ama taabo 2 si aad uga noqoto."
+            val amount = java.math.BigDecimal("0.50")
+            assertEquals("1", KaafiyeSomtelConfirmation.reply("Muraad", "*137*", phone, amount, prompt))
+            assertNull(KaafiyeSomtelConfirmation.reply("Muraad", "*137*", "651111111", amount, prompt))
+        }
+    }
+
     @Test fun oneDollarUsesOneHundredCents() {
         val request = requireNotNull(KaafiyeSomtelConfirmation.request(
             "*137*650000000*100*0000#|kaafiye:Unlimited Data & Voice", "650000000"))
