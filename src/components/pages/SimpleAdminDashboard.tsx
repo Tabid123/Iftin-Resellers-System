@@ -1,3 +1,4 @@
+import { useSaleAmount } from '@/hooks/useSaleAmount';
 import { useState, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
@@ -98,6 +99,7 @@ const formatTimeAgo = (dateStr: string | null) => {
 };
 
 const SimpleAdminDashboard = () => {
+  const saleAmount = useSaleAmount();
   const navigate = useNavigate();
   const { language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
@@ -401,7 +403,7 @@ const SimpleAdminDashboard = () => {
     { label: "Wallet & Faa'iido", value: `$${wallet.available.toFixed(2)}`, sub: `La baxsan karo · Faa'idada ${periodLabel.toLowerCase()}: $${stats.todayProfit.toFixed(2)}`, color: 'from-emerald-500 to-teal-700', darkFooter: 'bg-emerald-800', link: '/dashboard/iftin-wallet', fullWidth: true, isWallet: true, partnerOnly: true, permission: 'view_profit' },
     { label: 'Warbixin', value: stats.todayOrderCount, icon: '📊', sub: 'Shirkad walba & taariikh', color: 'from-indigo-500 to-indigo-700', darkFooter: 'bg-indigo-800', link: '/dashboard/warbixin', partnerOnly: true, permission: 'view_transactions' },
     { label: `Dalabyada ${periodLabel}`, value: stats.todayOrderCount, icon: '🛒', sub: `${stats.todayFailed} fashilmay · ${stats.todayPending} sugaya`, color: 'from-teal-400 to-teal-600', darkFooter: 'bg-teal-700', link: '/dashboard/daily-orders', permission: 'manage_orders' },
-    { label: `Dakhliga ${periodLabel}`, value: `$${stats.todaySales.toFixed(2)}`, icon: '💰', sub: `${stats.todayDelivered} dalab la diray`, color: 'from-red-500 to-red-700', darkFooter: 'bg-red-800', link: '/dashboard/transactions', deviceOnly: true, permission: 'view_sales_today' },
+    { label: `Dakhliga ${periodLabel}`, value: saleAmount(stats.todaySales), icon: '💰', sub: `${stats.todayDelivered} dalab la diray`, color: 'from-red-500 to-red-700', darkFooter: 'bg-red-800', link: '/dashboard/transactions', deviceOnly: true, permission: 'view_sales_today' },
     { label: `Faaidada ${periodLabel}`, value: `${stats.todayProfit.toFixed(2)}`, icon: '📈', sub: `Qarash: ${stats.todayCost.toFixed(2)}`, color: 'from-green-600 to-green-800', darkFooter: 'bg-green-900', link: '/dashboard/transactions', deviceOnly: true, permission: 'view_profit' },
     { label: 'Unmatched', value: unmatchedCount, icon: '⚠️', sub: `${unmatchedCount} unmatched · ${stats.todayFailed} fashilmay`, color: 'from-blue-500 to-blue-700', darkFooter: 'bg-blue-800', link: '/dashboard/unmatched', deviceOnly: true, permission: 'manage_orders' },
     { label: 'Orders', value: stats.todayOrderCount, icon: '📦', sub: `${stats.todayDelivered} guul · ${stats.todayFailed} fashil`, color: 'from-pink-500 to-pink-700', darkFooter: 'bg-pink-800', link: '/dashboard/abdiqafar', deviceOnly: true, permission: 'manage_orders' },
