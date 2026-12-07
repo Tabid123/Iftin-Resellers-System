@@ -1,3 +1,4 @@
+import { useSaleAmount } from '@/hooks/useSaleAmount';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase, getTenantId } from '@/integrations/supabase/client';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -72,6 +73,7 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 export const OrdersView = ({ isSo }: { isSo: boolean }) => {
+  const saleAmount = useSaleAmount();
   const { can, fullAccess, loadingPermissions, permissionsError } = useAdminPermissions();
   const canReadOrders = can('manage_orders');
   const canViewProfit = can('view_profit');
@@ -354,7 +356,7 @@ export const OrdersView = ({ isSo }: { isSo: boolean }) => {
                   </div>
                   <span className="text-[11px] text-center font-medium text-gray-800 dark:text-white">{formatPhone(order.receiver_phone)}</span>
                   <div className="flex items-center justify-end gap-1">
-                    <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">${Number(order.selling_price).toFixed(2)}</span>
+                    <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">{saleAmount(order.selling_price)}</span>
                     <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                   </div>
                 </button>
