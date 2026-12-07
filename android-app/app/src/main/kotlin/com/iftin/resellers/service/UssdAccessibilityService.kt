@@ -118,7 +118,7 @@ class UssdAccessibilityService : AccessibilityService() {
         }
 
         // Called on the main thread by the dialer; never starts a second USSD request.
-        fun startDirectCarrierCapture(): Boolean = instance?.beginDirectCarrierCapture() ?: false
+        fun startDirectCarrierCapture(confirmOne: Boolean = false): Boolean = instance?.beginDirectCarrierCapture(confirmOne) ?: false
 
         fun stopDirectCarrierCapture() {
             instance?.endDirectCarrierCapture()
@@ -170,8 +170,13 @@ class UssdAccessibilityService : AccessibilityService() {
     private var directCarrierCaptureActive = false
     private var directCarrierWatcher: Runnable? = null
 
-    private fun beginDirectCarrierCapture(): Boolean {
+    private var directConfirmOne = false
+    private var directConfirmationSubmitted = false
+
+    private fun beginDirectCarrierCapture(confirmOne: Boolean): Boolean {
         endDirectCarrierCapture()
+        directConfirmOne = confirmOne
+        directConfirmationSubmitted = false
         multiDialogRunnable?.let { handler.removeCallbacks(it) }
         multiDialogRunnable = null
         directCarrierCaptureActive = true
@@ -189,6 +194,8 @@ class UssdAccessibilityService : AccessibilityService() {
 
     private fun endDirectCarrierCapture() {
         directCarrierCaptureActive = false
+        directConfirmOne = false
+        directConfirmationSubmitted = false
         directCarrierWatcher?.let { handler.removeCallbacks(it) }
         directCarrierWatcher = null
     }
@@ -204,8 +211,23 @@ class UssdAccessibilityService : AccessibilityService() {
                 val pkg = root.packageName?.toString().orEmpty()
                 if (USSD_PACKAGES.none { pkg == it }) continue
                 val text = extractDialogText(root).orEmpty()
-                if (isKeyboardRoot(root, text) || hasVisibleEditableNode(root) ||
-                    !SomtelDialogResult.isCarrierResult(text)) continue
+                if (isKeyboardRoot(root, text)) continue
+                if (hasVisibleEditableNode(root)) {
+                    if (directConfirmOne && !directConfirmationSubmitted &&
+                        SomtelDialogResult.isExplicitConfirmOne(text)) {
+                        // Only the carrier's explicit 1=confirm option, and only once.
+                        if (!verifyInputPresent(root, "1")) {
+                            enterPinInDialog(root, "1")
+                            continue
+                        }
+                        // Lock BEFORE clicking: never submit the confirmation twice.
+                        directConfirmationSubmitted = true
+                        clickSendOrOkButton(root)
+                    }
+                    continue
+                }
+                if (!SomtelDialogResult.isCarrierResult(text) &&
+                    !(directConfirmOne && SomtelDialogResult.isMmiFailure(text))) continue
                 // Preserve the result BEFORE dismissing it, and never overwrite the first
                 // terminal result with a generic OK or a subsequent system window.
                 val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -1838,9 +1838,13 @@ class UssdDialerService : Service() {
 
             // Luubaan's direct Somtel orders use the same dialog capture for every package.
             // Existing interactive menu flows and other tenants keep their current routing.
+            val tenantId = com.iftin.resellers.auth.AuthRepository(applicationContext).getTenantId()
+            val kaafiyeInteractive = tenantId == "25b025f2-f07c-4e61-b991-9ddfc6bfc57b" &&
+                orderProvider.equals("somtel", ignoreCase = true) &&
+                SomtelDialogResult.isKaafiyeInteractiveCode(ussdToDial)
             val useDirectSomtelDialog = !isFlow870 && orderProvider.equals("somtel", ignoreCase = true) &&
-                com.iftin.resellers.auth.AuthRepository(applicationContext).getTenantId() == "89221670-1db5-4eba-bcf9-7713c35944a1"
-            val success = dialUssdCode(ussdToDial, order.receiverPhone, order.packageCode, orderProvider, order.simSlot, useDirectSomtelDialog)
+                (tenantId == "89221670-1db5-4eba-bcf9-7713c35944a1" || kaafiyeInteractive)
+            val success = dialUssdCode(ussdToDial, order.receiverPhone, order.packageCode, orderProvider, order.simSlot, useDirectSomtelDialog, kaafiyeInteractive)
             
             if (success) {
                 // Get the captured USSD response from AccessibilityService
@@ -2282,7 +2286,8 @@ class UssdDialerService : Service() {
         packageCode: String?,
         provider: String,
         simSlot: Int? = null,
-        directSomtelDialog: Boolean = false
+        directSomtelDialog: Boolean = false,
+        kaafiyeInteractive: Boolean = false
     ): Boolean {
         try {
             // BADBAADO: waxa ka dambeeya "|" waa menu path (tus. "*101#|Menu1,Menu2") —
@@ -2302,7 +2307,15 @@ class UssdDialerService : Service() {
             }
 
             // Find SIM for provider with fallback to database slot
-            val subscriptionId = findSubscriptionIdByCarrierName(provider, simSlot)
+            val subscriptionId = if (kaafiyeInteractive) {
+                // Do not guess from "tel" (which also matches Telesom).
+                val manager = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+                val selected = manager.activeSubscriptionInfoList?.singleOrNull {
+                    simSlot in 1..2 && it.simSlotIndex == (simSlot ?: 0) - 1
+                }
+                val carrier = selected?.carrierName?.toString().orEmpty()
+                if (carrier.contains("telesom", ignoreCase = true)) null else selected?.subscriptionId
+            } else findSubscriptionIdByCarrierName(provider, simSlot)
             if (subscriptionId == null) {
                 android.util.Log.e("UssdDialer", "❌ No SIM found for: $provider (even with fallback slot $simSlot)")
                 return false
@@ -2312,7 +2325,7 @@ class UssdDialerService : Service() {
             
             if (directSomtelDialog) {
                 // Choose the dialog path BEFORE dispatch, never re-dial after a silent timeout.
-                return dialUssdViaIntent(finalUssd, subscriptionId, provider, directCarrierCapture = true)
+                return dialUssdViaIntent(finalUssd, subscriptionId, provider, directCarrierCapture = true, kaafiyeInteractive = kaafiyeInteractive)
             }
 
             // 🔇 TRY SILENT USSD FIRST (Android 8.0+)
@@ -2467,7 +2480,8 @@ class UssdDialerService : Service() {
         finalUssd: String,
         subscriptionId: Int,
         provider: String,
-        directCarrierCapture: Boolean = false
+        directCarrierCapture: Boolean = false,
+        kaafiyeInteractive: Boolean = false
     ): Boolean {
         try {
             android.util.Log.d("UssdDialer", "📞 Using Intent.ACTION_CALL fallback...")
@@ -2487,8 +2501,20 @@ class UssdDialerService : Service() {
             
             // Build PhoneAccountHandle for automatic SIM selection (prevents SIM chooser dialog)
             val phoneAccountHandle = resolvePhoneAccountHandle(subscriptionId, simSlot)
+            if (kaafiyeInteractive && phoneAccountHandle == null) {
+                android.util.Log.e("UssdDialer", "No verified Somtel phone account; refusing to dial on an unknown SIM")
+                return false
+            }
 
             fun launch() {
+                if (kaafiyeInteractive && phoneAccountHandle != null) {
+                    val telecom = getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
+                    val extras = android.os.Bundle().apply {
+                        putParcelable(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
+                    }
+                    telecom.placeCall(Uri.fromParts("tel", finalUssd, null), extras)
+                    return
+                }
                 val intent = Intent(Intent.ACTION_CALL).apply {
                     data = Uri.parse("tel:$encodedUssd")
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -2518,7 +2544,7 @@ class UssdDialerService : Service() {
 
             if (directCarrierCapture) {
                 val started = withContext(Dispatchers.Main) {
-                    UssdAccessibilityService.startDirectCarrierCapture()
+                    UssdAccessibilityService.startDirectCarrierCapture(kaafiyeInteractive)
                 }
                 if (!started) {
                     android.util.Log.e("UssdDialer", "Accessibility service is not connected; direct Somtel dialog cannot be captured")

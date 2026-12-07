@@ -2,6 +2,19 @@ package com.iftin.resellers.service
 
 /** A direct carrier result, not a menu, Android MMI acknowledgement or a product name. */
 object SomtelDialogResult {
+    fun isKaafiyeInteractiveCode(code: String): Boolean =
+        code.substringBefore("|").trim().let { it.startsWith("*134*") || it.startsWith("*135*") || it.startsWith("*137*") }
+
+    fun isMmiFailure(text: String): Boolean =
+        text.contains("invalid MMI code", ignoreCase = true) ||
+            text.contains("connection problem", ignoreCase = true)
+
+    fun isExplicitConfirmOne(text: String): Boolean {
+        val t = text.lowercase()
+        if (t.contains("pin") || t.contains("password") || t.contains("furaha") || isMmiFailure(t)) return false
+        return Regex("""\b1\s*[.):=-]?\s*(?:confirm|yes|haa|xaqiiji|ogolow|sii\s+wad)\b""").containsMatchIn(t)
+    }
+
     fun isCarrierResult(text: String): Boolean {
         val t = text.lowercase().trim()
         if (t.isBlank() || t.contains("notification:") || t.contains("using your microphone") ||
