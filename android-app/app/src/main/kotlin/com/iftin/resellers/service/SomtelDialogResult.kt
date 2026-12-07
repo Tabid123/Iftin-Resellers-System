@@ -9,10 +9,14 @@ object SomtelDialogResult {
         text.contains("invalid MMI code", ignoreCase = true) ||
             text.contains("connection problem", ignoreCase = true)
 
+    private val somaliConfirmation = Regex(
+        """\btaabo\s+1\s+si\s+aad\s+u\s+xaqiijiso\s+ama\s+taabo\s+2\s+si\s+aad\s+uga\s+noqoto\b"""
+    )
+
     fun isExplicitConfirmOne(text: String): Boolean {
         val t = text.lowercase()
         if (t.contains("pin") || t.contains("password") || t.contains("furaha") || isMmiFailure(t)) return false
-        return Regex("""\b1\s*[.):=-]?\s*(?:confirm|yes|haa|xaqiiji|ogolow|sii\s+wad)\b""").containsMatchIn(t)
+        return somaliConfirmation.containsMatchIn(t) || Regex("""\b1\s*[.):=-]?\s*(?:confirm|yes|haa|xaqiiji|ogolow|sii\s+wad)\b""").containsMatchIn(t)
     }
 
     fun isCarrierResult(text: String): Boolean {
