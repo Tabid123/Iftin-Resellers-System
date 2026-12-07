@@ -1042,6 +1042,25 @@ class UssdDialerService : Service() {
                     
                     // Check if we already processed this SMS by unique key
                     if (!isSmsPreviouslyProcessed(uniqueKey)) {
+                        // ZAAD shilling is a separate currency. Forward the complete inbox row
+                        // even if the generic dollar parser cannot extract a payment.
+                        if (com.iftin.resellers.worker.ZaadSmsLogWorker.isZaadShilling(body)) {
+                            val slot = try {
+                                val manager = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+                                manager.getActiveSubscriptionInfo(subscriptionId)?.simSlotIndex
+                            } catch (_: Exception) { null }
+                            // Do not assign an unknown subscription to the wrong SIM.
+                            if (slot != null && slot in 0..1) {
+                                com.iftin.resellers.worker.ZaadSmsLogWorker.enqueue(
+                                    applicationContext, address, body, date, slot + 1,
+                                    getSimNumber(slot).orEmpty()
+                                )
+                                markSmsAsProcessed(uniqueKey)
+                                newCount++
+                            }
+                            continue
+                        }
+
                         // Mark as processed FIRST to prevent duplicates
                         markSmsAsProcessed(uniqueKey)
                         

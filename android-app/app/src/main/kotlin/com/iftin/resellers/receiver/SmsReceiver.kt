@@ -11,6 +11,7 @@ import android.telephony.SubscriptionManager
 import android.util.Log
 import com.iftin.resellers.service.UssdDialerService
 import com.iftin.resellers.util.PaymentReceiptDedup
+import com.iftin.resellers.worker.ZaadSmsLogWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,10 +52,11 @@ class SmsReceiver : BroadcastReceiver() {
                 
                 Log.d(TAG, "📨 Total messages in bundle: ${messages.size}")
                 
-                for (smsMessage in messages) {
-                    val messageBody = smsMessage.messageBody
-                    val senderPhone = smsMessage.originatingAddress ?: ""
-                    val smsTimestamp = smsMessage.timestampMillis
+                // SMS_RECEIVED may contain several PDUs for a single long message.
+                // Join the parts before extracting the balance or sending the raw log.
+                for ((senderPhone, parts) in messages.groupBy { it.originatingAddress.orEmpty() }) {
+                    val messageBody = parts.joinToString("") { it.messageBody.orEmpty() }
+                    val smsTimestamp = parts.first().timestampMillis
                     
                     Log.d(TAG, "SMS received from: $senderPhone")
                     Log.d(TAG, "SMS body: $messageBody")
@@ -67,6 +69,14 @@ class SmsReceiver : BroadcastReceiver() {
                     
                     Log.d(TAG, "Received on SIM slot: $simSlot, detected provider: $receiverSim")
                     
+                    // Shilling receipts must never enter the generic USD payment/balance parser.
+                    // The server parses the full raw carrier SMS using the actual currency.
+                    if (ZaadSmsLogWorker.isZaadShilling(messageBody)) {
+                        ZaadSmsLogWorker.enqueue(context, senderPhone, messageBody, smsTimestamp,
+                            simSlot + 1, getSimNumber(context, simSlot))
+                        continue
+                    }
+
                     // Parse payment information
                     val paymentInfo = parsePaymentSms(messageBody, senderPhone, receiverSim)
                     
@@ -169,9 +179,9 @@ class SmsReceiver : BroadcastReceiver() {
             if (subscriptionId != -1) {
                 val subscriptionManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
                 val subscriptionInfo = subscriptionManager.getActiveSubscriptionInfo(subscriptionId)
-                subscriptionInfo?.simSlotIndex ?: 0
+                subscriptionInfo?.simSlotIndex ?: intent.getIntExtra("slot", 0)
             } else {
-                0
+                intent.getIntExtra("slot", 0)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error getting SIM slot: ${e.message}")
