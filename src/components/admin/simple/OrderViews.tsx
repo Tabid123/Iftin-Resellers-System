@@ -1,3 +1,4 @@
+import { useSaleAmount } from '@/hooks/useSaleAmount';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase, getTenantId } from '@/integrations/supabase/client';
 import { startOfDay, endOfDay } from 'date-fns';
@@ -36,6 +37,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
   item: any; idx: number; expandedId: string | null; setExpandedId: (id: string | null) => void;
   isSo: boolean; actions: ReturnType<typeof useOrderActions>; onReload?: () => void; canViewProfit: boolean;
 }) => {
+  const saleAmount = useSaleAmount();
   const [resendOpen, setResendOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const isExpanded = expandedId === item.id;
@@ -59,7 +61,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="font-bold text-sm">${Number(item.selling_price).toFixed(2)}</span>
+          <span className="font-bold text-sm">{saleAmount(item.selling_price)}</span>
           <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${statusColor}`}>{item.delivery_status || item.status}</span>
           {item.payment_source && <span className={`text-[8px] px-1 py-0.5 rounded font-bold ${
             item.payment_source === 'ussd_online' ? 'bg-blue-100 text-blue-700' :
@@ -86,7 +88,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
             { icon: Phone, label: isSo ? 'Qaataha' : 'Receiver', value: `+252${formatPhone(item.receiver_phone)}`, color: 'text-green-500' },
             { icon: User, label: isSo ? 'Macmiilka' : 'Customer', value: `+252${formatPhone(item.customer_phone)}`, color: 'text-purple-500' },
             ...(item.sender_phone ? [{ icon: Phone, label: isSo ? 'Diraha' : 'Sender', value: `+252${formatPhone(item.sender_phone)}`, color: 'text-orange-500' }] : []),
-            { icon: DollarSign, label: isSo ? 'Iibka' : 'Price', value: `$${Number(item.selling_price).toFixed(2)}`, color: 'text-emerald-500' },
+            { icon: DollarSign, label: isSo ? 'Iibka' : 'Price', value: saleAmount(item.selling_price), color: 'text-emerald-500' },
             ...(canViewProfit ? [{ icon: DollarSign, label: isSo ? 'Kharash' : 'Cost', value: `$${orderDisplayCost(item).toFixed(2)}`, color: 'text-red-500' }] : []),
             { icon: Calendar, label: isSo ? 'Taariikhda' : 'Date', value: `${formatDate(item.created_at)} ${formatTime(item.created_at)}`, color: 'text-teal-500' },
             ...(item.delivered_at ? [{ icon: CheckCircle, label: isSo ? 'La gaarsiiyay' : 'Delivered', value: `${formatDate(item.delivered_at)} ${formatTime(item.delivered_at)}`, color: 'text-green-600' }] : []),
@@ -120,6 +122,7 @@ const OrderAccordionItem = ({ item, idx, expandedId, setExpandedId, isSo, action
 
 // ========== DAILY ORDERS ==========
 export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
+  const saleAmount = useSaleAmount();
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -208,7 +211,7 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
         { label: isSo ? 'La diray' : 'Delivered', value: deliveredCount, icon: CheckCircle, color: 'bg-green-500' },
         { label: isSo ? 'Sugaya' : 'Pending', value: pendingCount, icon: Clock, color: 'bg-yellow-500' },
         { label: isSo ? 'Guuldaraystay' : 'Failed', value: failedCount, icon: XCircle, color: 'bg-red-500' },
-        ...(canViewSales ? [{ label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRevenue.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' }] : []),
+        ...(canViewSales ? [{ label: isSo ? 'Dakhli' : 'Revenue', value: saleAmount(totalRevenue, 0), icon: DollarSign, color: 'bg-emerald-500' }] : []),
       ]} />
       <FilterRow filters={[
         { key: 'all', label: isSo ? 'Dhammaan' : 'All', count: orders.length },
@@ -229,6 +232,7 @@ export const DailyOrdersCustomView = ({ isSo }: { isSo: boolean }) => {
 
 // ========== GENERIC ORDER LIST ==========
 export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) => {
+  const saleAmount = useSaleAmount();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -285,7 +289,7 @@ export const OrdersListView = ({ isSo, type }: { isSo: boolean; type: string }) 
     <div className="space-y-3">
       <StatCardsRow cards={[
         { label: isSo ? 'Wadarta' : 'Total', value: orders.length, icon: Package, color: 'bg-purple-500' },
-        ...(canViewSales ? [{ label: isSo ? 'Dakhli' : 'Revenue', value: `$${totalRev.toFixed(0)}`, icon: DollarSign, color: 'bg-emerald-500' }] : []),
+        ...(canViewSales ? [{ label: isSo ? 'Dakhli' : 'Revenue', value: saleAmount(totalRev, 0), icon: DollarSign, color: 'bg-emerald-500' }] : []),
         { label: isSo ? 'Guulaystay' : 'Delivered', value: deliveredC, icon: CheckCircle, color: 'bg-green-500' },
         { label: isSo ? 'Guuldaraystay' : 'Failed', value: failedC, icon: XCircle, color: 'bg-red-500' },
       ]} />
