@@ -71,7 +71,7 @@ class SmsReceiver : BroadcastReceiver() {
                     
                     // Shilling receipts must never enter the generic USD payment/balance parser.
                     // The server parses the full raw carrier SMS using the actual currency.
-                    if (ZaadSmsLogWorker.isZaadShilling(messageBody)) {
+                    if (ZaadSmsLogWorker.shouldForward(context, senderPhone, messageBody)) {
                         ZaadSmsLogWorker.enqueue(context, senderPhone, messageBody, smsTimestamp,
                             simSlot + 1, getSimNumber(context, simSlot))
                         continue

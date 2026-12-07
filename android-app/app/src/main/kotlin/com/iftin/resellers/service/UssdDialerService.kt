@@ -1044,7 +1044,7 @@ class UssdDialerService : Service() {
                     if (!isSmsPreviouslyProcessed(uniqueKey)) {
                         // ZAAD shilling is a separate currency. Forward the complete inbox row
                         // even if the generic dollar parser cannot extract a payment.
-                        if (com.iftin.resellers.worker.ZaadSmsLogWorker.isZaadShilling(body)) {
+                        if (com.iftin.resellers.worker.ZaadSmsLogWorker.shouldForward(applicationContext, address, body)) {
                             val slot = try {
                                 val manager = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
                                 manager.getActiveSubscriptionInfo(subscriptionId)?.simSlotIndex

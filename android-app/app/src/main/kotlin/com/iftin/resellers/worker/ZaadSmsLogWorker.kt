@@ -32,10 +32,24 @@ class ZaadSmsLogWorker(context: Context, params: WorkerParameters) : CoroutineWo
         fun isZaadShilling(body: String): Boolean =
             body.contains("ZAAD SHILLING", ignoreCase = true)
 
+        private const val KAAFIYE_TENANT = "25b025f2-f07c-4e61-b991-9ddfc6bfc57b"
+        private val somtelBalance = Regex("""Hadhaagaga\s+cusubi\s+waa\s*:?\s*\$\s*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE)
+
+        fun extractSomtelBalance(sender: String, body: String): String? =
+            if (sender.trim().removePrefix("+") == "9999") somtelBalance.find(body)?.groupValues?.get(1) else null
+
+        fun supports(tenant: String?, sender: String, body: String): Boolean =
+            isZaadShilling(body) || (tenant == KAAFIYE_TENANT && extractSomtelBalance(sender, body) != null)
+
+        fun shouldForward(context: Context, sender: String, body: String): Boolean =
+            isZaadShilling(body) || (extractSomtelBalance(sender, body) != null &&
+                AuthRepository(context.applicationContext).getTenantId() == KAAFIYE_TENANT)
+
         fun enqueue(context: Context, sender: String, body: String, timestamp: Long, slot: Int, number: String) {
-            if (!isZaadShilling(body) || slot !in 1..2 || timestamp <= 0L) return
+            if (slot !in 1..2 || timestamp <= 0L) return
             val app = context.applicationContext
             val tenant = AuthRepository(app).getTenantId() ?: return
+            if (!supports(tenant, sender, body)) return
             val device = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
             if (device.isBlank()) return
             val hash = MessageDigest.getInstance("SHA-256")
@@ -60,13 +74,13 @@ class ZaadSmsLogWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val slot = inputData.getInt("slot", -1)
         val stamp = inputData.getLong("timestamp", 0L)
         val auth = AuthRepository(applicationContext)
-        if (auth.getTenantId() != tenant || !isZaadShilling(body) || slot !in 1..2 || stamp <= 0L) {
+        val sender = inputData.getString("sender").orEmpty()
+        if (auth.getTenantId() != tenant || !supports(tenant, sender, body) || slot !in 1..2 || stamp <= 0L) {
             return@withContext Result.failure()
         }
         try {
             if (!auth.ensureValidSession()) return@withContext Result.retry()
             val token = auth.getAccessToken() ?: return@withContext Result.retry()
-            val sender = inputData.getString("sender").orEmpty()
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }.format(Date(stamp))
@@ -79,7 +93,7 @@ class ZaadSmsLogWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 // Incoming SMS is a physical carrier notification; outgoing payment text
                 // is not a receipt and is classified separately by the server parser.
                 put("sms_type", "incoming")
-                put("tx_type", "carrier_sms")
+                put("tx_type", if (extractSomtelBalance(sender, body) != null) "evoucher" else "carrier_sms")
                 put("received_at", iso)
             }
             val req = Request.Builder().url(ApiConfig.FUNCTIONS_URL + "/activate-package/log-sms")
