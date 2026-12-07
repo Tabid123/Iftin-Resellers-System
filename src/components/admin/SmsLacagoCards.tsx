@@ -1,3 +1,4 @@
+import { useSaleAmount } from '@/hooks/useSaleAmount';
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -50,6 +51,7 @@ const formatPhone = (phone: string) => {
 const PAGE_SIZE = 50;
 
 export function SmsLacagoCards() {
+  const saleAmount = useSaleAmount();
   const { language } = useLanguage();
   const isSo = language === 'so';
   const [receipts, setReceipts] = useState<PaymentReceipt[]>([]);
@@ -297,7 +299,7 @@ export function SmsLacagoCards() {
                     <div className="flex flex-col min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-semibold text-sm text-gray-800 dark:text-gray-100">{formatPhone(r.sender_phone)}</span>
-                        <span className="font-bold text-sm text-gray-700 dark:text-gray-200">{r.matching_strategy === 'zaad_shilling' ? 'Sh' + r.amount.toLocaleString('en-US') : '$' + r.amount.toFixed(2)}</span>
+                        <span className="font-bold text-sm text-gray-700 dark:text-gray-200">{r.matching_strategy === 'zaad_shilling' ? 'SHS ' + r.amount.toLocaleString('en-US') : '$' + r.amount.toFixed(2)}</span>
                       </div>
                       <div className="flex items-center gap-1.5 text-xs text-gray-400">
                         <span>{r.created_at ? format(new Date(r.created_at), 'HH:mm') : '-'}</span>
@@ -368,7 +370,7 @@ export function SmsLacagoCards() {
                   </div>
                   <div>
                     <span className="text-[9px] uppercase tracking-wider text-purple-500 dark:text-purple-400 font-semibold">{isSo ? 'Lacag' : 'Amount'}</span>
-                    <div className="font-bold text-[16px] text-gray-800 dark:text-gray-100">{r.matching_strategy === 'zaad_shilling' ? 'Sh' + r.amount.toLocaleString('en-US') : '$' + r.amount.toFixed(2)}</div>
+                    <div className="font-bold text-[16px] text-gray-800 dark:text-gray-100">{r.matching_strategy === 'zaad_shilling' ? 'SHS ' + r.amount.toLocaleString('en-US') : '$' + r.amount.toFixed(2)}</div>
                   </div>
                 </div>
 
@@ -427,7 +429,7 @@ export function SmsLacagoCards() {
                     </div>
                     <div>
                       <span className="text-[9px] text-gray-400">{isSo ? 'Qiimaha' : 'Price'}</span>
-                      <div className="font-semibold text-[11px] text-gray-800 dark:text-gray-100">${r.order?.selling_price?.toFixed(2) || '-'}</div>
+                      <div className="font-semibold text-[11px] text-gray-800 dark:text-gray-100">{r.order?.selling_price == null ? '-' : saleAmount(r.order.selling_price)}</div>
                     </div>
                     <div>
                       <span className="text-[9px] text-gray-400">{isSo ? 'Lacag Bixiye' : 'Payment From'}</span>
