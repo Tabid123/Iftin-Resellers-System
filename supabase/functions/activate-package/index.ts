@@ -425,6 +425,48 @@ serve(async (req) => {
         );
       }
 
+      // Kaafiye shilling matching must run with the agent's authenticated JWT,
+      // not the service-role client used to store SMS logs.
+      const isKaafiyeZaad = tenantId === '25b025f2-f07c-4e61-b991-9ddfc6bfc57b' &&
+        String(body?.sms_sender || '') === '222' && body?.sms_type === 'incoming' &&
+        Number(body?.sim_slot) === 1 && /ZAAD SHILLING/i.test(smsBody);
+      const matchKaafiye = async (id: string) => {
+        if (!isKaafiyeZaad) return null;
+        const auth = req.headers.get('Authorization') || '';
+        const token = auth.replace(/^Bearer\s+/i, '');
+        if (!token || token === auth) return 'authentication_required';
+        const userClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
+          global: { headers: { Authorization: auth } },
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { data: userData, error: userError } = await userClient.auth.getUser(token);
+        if (userError || !userData.user) return 'authentication_required';
+        const { data: sms, error: lookupError } = await supabase.from('sms_logs')
+          .select('tx_id,zaad_shilling_candidate').eq('tenant_id', tenantId)
+          .eq('device_id', device.device_id).eq('id', id).single();
+        if (lookupError) throw lookupError;
+        if (!sms?.tx_id || !sms?.zaad_shilling_candidate) return 'not_a_receipt';
+        const { data: result, error } = await userClient.rpc('fulfil_kaafiye_zaad', {
+          p_device: device.device_id, p_body: smsBody, p_ref: sms.tx_id,
+        });
+        if (error) throw error;
+        return result;
+      };
+      const matchingResponse = async (id: string, duplicate: boolean) => {
+        try {
+          const matching = await matchKaafiye(id);
+          const retry = matching === 'authentication_required' || matching === 'awaiting_log';
+          return new Response(JSON.stringify({ success: !retry, id, duplicate, matching }), {
+            status: retry ? 503 : 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        } catch (error) {
+          console.warn('Kaafiye authenticated matching retry required', error);
+          return new Response(JSON.stringify({ success: false, id, matching: 'retry' }), {
+            status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+      };
+
       // Dedup: same tenant + device + body within the last 5 minutes
       const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
       const { data: duplicate } = await supabase
@@ -438,6 +480,7 @@ serve(async (req) => {
 
       if (duplicate) {
         console.log('⏭️ Duplicate SMS skipped:', duplicate.id);
+        if (isKaafiyeZaad) return await matchingResponse(duplicate.id, true);
         if (tenantId === '89221670-1db5-4eba-bcf9-7713c35944a1' && String(body?.sms_sender || '') === 'Reseller') {
           try { await reconcileLubaanSomtelReceipts(supabase, tenantId, device.device_id); }
           catch (err) { console.warn('Somtel SMS reconciliation retry failed:', err); }
@@ -476,6 +519,7 @@ serve(async (req) => {
       }
 
       console.log('✅ SMS logged:', inserted.id, 'tenant:', tenantId);
+      if (isKaafiyeZaad) return await matchingResponse(inserted.id, false);
       if (tenantId === '89221670-1db5-4eba-bcf9-7713c35944a1' && String(body?.sms_sender || '') === 'Reseller') {
         try { await reconcileLubaanSomtelReceipts(supabase, tenantId, device.device_id); }
         catch (err) { console.warn('Somtel SMS reconciliation failed:', err); }
