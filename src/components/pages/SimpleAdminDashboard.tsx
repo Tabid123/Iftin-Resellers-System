@@ -49,6 +49,8 @@ interface SimInfo {
   evc_balance: number;
   evoucher_balance: number;
   evoucher_rate: number;
+  shilling_balance: number | null;
+  has_voucher_balance: boolean;
 }
 
 interface DeviceCardData {
@@ -325,6 +327,8 @@ const SimpleAdminDashboard = () => {
           provider_logo: findProviderLogo(sim1Provider),
           evc_balance: Number(sim1Evc?.balance || 0),
           evoucher_balance: Number(sim1Ev?.balance || 0),
+          shilling_balance: (() => { const b = deviceBalances.find(b => b.sim_slot === 1 && ['zaad_shilling', 'edahab_shilling'].includes(b.balance_type)); return b == null ? null : Number(b.balance); })(),
+          has_voucher_balance: sim1Ev != null,
           evoucher_rate: findProviderRate(sim1Provider),
         }];
 
@@ -338,6 +342,8 @@ const SimpleAdminDashboard = () => {
             provider_logo: findProviderLogo(d.sim2_provider),
             evc_balance: Number(sim2Evc?.balance || 0),
             evoucher_balance: Number(sim2Ev?.balance || 0),
+          shilling_balance: (() => { const b = deviceBalances.find(b => b.sim_slot === 2 && ['zaad_shilling', 'edahab_shilling'].includes(b.balance_type)); return b == null ? null : Number(b.balance); })(),
+          has_voucher_balance: sim2Ev != null,
             evoucher_rate: findProviderRate(d.sim2_provider),
           });
         }
@@ -565,7 +571,9 @@ const SimpleAdminDashboard = () => {
                             <div className={`${colors.bg} px-2 py-1 flex items-center justify-between`}><div className="flex items-center gap-1 min-w-0"><CachedImage src={sim.provider_logo} alt={sim.provider_name} bundledName={sim.provider_name} className="w-4 h-4 rounded-full object-contain bg-white flex-shrink-0" /><span className="font-semibold text-[10px] text-white truncate">SIM{sim.sim_slot}: {sim.provider_name}</span></div><button disabled={!can('manual_transactions')} onClick={() => { setSelectedSimForDelivery({ device_id: device.device_id, device_name: device.device_name, sim_slot: sim.sim_slot, provider_name: sim.provider_name }); setManualDeliveryOpen(true); }} className={`w-5 h-5 rounded-full bg-white/30 text-white flex items-center justify-center flex-shrink-0 ${!can('manual_transactions') ? 'opacity-30 cursor-not-allowed' : ''}`}><Plus className="w-3 h-3" /></button></div>
                             <div className="bg-white dark:bg-gray-800 px-2 py-1.5">
                               <div className="flex items-center justify-between mb-1"><span className="text-[9px] text-gray-400">{sim.sim_number}</span>{sim.evoucher_rate > 0 && <span className="text-[8px] bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 px-1 py-px rounded font-bold">Rate: {(sim.evoucher_rate * 100).toFixed(1)}%</span>}</div>
-                              {isHormuud ? (
+                              {sim.shilling_balance !== null ? (
+                                <div className="space-y-0.5 text-[10px]"><div className="flex items-center justify-between gap-1"><span className="text-gray-500">{sim.provider_name.toLowerCase() === 'telesom' ? 'ZAAD' : 'eDahab'}:</span><span className="font-bold text-gray-900 dark:text-white">SHS {sim.shilling_balance.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span></div>{sim.has_voucher_balance && <div className="flex items-center justify-between"><span className="text-gray-500">E-Voucher:</span><span className="font-bold text-gray-900 dark:text-white">${sim.evoucher_balance.toFixed(2)}</span></div>}</div>
+                              ) : isHormuud ? (
                                 <div className="space-y-0.5 text-[10px]"><div className="flex items-center justify-between"><span className="text-gray-500">EVC Plus:</span><span className="font-bold text-gray-900 dark:text-white">${sim.evc_balance.toFixed(2)} <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500 align-middle" /></span></div><div className="flex items-center justify-between"><span className="text-gray-500">E-Voucher:</span><span className="font-bold text-gray-900 dark:text-white">${sim.evoucher_balance.toFixed(2)} <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500 align-middle" /></span></div></div>
                               ) : (
                                 <div className="flex items-center justify-between text-[10px]"><span className="text-gray-500">Balance:</span><span className="font-bold text-gray-900 dark:text-white">${sim.evoucher_balance.toFixed(2)} <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-500 align-middle" /></span></div>
@@ -585,10 +593,13 @@ const SimpleAdminDashboard = () => {
                 const totalEvoucher = deviceCards.reduce((sum, d) => sum + d.sims.reduce((s, sim) => s + sim.evoucher_balance, 0), 0);
                 const totalEvc = deviceCards.reduce((sum, d) => sum + d.sims.reduce((s, sim) => s + sim.evc_balance, 0), 0);
                 const totalAll = totalEvoucher + totalEvc;
+                const shillingBalances = deviceCards.flatMap(d => d.sims).filter(sim => sim.shilling_balance !== null);
+                const totalShilling = shillingBalances.reduce((sum, sim) => sum + (sim.shilling_balance ?? 0), 0);
                 return (
                   <div className="bg-gradient-to-br from-blue-50 to-blue-100 dark:from-gray-800 dark:to-gray-750 rounded-xl border border-blue-200 dark:border-gray-700 p-3 mt-3 shadow-sm">
                     <div className="flex items-center gap-1.5 mb-2"><span className="text-blue-600 dark:text-blue-400">💰</span><span className="font-bold text-sm text-gray-900 dark:text-white">Wadarta Lacagta</span></div>
                     <div className="grid grid-cols-3 gap-2"><div className="bg-white dark:bg-gray-800 rounded-lg border border-green-200 dark:border-green-800 p-2 text-center"><div className="text-[9px] text-gray-500 mb-0.5">E-Voucher</div><div className="font-bold text-green-700 dark:text-green-400 text-sm">${totalEvoucher.toFixed(2)}</div></div><div className="bg-white dark:bg-gray-800 rounded-lg border border-blue-200 dark:border-blue-800 p-2 text-center"><div className="text-[9px] text-gray-500 mb-0.5">EVC Plus</div><div className="font-bold text-gray-900 dark:text-white text-sm">${totalEvc.toFixed(2)}</div></div><div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg border border-blue-300 dark:border-blue-700 p-2 text-center"><div className="text-[9px] text-gray-500 mb-0.5">Wadarta Guud</div><div className="font-bold text-blue-700 dark:text-blue-400 text-sm">${totalAll.toFixed(2)}</div></div></div>
+                    {shillingBalances.length > 0 && <div className="mt-2 bg-white dark:bg-gray-800 rounded-lg border border-blue-200 dark:border-gray-700 p-2 text-center"><div className="text-[10px] text-gray-500">Wadarta SHS</div><div className="font-bold text-blue-700 dark:text-blue-400">SHS {totalShilling.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div></div>}
                   </div>
                 );
               })()}
