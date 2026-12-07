@@ -207,9 +207,9 @@ export function SmsLacagoCards() {
         <div>
           <h3 className="text-base font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
             <MessageSquare className="w-4 h-4" />
-            {isSo ? 'Lacagaha Soo Galay (EVC Plus)' : 'Incoming Payments (EVC Plus)'}
+            {isSo ? 'Lacagaha Soo Galay' : 'Incoming Payments'}
           </h3>
-          <p className="text-xs text-gray-400">{isSo ? 'Dhammaan SMS-yada lacagaha EVC Plus' : 'All EVC Plus payment SMS'}</p>
+          <p className="text-xs text-gray-400">{isSo ? 'Dhammaan SMS-yada lacagaha' : 'All payment SMS'}</p>
         </div>
         <div className="flex gap-1.5">
           <button onClick={() => loadReceipts()} className="p-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300">
@@ -297,7 +297,7 @@ export function SmsLacagoCards() {
                     <div className="flex flex-col min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-semibold text-sm text-gray-800 dark:text-gray-100">{formatPhone(r.sender_phone)}</span>
-                        <span className="font-bold text-sm text-gray-700 dark:text-gray-200">${r.amount.toFixed(2)}</span>
+                        <span className="font-bold text-sm text-gray-700 dark:text-gray-200">{r.matching_strategy === 'zaad_shilling' ? 'Sh' + r.amount.toLocaleString('en-US') : '$' + r.amount.toFixed(2)}</span>
                       </div>
                       <div className="flex items-center gap-1.5 text-xs text-gray-400">
                         <span>{r.created_at ? format(new Date(r.created_at), 'HH:mm') : '-'}</span>
@@ -368,7 +368,7 @@ export function SmsLacagoCards() {
                   </div>
                   <div>
                     <span className="text-[9px] uppercase tracking-wider text-purple-500 dark:text-purple-400 font-semibold">{isSo ? 'Lacag' : 'Amount'}</span>
-                    <div className="font-bold text-[16px] text-gray-800 dark:text-gray-100">${r.amount.toFixed(2)}</div>
+                    <div className="font-bold text-[16px] text-gray-800 dark:text-gray-100">{r.matching_strategy === 'zaad_shilling' ? 'Sh' + r.amount.toLocaleString('en-US') : '$' + r.amount.toFixed(2)}</div>
                   </div>
                 </div>
 
