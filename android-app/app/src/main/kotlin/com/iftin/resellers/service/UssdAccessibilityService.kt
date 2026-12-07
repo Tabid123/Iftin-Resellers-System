@@ -222,7 +222,7 @@ class UssdAccessibilityService : AccessibilityService() {
                         }
                         // Lock BEFORE clicking: never submit the confirmation twice.
                         directConfirmationSubmitted = true
-                        clickSendOrOkButton(root)
+                        directConfirmationSubmitted = clickSendOrOkButton(root)
                     }
                     continue
                 }
