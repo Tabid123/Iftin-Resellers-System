@@ -113,6 +113,12 @@ class UssdAccessibilityService : AccessibilityService() {
          * Xir session hore ka hor dial cusub. Cleanup-kan waa intentionally single-shot:
          * delayed retries used to survive past the next dial and could close the NEW dialog.
          */
+        fun scanKaafiyeDialog(): Boolean {
+            val service = instance ?: return false
+            service.tryClickConfirmButton(null)
+            return true
+        }
+
         fun closeUssdSession() {
             instance?.closeCurrentUssdSession()
         }
@@ -381,6 +387,27 @@ class UssdAccessibilityService : AccessibilityService() {
             }
 
             val dialogText = extractDialogText(source)
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val category = prefs.getString(KaafiyeSomtelConfirmation.CATEGORY_KEY, null)
+            if (category != null) {
+                val text = dialogText.orEmpty()
+                if (hasEditableNode(source)) {
+                    val reply = KaafiyeSomtelConfirmation.reply(text)
+                    if (reply != null && !pinSubmittedForSession) {
+                        if (verifyInputPresent(source, reply)) {
+                            pinSubmittedForSession = clickSendOrOkButton(source)
+                        } else {
+                            enterPinInDialog(source, reply)
+                        }
+                    }
+                } else if (pinSubmittedForSession && !text.contains("Ma hubtaa", ignoreCase = true) &&
+                    isTerminalResultRoot(source, text)) {
+                    saveUssdResponse(text)
+                    clickFinalResultOk(source)
+                }
+                source.recycle()
+                return
+            }
             
             if (!dialogText.isNullOrBlank() &&
                 !dialogText.contains("notification:", ignoreCase = true) &&
@@ -823,6 +850,9 @@ class UssdAccessibilityService : AccessibilityService() {
         val lower = text.lowercase()
         var score = 0
 
+        if (getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KaafiyeSomtelConfirmation.CATEGORY_KEY, null) != null &&
+            KaafiyeSomtelConfirmation.reply(text) != null && hasEditableNode(root)) return 10000
         if (Ussd870Flow.isUssdDialogText(text)) score += 500
         if (isTerminalResultRoot(root, text)) score += 800
         if (Ussd870Flow.isPackageMenuDialog(text)) score += 300
