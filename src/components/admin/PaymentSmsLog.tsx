@@ -335,10 +335,10 @@ export function PaymentSmsLog() {
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <MessageSquare className="h-5 w-5" />
-                    {language === 'so' ? 'Lacagaha Soo Galay (EVC Plus)' : 'Incoming Payments (EVC Plus)'}
+                    {language === 'so' ? 'Lacagaha Soo Galay' : 'Incoming Payments'}
                   </CardTitle>
                   <CardDescription>
-                    {language === 'so' ? 'Dhammaan SMS-yada lacagaha EVC Plus' : 'All EVC Plus payment SMS messages'}
+                    {language === 'so' ? 'Dhammaan SMS-yada lacagaha' : 'All payment SMS messages'}
                   </CardDescription>
                 </div>
                 <div className="flex gap-2">
@@ -457,7 +457,7 @@ export function PaymentSmsLog() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="font-mono">{receipt.sender_phone}</span>
-                    <span className="font-semibold">${receipt.amount.toFixed(2)}</span>
+                    <span className="font-semibold">{receipt.matching_strategy === 'zaad_shilling' ? 'Sh' + receipt.amount.toLocaleString('en-US') : '$' + receipt.amount.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="truncate max-w-[60%]">{receipt.order?.package_name || '-'}</span>
@@ -489,7 +489,7 @@ export function PaymentSmsLog() {
                         <span className="block text-xs text-muted-foreground">{receipt.created_at ? format(new Date(receipt.created_at), 'dd/MM') : ''}</span>
                       </TableCell>
                       <TableCell className="font-mono text-sm">{receipt.sender_phone}</TableCell>
-                      <TableCell className="font-semibold">${receipt.amount.toFixed(2)}</TableCell>
+                      <TableCell className="font-semibold">{receipt.matching_strategy === 'zaad_shilling' ? 'Sh' + receipt.amount.toLocaleString('en-US') : '$' + receipt.amount.toFixed(2)}</TableCell>
                       <TableCell>
                         {receipt.order?.provider ? (
                           <div className="flex items-center gap-2">
@@ -533,7 +533,7 @@ export function PaymentSmsLog() {
                         </div>
                         <div>
                           <p className="text-muted-foreground text-xs">{language === 'so' ? 'Lacag' : 'Amount'}</p>
-                          <p className="font-semibold text-lg">${selectedReceipt.amount.toFixed(2)}</p>
+                          <p className="font-semibold text-lg">{selectedReceipt.matching_strategy === 'zaad_shilling' ? 'Sh' + selectedReceipt.amount.toLocaleString('en-US') : '$' + selectedReceipt.amount.toFixed(2)}</p>
                         </div>
                         <div>
                           <p className="text-muted-foreground text-xs">{language === 'so' ? 'Waqti' : 'Time'}</p>
