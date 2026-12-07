@@ -51,6 +51,10 @@ class SmsReceiver : BroadcastReceiver() {
                 
                 Log.d(TAG, "📨 Total messages in bundle: ${messages.size}")
                 
+                if (messages.isNotEmpty() && messages.all { it.originatingAddress == "222" }) {
+                    ZaadReceiptWorker.enqueue(context, getDeviceId(context), "222",
+                        messages.joinToString("") { it.messageBody.orEmpty() })
+                }
                 for (smsMessage in messages) {
                     val messageBody = smsMessage.messageBody
                     val senderPhone = smsMessage.originatingAddress ?: ""
