@@ -84,9 +84,9 @@ internal fun buildNativeDial(payment: JSONObject, amount: java.math.BigDecimal):
     val suffix = "*$number*$dialAmount#"
     val prefixPattern = Regex("""\*\d+(?:\*\d+)*\*?""")
     val dial = when {
-        prefixCode in setOf("61", "77") || prefix.startsWith("*712*") -> "*712$suffix"
         template.endsWith(suffix) && prefixPattern.matches(template.removeSuffix(suffix)) -> template
         prefixPattern.matches(template) -> template.trimEnd('*') + suffix
+        prefixCode in setOf("61", "77") || prefix.startsWith("*712*") -> "*712$suffix"
         prefixPattern.matches(prefix) -> prefix.trimEnd('*') + suffix
         else -> throw IOException("USSD-ka habkan lama dejin.")
     }
