@@ -412,9 +412,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
-        // The current pilot ZAAD RPC still requires 63; never bypass that server contract.
         val validSender = sender.length == 9 && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
-            (!kaafiye || sender.startsWith("63"))
+            (!kaafiye || sender.startsWith("6"))
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
             else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
         val canContinue = validSender && validReceiver
@@ -512,9 +511,6 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         }
                         if (!review && sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
                             Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
-                        }
-                        if (!review && kaafiye && sender.length >= 2 && !sender.startsWith("63")) {
-                            Text("ZAAD: server-ku hadda wuxuu aqbalaa 63 oo keliya.", color = Color(0xFFDC2626), fontSize = 12.sp)
                         }
                         if (message.isNotBlank()) Text(message, fontSize = 14.sp)
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 16.dp),
