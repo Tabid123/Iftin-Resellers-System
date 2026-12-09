@@ -403,10 +403,6 @@ export function buildPaymentUssd(
 
   const compactPrefix = resolvedPrefix.replace(/\s/g, '');
   const isEvc = compactPrefix.startsWith('*712*') || prefixCode === '61' || prefixCode === '77';
-  if (isEvc) {
-    return `*712*${number}*${ussdAmount}#`;
-  }
-
   const tpl = String(paymentProvider.ussd_code_template ?? '').trim();
   if (tpl) {
     const expanded = tpl
@@ -425,6 +421,7 @@ export function buildPaymentUssd(
     }
   }
 
+  if (isEvc) return `*712*${number}*${ussdAmount}#`;
   if (!resolvedPrefix) return null;
   const base = resolvedPrefix.endsWith('*') ? resolvedPrefix : `${resolvedPrefix}*`;
   return `${base}${number}*${ussdAmount}#`;
