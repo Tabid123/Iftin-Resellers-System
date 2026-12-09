@@ -1170,9 +1170,14 @@ export const PaymentSettingsCustomView = ({ isSo }: { isSo: boolean }) => {
 
   const savePaymentProvider = async () => {
     if (!newPay.provider_name) { toast.error('Fill provider name'); return; }
+    const rawPrefix = newPay.prefix_code.trim();
+    if (rawPrefix && !/^\d{2}(?:[\s,]+\d{2})*$/.test(rawPrefix) && !/^\*\d+(?:\*\d+)*\*?$/.test(rawPrefix)) {
+      toast.error(isSo ? 'Geli prefix 2 tiro ah, tusaale 63 ama 63,65.' : 'Enter two-digit prefixes, e.g. 63 or 63,65.'); return;
+    }
+    const normalizedPrefix = /^\d{2}(?:[\s,]+\d{2})*$/.test(rawPrefix) ? Array.from(new Set(rawPrefix.split(/[\s,]+/))).join(',') : rawPrefix;
     const payload = {
       provider_name: newPay.provider_name, payment_number: newPay.payment_number || null,
-      commission_rate: Number(newPay.commission_rate || 0), prefix_code: newPay.prefix_code || null,
+      commission_rate: Number(newPay.commission_rate || 0), prefix_code: normalizedPrefix || null,
       ussd_code_template: newPay.ussd_code_template || null, provider_logo: newPay.provider_logo || null,
       is_waafipay: newPay.is_waafipay === true,
     };
@@ -1223,8 +1228,9 @@ export const PaymentSettingsCustomView = ({ isSo }: { isSo: boolean }) => {
           <input type="tel" inputMode="numeric" pattern="[0-9]*" value={newPay.payment_number} onChange={e => setNewPay(p => ({...p, payment_number: e.target.value}))} placeholder="Payment Number" className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           <div className="grid grid-cols-2 gap-2">
             <input value={newPay.commission_rate} onChange={e => setNewPay(p => ({...p, commission_rate: e.target.value}))} placeholder="Commission %" type="number" inputMode="decimal" className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
-            <input value={newPay.prefix_code} onChange={e => setNewPay(p => ({...p, prefix_code: e.target.value}))} inputMode="numeric" placeholder="Prefix Code" className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
+            <input value={newPay.prefix_code} onChange={e => setNewPay(p => ({...p, prefix_code: e.target.value}))} inputMode="text" aria-label="Allowed sender prefixes" placeholder="Sender prefixes: 63,65" className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           </div>
+          <p className="text-xs text-gray-500">{isSo ? 'Prefix-yada lambarka lacagta laga dirayo. Tusaale 63,65. USSD Template-ka hoos ku qoran si gaar ah u dejiso.' : 'Allowed sender prefixes, e.g. 63,65. Configure the USSD template separately below.'}</p>
           <input value={newPay.ussd_code_template} onChange={e => setNewPay(p => ({...p, ussd_code_template: e.target.value}))} placeholder="USSD Template" className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           <label className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm">
             <input type="checkbox" checked={newPay.is_waafipay} onChange={e => setNewPay(p => ({...p, is_waafipay: e.target.checked}))} className="w-4 h-4" />
