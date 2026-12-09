@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 14a3a1c5da3082b2695187dd2862ddc80eb961cc
+          ref: 5aaea0ec2256e23a46476eb7b18f1cd5e8b48c06
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -47,8 +47,8 @@ jobs:
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           node scripts/generate-tenant-offline-bootstrap.mjs
-          if [ "$TENANT_SLUG" = ayaan ] && node -e 'process.exit(/\.svg$/i.test(require("./public/tenant-bootstrap.json").tenant.logo_url || "") ? 0 : 1)' && ! command -v rsvg-convert >/dev/null; then
-            sudo apt-get update && sudo apt-get install -y librsvg2-bin
+          if ! command -v convert >/dev/null || ! command -v rsvg-convert >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
           fi
           node tenant-android/prepare-pilot-assets.mjs
       - uses: actions/cache@v4
