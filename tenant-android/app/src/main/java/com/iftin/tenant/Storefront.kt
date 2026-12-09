@@ -75,10 +75,23 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val isAyaan = tenant.optString("slug") == "ayaan"
     val isKaafiye = tenant.optString("slug") == "kaafiye-market"
     val usesAyaanLayout = isAyaan || isKaafiye
-    val popular = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market"
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
+    val featured = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
+    val useAvailablePackages = isKaafiye && featured.isEmpty()
+    val popular = if (useAvailablePackages) remember(catalog) {
+        val packages = catalog.optJSONObject("packages")
+        providers.flatMap { provider ->
+            val id = provider.getString("id")
+            packages?.optJSONArray(id).rows().map { pack ->
+                JSONObject(pack.toString())
+                    .put("package_id", pack.getString("id"))
+                    .put("provider_id", id)
+                    .put("provider_name", provider.optString("provider_name"))
+            }
+        }.take(6)
+    } else featured
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
     var offlineSetup by rememberSaveable { mutableStateOf(false) }
@@ -269,7 +282,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.TrendingUp, null, tint = primary, modifier = Modifier.size(20.dp))
-                                Text("Xirmooyinka ugu Caansan", fontWeight = FontWeight.Bold)
+                                Text(if (useAvailablePackages) "Xirmooyinka la heli karo" else "Xirmooyinka ugu Caansan", fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.height(12.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -280,7 +293,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                     }
                                 }
                                 popular.forEach { featured ->
-                                    PopularPackageRow(featured, providers, primary) {
+                                    PopularPackageRow(featured, providers, primary, usesShillings) {
                                         featuredId = featured.optString("package_id")
                                         categoryId = null
                                         selectProvider(featured.optString("provider_id"))
@@ -544,7 +557,12 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             local?.let { decodeAsset(context.assets, it, limit) }
-                ?: fallback?.let { decodeAsset(context.assets, it, limit) }
+                ?: if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
+                    runCatching {
+                        val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }.getOrNull()
+                } else fallback?.let { decodeAsset(context.assets, it, limit) }
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -781,7 +799,7 @@ private fun ProfileOption(label: String, icon: ImageVector, primary: Color, dest
 }
 
 @Composable
-private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>, primary: Color, onClick: () -> Unit) {
+private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>, primary: Color, usesShillings: Boolean, onClick: () -> Unit) {
     val provider = providers.firstOrNull { it.optString("id") == featured.optString("provider_id") }
     val network = featured.optString("provider_name")
     val name = featured.optString("package_name")
@@ -803,7 +821,7 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
                 Text("$network - $name", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (price.isFinite()) Text(String.format(Locale.US, if (price > 0 && price < .10) "$%.4f" else "$%.2f", price),
+            if (price.isFinite()) Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price > 0 && price < .10) "$%.4f" else "$%.2f", price),
                 fontWeight = FontWeight.Bold, color = primary)
         }
     }
