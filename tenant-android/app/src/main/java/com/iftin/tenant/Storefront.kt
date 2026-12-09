@@ -410,9 +410,11 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else "") }
         var review by rememberSaveable(methodId) { mutableStateOf(false) }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
-        val configuredPrefix = selected.optString("prefix_code").takeIf { it.matches(Regex("[0-9]{2}")) }
-        val senderPrefix = if (kaafiye) "63" else configuredPrefix.orEmpty()
-        val validSender = sender.length == 9 && (!isHargeisa || senderPrefix.isBlank() || sender.startsWith(senderPrefix))
+        val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
+        val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
+        // The current pilot ZAAD RPC still requires 63; never bypass that server contract.
+        val validSender = sender.length == 9 && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
+            (!kaafiye || sender.startsWith("63"))
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
             else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
         val canContinue = validSender && validReceiver
@@ -507,6 +509,12 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus))
+                        }
+                        if (!review && sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
+                            Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
+                        }
+                        if (!review && kaafiye && sender.length >= 2 && !sender.startsWith("63")) {
+                            Text("ZAAD: server-ku hadda wuxuu aqbalaa 63 oo keliya.", color = Color(0xFFDC2626), fontSize = 12.sp)
                         }
                         if (message.isNotBlank()) Text(message, fontSize = 14.sp)
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 16.dp),
@@ -915,5 +923,24 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
             if (price.isFinite()) Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price > 0 && price < .10) "$%.4f" else "$%.2f", price),
                 fontWeight = FontWeight.Bold, color = primary)
         }
+    }
+}
+
+internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
+    val raw = payment.optString("prefix_code").trim()
+    if (Regex("""[0-9]{2}(?:[\s,]+[0-9]{2})*""").matches(raw)) {
+        return raw.split(Regex("""[\s,]+""")).distinct()
+    }
+    val name = payment.optString("provider_name").lowercase(Locale.ROOT)
+    return when {
+        name.contains("hormuud") || name.contains("evc") -> listOf("61", "77")
+        name.contains("somtel") || name.contains("edahab") || name.contains("e-dahab") || name.contains("e dahab") -> listOf("62")
+        name.contains("somnet") || name.contains("jeeb") -> listOf("68")
+        name.contains("somlink") -> listOf("64")
+        name.contains("amtel") -> listOf("71")
+        name.contains("telesom") || name.contains("zaad") -> listOf("63")
+        name.contains("golis") || name.contains("sahal") -> listOf("90", "85")
+        name.contains("nationlink") || name.contains("nation link") -> listOf("67", "69")
+        else -> emptyList()
     }
 }
