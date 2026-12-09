@@ -173,7 +173,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = headerContent)
                 }
             }
-            Column(Modifier.weight(1f), horizontalAlignment = if (providerId == null) Alignment.Start else Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f), horizontalAlignment = if (tab == 3 || providerId == null) Alignment.Start else Alignment.CenterHorizontally) {
                 Text(
                     when {
                         purchase != null -> "Dooro habka lacag bixinta"
@@ -257,7 +257,14 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         else StorefrontImage(
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
                                             Modifier.size(if (provider == null) 56.dp else 48.dp),
-                                            if (provider == null) providerLogo(label) else null
+                                            if (provider == null) providerLogo(label) else null,
+                                            emptyIcon = if (provider == null) Icons.Outlined.Smartphone else when (label.lowercase(Locale.ROOT)) {
+                                                "casri bundle" -> Icons.Outlined.Bolt
+                                                "muraad" -> Icons.Outlined.Smartphone
+                                                "vip bundle" -> Icons.Outlined.Star
+                                                else -> Icons.Outlined.Wifi
+                                            },
+                                            iconTint = color
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth().basicMarquee() else Modifier,
@@ -554,7 +561,8 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 }
 
 @Composable
-internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64) {
+internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
+    emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = if (crop) context.resources.displayMetrics.widthPixels else (decodeWidthDp * density).toInt()
@@ -562,16 +570,19 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             local?.let { decodeAsset(context.assets, it, limit) }
-                ?: if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
+                ?: (if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
                     runCatching {
                         val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
                     }.getOrNull()
-                } else fallback?.let { decodeAsset(context.assets, it, limit) }
+                } else null)
+                ?: fallback?.let { decodeAsset(context.assets, it, limit) }
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
-        bitmap?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit) }
+        val image = bitmap
+        if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+        else if (emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
@@ -761,7 +772,7 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
         ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
             StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
                 .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
-                fallback = "iftin-profile-logo.webp", decodeWidthDp = 220)
+                fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 220)
         if (error) Text("Ficilka lama furi karin.")
     }
     if (confirmDelete) AlertDialog(

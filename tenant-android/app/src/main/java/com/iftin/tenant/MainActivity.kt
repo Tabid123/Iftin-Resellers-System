@@ -33,6 +33,7 @@ import java.net.URL
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {

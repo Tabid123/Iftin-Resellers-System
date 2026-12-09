@@ -70,3 +70,21 @@ if (slug === 'ayaan') {
 await cp('src/assets/somalia-flag-hq.png', output + '/somalia-flag-hq.png');
 
 await cp('tenant-android/assets/iftin-profile-logo.webp', output + '/iftin-profile-logo.webp');
+
+const iconDir = 'tenant-android/app/build/storefront-res/drawable-xxxhdpi';
+await mkdir(iconDir, { recursive: true });
+const logo = snapshot.tenant.logo_url || '';
+const dataLogo = /^data:image\/(?:png|jpe?g|webp);base64,(.+)$/i.exec(logo);
+let iconSource = slug === 'ayaan' ? output + '/ayaan-login-logo.png' : 'public/iftin-resellers-favicon.png';
+if (slug !== 'ayaan' && dataLogo) {
+  iconSource = output + '/../tenant-launcher-image';
+  await writeFile(iconSource, Buffer.from(dataLogo[1], 'base64'));
+} else if (slug !== 'ayaan' && logo.startsWith('/offline-assets/tenant-bootstrap/')) {
+  iconSource = 'public' + logo;
+  if (logo.toLowerCase().endsWith('.svg')) {
+    const rendered = output + '/../tenant-launcher-svg.png';
+    execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', rendered, iconSource]);
+    iconSource = rendered;
+  }
+}
+execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none', '-gravity', 'center', '-extent', '192x192', iconDir + '/tenant_launcher.png']);

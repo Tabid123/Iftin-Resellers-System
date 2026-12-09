@@ -17,6 +17,7 @@ android {
     }
 
     sourceSets["main"].assets.srcDir(project.layout.buildDirectory.dir("storefront-assets"))
+    sourceSets["main"].res.srcDir(project.layout.buildDirectory.dir("storefront-res"))
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
