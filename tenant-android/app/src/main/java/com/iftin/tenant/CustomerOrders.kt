@@ -107,8 +107,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 
     var showPrivacy by rememberSaveable(tenant) { mutableStateOf(false) }
     if (ayaanLogin && registered == null) {
-        val authColor = if (kaafiye) primary else AyaanBlue
-        val authLogo = if (kaafiye) logo else ""
+        val authColor = if (tenantName == "Ayaan Data") AyaanBlue else primary
+        val authLogo = logo
         if (showPrivacy) {
             TenantPrivacyPolicy(tenantName.orEmpty(), supportPhone) { showPrivacy = false }
             return
@@ -205,7 +205,7 @@ internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ay
         onContinue()
     }
     if (ayaan) {
-        AyaanOfflineForm(if (kaafiye) logo else "", primary, kaafiye, sender, receiver,
+        AyaanOfflineForm(logo, primary, kaafiye, sender, receiver,
             { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
             { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) }, onSkip, ::saveNumbers)
         return

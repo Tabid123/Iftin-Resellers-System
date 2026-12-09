@@ -115,9 +115,8 @@ class MainActivity : ComponentActivity() {
                         val signedInPhone = phone
                         if (signedInPhone == null) {
                             val isKaafiye = tenant.optString("slug") == "kaafiye-market"
-                            val usesAyaanLayout = isKaafiye || tenant.optString("slug") == "ayaan"
-                            Box(Modifier.fillMaxSize().then(if (usesAyaanLayout) Modifier else Modifier.padding(24.dp)), contentAlignment = Alignment.Center) {
-                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), primary = barColor, ayaanLogin = usesAyaanLayout, kaafiye = isKaafiye,
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), primary = barColor, ayaanLogin = true, kaafiye = isKaafiye,
                                     phoneExample = if (tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market") "65 xxx xxxx" else "61 xxx xxxx",
                                     supportPhone = tenant.optString("support_phone").takeUnless { tenant.isNull("support_phone") }.orEmpty())
                             }
@@ -147,6 +146,9 @@ class MainActivity : ComponentActivity() {
         }
         val market = packaged?.optJSONObject("tenant")?.optString("market").orEmpty()
         if (market.isNotEmpty()) saved.optJSONObject("tenant")?.put("market", market)
+        packaged?.optJSONObject("tenant")?.optString("play_package_id")?.let {
+            saved.optJSONObject("tenant")?.put("play_package_id", it)
+        }
         return saved
     }
 
@@ -162,7 +164,7 @@ class MainActivity : ComponentActivity() {
         val updated = JSONObject(current.toString())
 
         if (activeProvider == null) {
-            if (tenant.optString("slug") in setOf("ayaan", "kaafiye-market")) {
+            run {
                 val featured = try {
                     rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
                 } catch (_: IOException) {

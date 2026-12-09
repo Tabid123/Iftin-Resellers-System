@@ -28,6 +28,10 @@ if (!publicKey.startsWith('sb_publishable_')) {
 }
 
 const { id, name } = snapshot.tenant;
+const playPackageId = (process.env.PILOT_PLAY_PACKAGE_ID || (slug === 'ayaan' ? 'com.iftin.ayaan' : '')).trim();
+if (playPackageId && !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(playPackageId)) {
+  throw new Error('Invalid Play Store Android package ID');
+}
 const providers = snapshot.providers.map(({ id, provider_name, provider_logo, promotional_text }) => ({ id, provider_name, provider_logo, promotional_text }));
 const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([providerId, rows]) => [
   providerId,
@@ -36,7 +40,7 @@ const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([prov
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
-await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, slug, market: snapshot.tenant.market, logo_url: snapshot.tenant.logo_url, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, featuredPackages: snapshot.featuredPackages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
+await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, slug, play_package_id: playPackageId, market: snapshot.tenant.market, logo_url: snapshot.tenant.logo_url, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color }, providers, packages, featuredPackages: snapshot.featuredPackages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image }) => ({ banner_image })) }));
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
 
 await cp('public/storage/logos', output + '/logos', { recursive: true });

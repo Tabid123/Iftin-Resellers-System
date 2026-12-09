@@ -74,12 +74,11 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val context = LocalContext.current
     val isAyaan = tenant.optString("slug") == "ayaan"
     val isKaafiye = tenant.optString("slug") == "kaafiye-market"
-    val usesAyaanLayout = isAyaan || isKaafiye
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market"
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     val featured = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
-    val useAvailablePackages = isKaafiye && featured.isEmpty()
+    val useAvailablePackages = featured.isEmpty()
     val popular = if (useAvailablePackages) remember(catalog) {
         val packages = catalog.optJSONObject("packages")
         providers.flatMap { provider ->
@@ -141,7 +140,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             offline = false
         }
     }
-    if (usesAyaanLayout && offlineSetup) {
+    if (offlineSetup) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(primary).heightIn(min = 56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +151,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             }
             Box(Modifier.weight(1f)) {
                 OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isKaafiye,
-                    primary = if (isKaafiye) primary else Color(0xFF143DD8)) {
+                    primary = if (isAyaan) Color(0xFF143DD8) else primary) {
                     offlineSetup = false
                     offline = true
                 }
@@ -210,15 +209,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, offline) } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, offline, signedInPhone, usesShillings) } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
                     item { TenantProfile(tenant, primary, loadSupportContacts) }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
-                } else if (offlineSetup) {
-                    item { OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }) { offlineSetup = false; offline = true } }
                 } else if (!showPackages) {
                     item { StorefrontBanners(catalog, primary) }
                     item {
@@ -271,7 +268,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             }
                         }
                     }
-                    if (usesAyaanLayout && provider == null && !offline) {
+                    if (provider == null && !offline) {
                         item {
                             HomeLink(Icons.Outlined.ShoppingBag, "Dukaanka", "Alaab tayo leh ka iibso halkan", "Booqo →", primary) {
                                 val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/shop")
@@ -309,9 +306,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             maxLines = 1,
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
-                    items(packages, key = { it.getString("id") }) { pack -> if (usesShillings) PackageCard(pack, brand, usesShillings = true)
-                        else Box(Modifier.then(if (pack.optString("id") == featuredId) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
-                            PackageCard(pack, brand) { purchaseId = pack.getString("id") }
+                    items(packages, key = { it.getString("id") }) { pack -> Box(Modifier.then(if (pack.optString("id") == featuredId) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
+                            PackageCard(pack, brand, usesShillings) { purchaseId = pack.getString("id") }
                         } }
                 }
             }
@@ -348,8 +344,9 @@ private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, 
 }
 
 @Composable
-private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean) {
+private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean, signedInPhone: String, usesShillings: Boolean) {
     val tenant = catalog.getJSONObject("tenant")
+    val kaafiye = tenant.optString("slug") == "kaafiye-market"
     var methods by remember(tenant, offline) { mutableStateOf(emptyList<JSONObject>()) }
     var loading by remember(tenant, offline) { mutableStateOf(true) }
     var failed by remember(tenant, offline) { mutableStateOf(false) }
@@ -405,7 +402,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (review) {
-                        PackageCard(pack, brand)
+                        PackageCard(pack, brand, usesShillings)
                         CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender)
                         CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver)
                     } else {
@@ -434,7 +431,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 }
             },
             dismissButton = { OutlinedButton(enabled = !busy, onClick = { if (review) review = false else methodId = null }) { Text(if (review) "Dib u noqo" else "Cancel") } },
-            confirmButton = { Button(enabled = !busy && sender.length == 9 && receiver.length in 7..9, onClick = {
+            confirmButton = { Button(enabled = !busy && sender.length == 9 &&
+                (if (kaafiye) sender.startsWith("63") && receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9), onClick = {
                 if (!review) {
                     review = true
                 } else if (!busy) {
@@ -442,7 +440,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     message = ""
                     scope.launch {
                         try {
-                            val receipt = if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
+                            val receipt = if (kaafiye) {
+                                val dial = withContext(Dispatchers.IO) {
+                                    if (offline) throw java.io.IOException("Internet-ka ku xir si aad dalabka ZAAD u bilowdo.")
+                                    else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver, signedInPhone)
+                                }
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
+                                "Lacagta ka xaqiiji dialer-ka."
+                            } else if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
                                 submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack, selected.getString("id"), sender, receiver, providerId)
                             }
                             else {
@@ -453,7 +458,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
                                 "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
                             }
-                            if (!offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
+                            if (!kaafiye && !offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
                             message = receipt
                             methodId = null
                         } catch (_: android.content.ActivityNotFoundException) {
@@ -509,7 +514,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
                 if (price.isFinite()) String.format(Locale.US, if (price > 0 && price < .10) "$%.4f" else "$%.2f", price)
                     .trimEnd('0').trimEnd('.') else ""
             }
-            Text(if (usesShillings && price.isFinite()) "Sh" + String.format(Locale.US, "%,.0f", price) else displayPrice, color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(if (usesShillings && price.isFinite()) String.format(Locale.US, "SHS %,.0f", price) else displayPrice, color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
@@ -722,9 +727,6 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
             error = true
         }
     }
-    val isAyaan = tenant.optString("slug") == "ayaan"
-    val isKaafiye = tenant.optString("slug") == "kaafiye-market"
-    val usesAyaanLayout = isAyaan || isKaafiye
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     fun logout() {
         context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE).edit()
@@ -740,9 +742,11 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
             launch(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+" + supportNumber("support_call"), null)))
         }
 
-        if (isAyaan) ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
-            launch(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.iftin.ayaan")))
+        ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
+            val packageId = tenant.optString("play_package_id")
+            if (packageId.isBlank()) error = true
+            else launch(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://play.google.com/store/apps/details?id=$packageId")))
         }
         ProfileOption("Lawadaag Asxaabtaada", Icons.Outlined.Share, primary) {
             val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -754,14 +758,10 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
         }
         val danger = MaterialTheme.colorScheme.error
         ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
-        if (usesAyaanLayout) {
-            ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
+        ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
             StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
                 .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
                 fallback = "iftin-profile-logo.webp", decodeWidthDp = 220)
-        } else {
-            Text("Iftin Digital Solutions", Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), fontWeight = FontWeight.Bold)
-        }
         if (error) Text("Ficilka lama furi karin.")
     }
     if (confirmDelete) AlertDialog(

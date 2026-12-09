@@ -10,7 +10,7 @@ import java.net.URL
 import java.math.RoundingMode
 
 internal fun prepareUssd(context: Context, tenant: String, provider: String, pack: JSONObject,
-                         payment: JSONObject, sender: String, receiver: String): String {
+                         payment: JSONObject, sender: String, receiver: String, kaafiyeCustomer: String? = null): String {
     val config = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
     fun request(path: String, body: Any? = null): String {
         val conn = URL(config.getString("url").trimEnd('/') + "/rest/v1/" + path).openConnection() as HttpURLConnection
@@ -31,6 +31,18 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
         } finally { conn.disconnect() }
     }
     val id = pack.getString("id")
+    if (kaafiyeCustomer != null) {
+        val price = pack.optString("selling_price").toLongOrNull()
+            ?: throw IOException("Qiimaha xirmada lama helin.")
+        val body = JSONObject().put("p_package", id).put("p_payment", payment.getString("id"))
+            .put("p_sender", sender).put("p_receiver", receiver)
+            .put("p_customer", kaafiyeCustomer).put("p_price", price)
+        val dial = org.json.JSONTokener(request("rpc/start_kaafiye_zaad_checkout", body)).nextValue()
+        if (dial !is String || !Regex("""\*220\*[0-9]+\*[0-9]+#""").matches(dial)) {
+            throw IOException("Koodhka ZAAD lama helin.")
+        }
+        return dial
+    }
     val fresh = JSONArray(request("rpc/get_public_packages", JSONObject().put("p_provider_id", provider)))
         .rows().firstOrNull { it.optString("id") == id } ?: throw IOException("Xirmadan hadda lama heli karo.")
     val amount = fresh.optString("selling_price").toBigDecimalOrNull()

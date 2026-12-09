@@ -20,6 +20,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tenant: ${{ inputs.tenant_slug && fromJSON(format('["{0}"]', inputs.tenant_slug)) || fromJSON('["ayaan","kaafiye-market"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,7 +38,7 @@ jobs:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - name: Package the tenant storefront
         env:
-          TENANT_SLUG: ${{ inputs.tenant_slug || (github.ref_name == 'fix/kaafiye-native-ayaan-parity' && 'kaafiye-market') || 'ayaan' }}
+          TENANT_SLUG: ${{ matrix.tenant }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
@@ -48,6 +52,6 @@ jobs:
         run: bash android-app/gradlew -p tenant-android :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug || (github.ref_name == 'fix/kaafiye-native-ayaan-parity' && 'kaafiye-market') || 'ayaan' }}-native-pilot
+          name: ${{ matrix.tenant }}-native-pilot
           path: tenant-android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
