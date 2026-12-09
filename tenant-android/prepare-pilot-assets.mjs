@@ -6,7 +6,11 @@ const slug = process.env.TENANT_SLUG ?? 'ayaan';
 if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) || snapshot.tenant.slug !== slug) {
   throw new Error('Invalid tenant slug or snapshot mismatch');
 }
-const appId = 'com.iftin.tenant.' + slug.replaceAll('-', '_') + '.pilot';
+const production = process.env.NATIVE_PRODUCTION_SIGNING === 'true';
+const appId = production ? String(process.env.NATIVE_APP_ID || '').trim() : 'com.iftin.tenant.' + slug.replaceAll('-', '_') + '.pilot';
+if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(appId) || (production && appId.endsWith('.pilot'))) {
+  throw new Error('Production requires a valid non-pilot Android application ID');
+}
 if (process.env.GITHUB_ENV) {
   const { appendFile } = await import('node:fs/promises');
   const label = String(snapshot.tenant.name || slug).replace(/[\r\n]/g, ' ').trim();
@@ -28,7 +32,7 @@ if (!publicKey.startsWith('sb_publishable_')) {
 }
 
 const { id, name } = snapshot.tenant;
-const playPackageId = (process.env.PILOT_PLAY_PACKAGE_ID || (slug === 'ayaan' ? 'com.iftin.ayaan' : '')).trim();
+const playPackageId = (production ? appId : (process.env.PILOT_PLAY_PACKAGE_ID || (slug === 'ayaan' ? 'com.iftin.ayaan' : ''))).trim();
 if (playPackageId && !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(playPackageId)) {
   throw new Error('Invalid Play Store Android package ID');
 }

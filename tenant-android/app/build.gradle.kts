@@ -1,33 +1,45 @@
 plugins {
-    id("com.android.application") version "8.1.4"
-    id("org.jetbrains.kotlin.android") version "1.9.20"
+    id("com.android.application") version "8.10.1"
+    id("org.jetbrains.kotlin.android") version "2.1.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
 }
+
+val production = System.getenv("NATIVE_PRODUCTION_SIGNING") == "true"
+fun releaseEnv(key: String): String = System.getenv(key)?.takeIf { it.isNotBlank() }
+    ?: error("Missing production signing configuration: $key")
 
 android {
     namespace = "com.iftin.tenant"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = System.getenv("PILOT_APP_ID") ?: "com.iftin.tenant.ayaan.pilot"
         manifestPlaceholders["pilotAppName"] = System.getenv("PILOT_APP_NAME") ?: "Ayaan Data Pilot"
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9
+        versionCode = if (production) releaseEnv("NATIVE_VERSION_CODE").toInt() else (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9)
         minSdk = 23
-        targetSdk = 34
-        versionName = "0.9"
+        targetSdk = 36
+        versionName = if (production) releaseEnv("NATIVE_VERSION_NAME") else "0.9"
     }
 
     sourceSets["main"].assets.srcDir(project.layout.buildDirectory.dir("storefront-assets"))
     sourceSets["main"].res.srcDir(project.layout.buildDirectory.dir("storefront-res"))
+    signingConfigs {
+        if (production) create("production") {
+            storeFile = file(releaseEnv("ANDROID_KEYSTORE_PATH"))
+            storePassword = releaseEnv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = releaseEnv("ANDROID_KEY_ALIAS")
+            keyPassword = releaseEnv("ANDROID_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (production) "production" else "debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
     buildFeatures { compose = true }
-    composeOptions { kotlinCompilerExtensionVersion = "1.5.4" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

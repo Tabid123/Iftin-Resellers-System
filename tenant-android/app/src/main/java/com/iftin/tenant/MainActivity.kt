@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import android.content.SharedPreferences
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -34,6 +36,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -114,6 +117,8 @@ class MainActivity : ComponentActivity() {
                             onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
                         }
                         val signedInPhone = phone
+                        Box(Modifier.fillMaxSize().background(barColor).safeDrawingPadding()) {
+                            Surface(Modifier.fillMaxSize()) {
                         if (signedInPhone == null) {
                             val isHargeisa = usesHargeisaMarket(tenant)
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -125,6 +130,8 @@ class MainActivity : ComponentActivity() {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
                                 { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
                                 signedInPhone, ::loadSupportContacts)
+                        }
+                            }
                         }
                     }
                 }
