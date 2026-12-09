@@ -8,6 +8,10 @@ on:
         required: true
         default: ayaan
         type: string
+      splash_color:
+        description: 'Splash background hex color (e.g. #4A148C)'
+        default: '#FFFFFF'
+        type: string
       play_package_id:
         description: 'Optional Play Store package ID for Qiimey App'
         required: false
@@ -27,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5aaea0ec2256e23a46476eb7b18f1cd5e8b48c06
+          ref: 1c7d3e86f5c48a1fcc82e866cfcd3b2960b84443
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -42,6 +46,7 @@ jobs:
       - name: Package the tenant storefront
         env:
           TENANT_SLUG: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}
+          PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
           PILOT_PLAY_PACKAGE_ID: ${{ inputs.play_package_id }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
