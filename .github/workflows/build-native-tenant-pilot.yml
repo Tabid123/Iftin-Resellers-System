@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b1fc59744e6c21e79dde4a9bf010d4affbce50c6
+          ref: ${{ inputs.tenant_slug == 'kaafiye-market' && 'cd00f31ff6ccbedc1d7e179a7b5f139e57ad9609' || 'b1fc59744e6c21e79dde4a9bf010d4affbce50c6' }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
