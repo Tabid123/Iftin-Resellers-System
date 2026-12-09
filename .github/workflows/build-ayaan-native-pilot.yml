@@ -71,3 +71,30 @@ jobs:
           name: ${{ matrix.tenant }}-native-pilot-aab
           path: tenant-android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+      - name: Exercise production signing with a disposable test key
+        if: ${{ github.event_name == 'push' && matrix.tenant == 'ayaan' }}
+        env:
+          NATIVE_PRODUCTION_SIGNING: 'true'
+          PILOT_APP_ID: com.iftin.native.signingtest
+          NATIVE_VERSION_CODE: '1'
+          NATIVE_VERSION_NAME: '1.0.0-signing-test'
+          ANDROID_KEYSTORE_PASSWORD: disposable-test-only
+          ANDROID_KEY_PASSWORD: disposable-test-only
+          ANDROID_KEY_ALIAS: disposable
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/disposable-native-test.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          keytool -genkeypair -keyalg RSA -keysize 2048 -validity 7 -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD -alias "$ANDROID_KEY_ALIAS" -dname 'CN=Disposable CI Test Key'
+          expected="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')"
+          gradle -p tenant-android :app:assembleRelease :app:bundleRelease --no-daemon
+          apk=tenant-android/app/build/outputs/apk/release/app-release.apk
+          aab=tenant-android/app/build/outputs/bundle/release/app-release.aab
+          apk_cert="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print toupper($2)}')"
+          [[ "$apk_cert" == "$expected" ]]
+          jarsigner -verify "$aab"
+          aab_cert="$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          [[ "$aab_cert" == "$expected" ]]
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.iftin.native.signingtest' versionCode='1'"
+          echo 'APK and AAB signing fingerprints verified. Disposable builds are not uploaded.'
