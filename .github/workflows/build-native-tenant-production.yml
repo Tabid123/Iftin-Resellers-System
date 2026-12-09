@@ -1,0 +1,130 @@
+name: Build native tenant production
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant_slug:
+        description: Tenant slug
+        required: true
+        type: string
+      app_id:
+        description: Exact Android package ID (existing Play app or new app)
+        required: true
+        type: string
+      version_name:
+        description: Release version name
+        required: true
+        type: string
+      version_code:
+        description: Version code greater than existing Play release
+        required: true
+        type: string
+      splash_color:
+        description: Splash background hex color
+        default: '#FFFFFF'
+        type: string
+      signing_profile:
+        description: Existing upload key profile
+        type: choice
+        required: true
+        options: [default, faanoole_play, sharfaan_play]
+      expected_upload_sha256:
+        description: Expected upload certificate SHA-256 fingerprint
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TENANT_SLUG: ${{ inputs.tenant_slug }}
+      NATIVE_APP_ID: ${{ inputs.app_id }}
+      NATIVE_VERSION_NAME: ${{ inputs.version_name }}
+      NATIVE_VERSION_CODE: ${{ inputs.version_code }}
+      NATIVE_PRODUCTION_SIGNING: 'true'
+      PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
+      SIGNING_PROFILE: ${{ inputs.signing_profile }}
+      EXPECTED_UPLOAD_SHA256: ${{ inputs.expected_upload_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 48ca35f0733b384a370fa08554cc455049b3e961
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Validate release identity
+        run: |
+          set -euo pipefail
+          [[ "$TENANT_SLUG" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]]
+          [[ "$NATIVE_APP_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]
+          [[ "$NATIVE_APP_ID" != *.pilot ]]
+          [[ "$NATIVE_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          (( NATIVE_VERSION_CODE <= 2100000000 ))
+          [[ "$NATIVE_VERSION_NAME" =~ ^[A-Za-z0-9._-]+$ ]]
+          case "$SIGNING_PROFILE" in
+            faanoole_play) [[ "$TENANT_SLUG" == faanoole && "$NATIVE_APP_ID" == com.faanoole.app ]];;
+            sharfaan_play) [[ "$TENANT_SLUG" == sharfaan && "$NATIVE_APP_ID" == com.sharfandata.app ]];;
+            default) [[ "$TENANT_SLUG" != faanoole && "$TENANT_SLUG" != sharfaan ]];;
+            *) exit 1;;
+          esac
+      - name: Package tenant storefront
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/generate-tenant-offline-bootstrap.mjs
+          if ! command -v convert >/dev/null || ! command -v rsvg-convert >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
+          fi
+          node tenant-android/prepare-pilot-assets.mjs
+      - name: Verify upload key and build signed APK and AAB
+        env:
+          KEYSTORE_BASE64: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEYSTORE_BASE64 || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEYSTORE_PASSWORD || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEY_ALIAS || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEYSTORE_PASSWORD || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEYSTORE_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            test -n "${!var}" || { echo "::error::Missing signing configuration: $var"; exit 1; }
+          done
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/native-release.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
+          expected="$(printf '%s' "$EXPECTED_UPLOAD_SHA256" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')"
+          [[ "$expected" =~ ^[0-9A-F]{64}$ ]]
+          actual="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')"
+          [[ "$actual" == "$expected" ]] || { echo "::error::Upload certificate does not match the expected fingerprint"; exit 1; }
+          gradle -p tenant-android :app:assembleRelease :app:bundleRelease --no-daemon
+          apk=tenant-android/app/build/outputs/apk/release/app-release.apk
+          aab=tenant-android/app/build/outputs/bundle/release/app-release.aab
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          jarsigner -verify "$aab"
+          apk_cert="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print toupper($2)}')"
+          [[ "$apk_cert" == "$expected" ]]
+          aab_cert="$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          [[ "$aab_cert" == "$expected" ]]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tenant_slug }}-native-production-${{ inputs.version_code }}
+          path: |
+            tenant-android/app/build/outputs/apk/release/app-release.apk
+            tenant-android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
