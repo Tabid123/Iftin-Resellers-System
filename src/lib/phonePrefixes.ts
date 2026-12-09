@@ -43,3 +43,10 @@ export function matchesAllowedPrefix(value: string, allowed: string[]): boolean 
 export function formatPrefixes(allowed: string[]): string {
   return allowed.join(' ama ');
 }
+
+/** Payment sender prefixes are tenant-specific, unlike fixed receiver network rules. */
+export function getPaymentSenderPrefixes(name?: string | null, dbPrefix?: string | null): string[] {
+  const raw = String(dbPrefix ?? '').trim();
+  if (/^\d{2}(?:[\s,]+\d{2})*$/.test(raw)) return Array.from(new Set(raw.split(/[\s,]+/)));
+  return getAllowedPrefixes(name);
+}

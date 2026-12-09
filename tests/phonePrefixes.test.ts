@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getAllowedPrefixes, matchesAllowedPrefix, formatPrefixes } from '@/lib/phonePrefixes';
+import { getAllowedPrefixes, getPaymentSenderPrefixes, matchesAllowedPrefix, formatPrefixes } from '@/lib/phonePrefixes';
 
 describe('Somlink receiver number validation shared by all tenants', () => {
   it('allows only prefix 64 even with legacy tenant settings', () => {
@@ -17,5 +17,16 @@ describe('Somlink receiver number validation shared by all tenants', () => {
     expect(getAllowedPrefixes('Somnet')).toEqual(['68']);
     expect(getAllowedPrefixes('Telesom')).toEqual(['63']);
     expect(getAllowedPrefixes('Amtel')).toEqual(['71']);
+  });
+});
+
+describe('tenant payment sender prefixes', () => {
+  it('honors one or multiple tenant-configured prefixes independently of receiver rules', () => {
+    expect(getPaymentSenderPrefixes('ZAAD', '65')).toEqual(['65']);
+    expect(getPaymentSenderPrefixes('ZAAD', '63, 65,63')).toEqual(['63','65']);
+    expect(matchesAllowedPrefix('650000000', getPaymentSenderPrefixes('ZAAD', '63,65'))).toBe(true);
+    expect(matchesAllowedPrefix('610000000', getPaymentSenderPrefixes('ZAAD', '63,65'))).toBe(false);
+    expect(getPaymentSenderPrefixes('Hormuud', '*712*')).toEqual(['61','77']);
+    expect(getPaymentSenderPrefixes('Somtel', null)).toEqual(['62']);
   });
 });

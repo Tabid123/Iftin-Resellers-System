@@ -29,7 +29,7 @@ import {
   type IftinIntent,
 } from '@/lib/iftinIntent';
 import { Capacitor } from '@capacitor/core';
-import { getAllowedPrefixes, matchesAllowedPrefix, formatPrefixes } from '@/lib/phonePrefixes';
+import { getAllowedPrefixes, getPaymentSenderPrefixes, matchesAllowedPrefix, formatPrefixes } from '@/lib/phonePrefixes';
 import CachedImage from '@/components/CachedImage';
 import DiscoverySearchOverlay from '@/components/ussd/DiscoverySearchOverlay';
 import { localizeImage } from '@/lib/localImages';
@@ -338,7 +338,7 @@ const PaymentProviders = () => {
     if (selectedPayment) {
       const prefix = isWaafiProvider(selectedPayment)
         ? ''
-        : getAllowedPrefixes(selectedPayment.provider_name)[0] ?? '';
+        : getPaymentSenderPrefixes(selectedPayment.provider_name, selectedPayment.prefix_code)[0] ?? '';
       setPaymentProviderPrefix(prefix);
       if (!offlineSenderRef.current) setPaymentNumber(prefix);
     }
@@ -350,7 +350,7 @@ const PaymentProviders = () => {
     setPaymentNumber(value);
     const selectedPayment = paymentProviders.find(p => p.id === selectedProvider);
     const paymentProviderName = selectedPayment?.provider_name ?? '';
-    const allowed = isWaafiProvider(selectedPayment) ? [] : getAllowedPrefixes(paymentProviderName);
+    const allowed = isWaafiProvider(selectedPayment) ? [] : getPaymentSenderPrefixes(paymentProviderName, selectedPayment?.prefix_code);
     if (value.length >= 2 && !matchesAllowedPrefix(value, allowed)) {
       setPaymentNumberError(`Fadlan gali lambarka ${paymentProviderName} (${formatPrefixes(allowed)})`);
     } else setPaymentNumberError('');
@@ -421,7 +421,7 @@ const PaymentProviders = () => {
 
     const selectedPayment = paymentProviders.find(p => p.id === selectedProvider);
     const paymentProviderName = selectedPayment?.provider_name ?? '';
-    const allowedPayment = isWaafiProvider(selectedPayment) ? [] : getAllowedPrefixes(paymentProviderName);
+    const allowedPayment = isWaafiProvider(selectedPayment) ? [] : getPaymentSenderPrefixes(paymentProviderName, selectedPayment?.prefix_code);
     if (!matchesAllowedPrefix(paymentNumber, allowedPayment)) {
       setPaymentNumberError(`Fadlan gali lambarka ${paymentProviderName} (${formatPrefixes(allowedPayment)})`);
       return;
