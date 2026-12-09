@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1c7d3e86f5c48a1fcc82e866cfcd3b2960b84443
+          ref: deb9a20ee6188bf9a22a2ab2c06c13fc0e970c9a
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -60,10 +60,15 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: ayaan-pilot-debug-key-v1
-      - name: Build optimized test APK
-        run: bash android-app/gradlew -p tenant-android :app:assembleRelease
+      - name: Build optimized test APK and AAB (pilot signing)
+        run: bash android-app/gradlew -p tenant-android :app:assembleRelease :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}-native-pilot
           path: tenant-android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}-native-pilot-aab
+          path: tenant-android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
