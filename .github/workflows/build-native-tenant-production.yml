@@ -94,12 +94,35 @@ jobs:
           node tenant-android/prepare-pilot-assets.mjs
       - name: Verify upload key and build signed APK and AAB
         env:
-          KEYSTORE_BASE64: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEYSTORE_BASE64 || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEYSTORE_PASSWORD || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEY_ALIAS || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ inputs.signing_profile == 'faanoole_play' && secrets.FAANOOLE_PLAY_KEYSTORE_PASSWORD || inputs.signing_profile == 'sharfaan_play' && secrets.SHARFAAN_PLAY_KEYSTORE_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
+          DEFAULT_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          DEFAULT_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DEFAULT_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DEFAULT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FAANOOLE_KEYSTORE: ${{ secrets.FAANOOLE_PLAY_KEYSTORE_BASE64 }}
+          FAANOOLE_STORE_PASSWORD: ${{ secrets.FAANOOLE_PLAY_KEYSTORE_PASSWORD }}
+          FAANOOLE_ALIAS: ${{ secrets.FAANOOLE_PLAY_KEY_ALIAS }}
+          SHARFAAN_KEYSTORE: ${{ secrets.SHARFAAN_PLAY_KEYSTORE_BASE64 }}
+          SHARFAAN_STORE_PASSWORD: ${{ secrets.SHARFAAN_PLAY_KEYSTORE_PASSWORD }}
+          SHARFAAN_ALIAS: ${{ secrets.SHARFAAN_PLAY_KEY_ALIAS }}
         run: |
           set -euo pipefail
+          export LC_ALL=C
+          case "$SIGNING_PROFILE" in
+            default)
+              KEYSTORE_BASE64="$DEFAULT_KEYSTORE"
+              export ANDROID_KEYSTORE_PASSWORD="$DEFAULT_STORE_PASSWORD" ANDROID_KEY_ALIAS="$DEFAULT_ALIAS" ANDROID_KEY_PASSWORD="$DEFAULT_KEY_PASSWORD"
+              ;;
+            faanoole_play)
+              KEYSTORE_BASE64="$FAANOOLE_KEYSTORE"
+              export ANDROID_KEYSTORE_PASSWORD="$FAANOOLE_STORE_PASSWORD" ANDROID_KEY_ALIAS="$FAANOOLE_ALIAS" ANDROID_KEY_PASSWORD="$FAANOOLE_STORE_PASSWORD"
+              ;;
+            sharfaan_play)
+              KEYSTORE_BASE64="$SHARFAAN_KEYSTORE"
+              export ANDROID_KEYSTORE_PASSWORD="$SHARFAAN_STORE_PASSWORD" ANDROID_KEY_ALIAS="$SHARFAAN_ALIAS" ANDROID_KEY_PASSWORD="$SHARFAAN_STORE_PASSWORD"
+              ;;
+            *) exit 1;;
+          esac
+          unset DEFAULT_KEYSTORE DEFAULT_STORE_PASSWORD DEFAULT_ALIAS DEFAULT_KEY_PASSWORD FAANOOLE_KEYSTORE FAANOOLE_STORE_PASSWORD FAANOOLE_ALIAS SHARFAAN_KEYSTORE SHARFAAN_STORE_PASSWORD SHARFAAN_ALIAS
           for var in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             test -n "${!var}" || { echo "::error::Missing signing configuration: $var"; exit 1; }
           done
