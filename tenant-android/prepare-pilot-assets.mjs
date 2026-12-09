@@ -53,24 +53,6 @@ await cp('public/storage/payment-logos', output + '/payment-logos', { recursive:
 
 await cp('public/iftin-digital-solutions-logo.png', output + '/iftin-digital-solutions-logo.png');
 
-if (slug === 'ayaan') {
-  const logo = snapshot.tenant.logo_url;
-  const loginLogo = output + '/ayaan-login-logo.png';
-  if (!logo?.startsWith('/offline-assets/tenant-bootstrap/')) {
-    // The tenant record can omit a logo. Use the published logo for com.iftin.ayaan.
-    const playIcon = 'https://play-lh.googleusercontent.com/pRGar7KZ8BX3b0kbZ_eMBnyT9qqrKXZ3u7SK5FR4RWfn0t5C2eBrH_pgGmu171n6yyVoq655_LM6t8NXhJTptUU=w384-h384';
-    const response = await fetch(playIcon, { signal: AbortSignal.timeout(15000) });
-    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) {
-      throw new Error('Unable to download the published Ayaan Data logo');
-    }
-    await writeFile(loginLogo, new Uint8Array(await response.arrayBuffer()));
-  } else if (logo.toLowerCase().endsWith('.svg')) {
-    execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', loginLogo, 'public' + logo]);
-  } else {
-    await cp('public' + logo, loginLogo);
-  }
-}
-
 await cp('src/assets/somalia-flag-hq.png', output + '/somalia-flag-hq.png');
 
 await cp('tenant-android/assets/iftin-profile-logo.webp', output + '/iftin-profile-logo.webp');
@@ -79,17 +61,32 @@ const iconDir = 'tenant-android/app/build/storefront-res/drawable-xxxhdpi';
 await mkdir(iconDir, { recursive: true });
 const logo = snapshot.tenant.logo_url || '';
 const dataLogo = /^data:image\/(?:png|jpe?g|webp);base64,(.+)$/i.exec(logo);
-let iconSource = slug === 'ayaan' ? output + '/ayaan-login-logo.png' : 'public/iftin-resellers-favicon.png';
-if (slug !== 'ayaan' && dataLogo) {
+let iconSource;
+if (dataLogo) {
   iconSource = output + '/../tenant-launcher-image';
   await writeFile(iconSource, Buffer.from(dataLogo[1], 'base64'));
-} else if (slug !== 'ayaan' && logo.startsWith('/offline-assets/tenant-bootstrap/')) {
+} else if (logo.startsWith('/offline-assets/tenant-bootstrap/')) {
   iconSource = 'public' + logo;
-  if (logo.toLowerCase().endsWith('.svg')) {
-    const rendered = output + '/../tenant-launcher-svg.png';
-    execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', rendered, iconSource]);
-    iconSource = rendered;
-  }
+} else if (logo && /^https?:\/\//i.test(logo)) {
+  const response = await fetch(logo, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error('Could not load configured tenant logo');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error('Invalid tenant logo size');
+  iconSource = output + '/../tenant-launcher-image' + (response.headers.get('content-type').includes('svg') ? '.svg' : '.img');
+  await writeFile(iconSource, bytes);
+} else if (!logo && slug === 'ayaan') {
+  // Only the Ayaan tenant may use its own published fallback, never another tenant.
+  const response = await fetch('https://play-lh.googleusercontent.com/pRGar7KZ8BX3b0kbZ_eMBnyT9qqrKXZ3u7SK5FR4RWfn0t5C2eBrH_pgGmu171n6yyVoq655_LM6t8NXhJTptUU=w384-h384', { signal: AbortSignal.timeout(15000) });
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error('Ayaan tenant logo is not configured');
+  iconSource = output + '/../tenant-launcher-image.png';
+  await writeFile(iconSource, Buffer.from(await response.arrayBuffer()));
+} else {
+  throw new Error('Set a tenant logo before building; refusing to use a different brand');
+}
+if (iconSource.toLowerCase().endsWith('.svg')) {
+  const rendered = output + '/../tenant-launcher-svg.png';
+  execFileSync('rsvg-convert', ['--width', '384', '--height', '384', '--keep-aspect-ratio', '--output', rendered, iconSource]);
+  iconSource = rendered;
 }
 execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center', '-extent', '384x384', output + '/tenant-login-logo.png']);
 execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none', '-gravity', 'center', '-extent', '192x192', iconDir + '/tenant_launcher.png']);
@@ -102,6 +99,9 @@ const resourceValues = 'tenant-android/app/build/storefront-res/values';
 await mkdir(resourceValues, { recursive: true });
 await writeFile(resourceValues + '/tenant_splash.xml',
   `<resources><color name="tenant_splash_background">${splashColor}</color></resources>\n`);
-// Android 12 masks the system splash icon. Fit the logo inside its safe area.
-execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center',
-  '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
+// Circular badge, with a fitted logo and transparent safe area for Android 12+.
+const badge = output + '/../tenant-splash-badge.png';
+execFileSync('convert', [iconSource, '-resize', '270x270', '-background', 'white', '-alpha', 'remove', '-alpha', 'off', '-gravity', 'center', '-extent', '384x384',
+  '(', '-size', '384x384', 'xc:none', '-fill', 'white', '-draw', 'circle 192,192 192,1', ')',
+  '-alpha', 'set', '-compose', 'DstIn', '-composite', badge]);
+execFileSync('convert', [badge, '-background', 'none', '-gravity', 'center', '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);

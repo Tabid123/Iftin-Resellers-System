@@ -166,8 +166,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             OutlinedTextField(
                 phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) },
                 placeholder = { Text(phoneExample) }, prefix = { Text("🇸🇴 +252  ") },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                shape = RoundedCornerShape(14.dp), colors = premiumFieldColors(primary),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
             Button(enabled = phone.length == 9, onClick = ::newCode, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Login") }
@@ -181,7 +181,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             }
             OutlinedTextField(
                 input, { input = it.filter { digit -> digit in '0'..'9' }.take(4) },
-                label = { Text("Koodhka xaqiijinta") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Koodhka xaqiijinta") }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                shape = RoundedCornerShape(14.dp), colors = premiumFieldColors(primary),
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
             Button(enabled = input.length == 4, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), onClick = {
@@ -216,10 +217,10 @@ internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ay
         Text("Mahadsanid!", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         OutlinedTextField(sender, { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
             label = { Text("Lambarka lacagta diraayo") }, prefix = { Text("+252") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), singleLine = true, shape = RoundedCornerShape(14.dp), colors = premiumFieldColors(primary), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
         OutlinedTextField(receiver, { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) },
             label = { Text("Lambarka xirmada helaayo") }, prefix = { Text("+252") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), singleLine = true, shape = RoundedCornerShape(14.dp), colors = premiumFieldColors(primary), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
         Button(enabled = sender.length == 9 && receiver.length == 9, onClick = ::saveNumbers, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
         TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip →") }
     }
@@ -379,26 +380,8 @@ private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: St
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Geli lambarka telefoonkaaga", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val shape = RoundedCornerShape(12.dp)
-                    Row(
-                        Modifier.height(52.dp).border(1.dp, border, shape).padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StorefrontImage("", Modifier.size(26.dp, 18.dp).clip(RoundedCornerShape(3.dp)),
-                            fallback = "somalia-flag-hq.png")
-                        Text("+252", fontSize = 16.sp, color = ink, fontWeight = FontWeight.Medium)
-                    }
-                    OutlinedTextField(
-                        value = phone, onValueChange = { changePhone(it); showPhoneError = false },
-                        modifier = Modifier.weight(1f), shape = shape, singleLine = true,
-                        placeholder = { Text(phoneExample, color = Color(0xFF566078)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
-                        isError = showPhoneError
-                    )
-                }
+                PremiumPhoneField("", phone, phoneExample, { changePhone(it); showPhoneError = false },
+                    blue, isError = showPhoneError)
                 if (showPhoneError) Text(if (kaafiye) "Geli 9 tiro oo ku bilaabma 63 ama 65." else "Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 Button(
                     onClick = { if (validPilotPhone(phone, kaafiye)) onLogin() else showPhoneError = true },
@@ -457,8 +440,8 @@ private fun AyaanVerification(
                                 repeat(4) { index ->
                                     val digit = input.getOrNull(index)?.toString().orEmpty()
                                     val active = codeFocused && index == input.length.coerceAtMost(3)
-                                    Box(Modifier.size(44.dp).clip(shape)
-                                        .background(if (active) blue.copy(alpha = .08f) else Color.Transparent)
+                                    Box(Modifier.size(52.dp).clip(shape)
+                                        .background(if (active) blue.copy(alpha = .08f) else Color(0xFFF8FAFC))
                                         .border(if (active) 2.dp else 1.dp, if (active) blue else border, shape),
                                         contentAlignment = Alignment.Center) {
                                         if (active && digit.isEmpty()) Box(Modifier.width(2.dp).height(21.dp).background(blue))
@@ -604,21 +587,8 @@ private fun OfflineStep(number: String, title: String, active: Boolean, blue: Co
 
 @Composable
 private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit, example: String, blue: Color) {
-    val shape = RoundedCornerShape(12.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            singleLine = true, shape = shape, placeholder = { Text(example, color = AyaanInk.copy(alpha = .65f)) },
-            leadingIcon = {
-                Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StorefrontImage("", Modifier.size(22.dp, 15.dp).clip(RoundedCornerShape(3.dp)), fallback = "somalia-flag-hq.png")
-                    Text("+252", color = AyaanInk, fontWeight = FontWeight.Medium)
-                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(AyaanBorder))
-                }
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = AyaanBorder))
-    }
+    PremiumPhoneField(label, value, example, onChange, blue,
+        modifier = Modifier.semantics { contentDescription = label })
 }
 
 private fun validPilotPhone(phone: String, kaafiye: Boolean): Boolean =

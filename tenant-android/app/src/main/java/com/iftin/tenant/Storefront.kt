@@ -362,39 +362,60 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     val tenant = catalog.getJSONObject("tenant")
     val isHargeisa = usesHargeisaMarket(tenant)
     val kaafiye = tenant.optString("slug") == "kaafiye-market"
-    var methods by remember(tenant, offline) { mutableStateOf(emptyList<JSONObject>()) }
-    var loading by remember(tenant, offline) { mutableStateOf(true) }
-    var failed by remember(tenant, offline) { mutableStateOf(false) }
+    val tenantId = tenant.getString("id")
+    val context = LocalContext.current
+    val cache = remember(tenantId) { context.getSharedPreferences("native-payment-methods", android.content.Context.MODE_PRIVATE) }
+    val initialMethods = remember(tenantId) {
+        val saved = cache.getString(tenantId, null)?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }
+        (saved ?: catalog.optJSONArray("paymentProviders")).rows()
+    }
+    var methods by remember(tenantId) { mutableStateOf(initialMethods) }
+    var loading by remember(tenantId, offline) { mutableStateOf(!offline) }
+    var failed by remember(tenantId, offline) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tenant.getString("id"), offline, retry) {
-        loading = true
+    LaunchedEffect(tenantId, offline, retry) {
         failed = false
+        if (offline) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
         try {
-            methods = withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
+            val fresh = withContext(Dispatchers.IO) {
+                val rows = loadPayments(tenant)
+                cache.edit().putString(tenantId, rows.toString()).apply()
+                rows.rows()
+            }
+            val oldById = methods.associateBy { it.optString("id") }
+            methods = fresh.map { method ->
+                val oldLogo = oldById[method.optString("id")]?.optString("provider_logo").orEmpty()
+                if (oldLogo.startsWith("/offline-assets/") && method.optString("provider_logo").isNotBlank()) {
+                    JSONObject(method.toString()).put("provider_logo", oldLogo)
+                } else method
+            }
         } catch (_: java.io.IOException) {
-            if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
+            failed = true
         } catch (_: org.json.JSONException) {
-            if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
+            failed = true
         } finally {
             loading = false
         }
     }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
     val selected = methods.firstOrNull { it.optString("id") == methodId && (!offline || !it.optBoolean("is_waafipay")) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (loading) CircularProgressIndicator()
+        if (loading && methods.isEmpty()) repeat(3) { PaymentMethodSkeleton() }
         if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
-        if (!loading && !failed) methods.forEach { method ->
+        methods.forEach { method ->
             val id = method.optString("id")
             val name = method.optString("provider_name")
             val shape = RoundedCornerShape(16.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(Color.White)
-                    .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { message = ""; methodId = id }.padding(16.dp),
+                    .clickable(enabled = (!offline || !method.optBoolean("is_waafipay")) && !failed) { message = ""; methodId = id }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
@@ -416,7 +437,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             (!kaafiye || sender.startsWith("6"))
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
             else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
-        val canContinue = validSender && validReceiver
+        val canContinue = validSender && validReceiver && (offline || (!loading && !failed))
         val receiverFocus = remember { FocusRequester() }
         val close: () -> Unit = {
             if (!busy) {
@@ -469,9 +490,9 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 val maxDialogHeight = maxHeight * .9f
                 Surface(
                     modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
-                    shape = RoundedCornerShape(16.dp), color = Color.White
+                    shape = RoundedCornerShape(24.dp), color = Color.White
                 ) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(if (review) "XAQIIJIN IIBSI" else selected.optString("provider_name"),
                             Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
@@ -500,26 +521,27 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 }) { Text("Copy") }
                             }
                         } else {
-                            CheckoutPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
-                                { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
+                            PremiumPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
+                                { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, brand, ImeAction.Next,
                                 KeyboardActions(onNext = { receiverFocus.requestFocus() }))
                             val receiverExample = if (isAdsl) "1XXXXXX" else if (isHargeisa) "65XXXXXXX" else "XXXXXXXXX"
-                            CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
+                            PremiumPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
-                                ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
+                                brand, ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus))
                         }
                         if (!review && sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
                             Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
                         }
+                        if (!offline && loading) Text("Xogta lacag-bixinta waa la cusbooneysiinayaa…", color = Color(0xFF64748B), fontSize = 12.sp)
                         if (message.isNotBlank()) Text(message, fontSize = 14.sp)
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (review) 12.dp else 8.dp)) {
-                            val shape = RoundedCornerShape(6.dp)
-                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, modifier = Modifier.weight(1f)) {
+                            val shape = RoundedCornerShape(12.dp)
+                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                                 Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
                             }
-                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, modifier = Modifier.weight(1f),
+                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else themeColor(tenant.optString("primary_color"), brand),
                                     contentColor = Color.White)) {
                                 Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",
@@ -534,21 +556,46 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
 }
 
 @Composable
-private fun CheckoutPhoneField(label: String, phone: String, example: String, onChange: (String) -> Unit,
-    imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val shape = RoundedCornerShape(6.dp)
-            Row(Modifier.height(40.dp).clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
-                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StorefrontImage("", Modifier.size(24.dp, 16.dp), fallback = "somalia-flag-hq.png")
-                Text("+252", fontSize = 14.sp)
-            }
-            OutlinedTextField(phone, onChange, modifier = Modifier.weight(1f).then(modifier), singleLine = true, shape = shape,
-                placeholder = { Text(example) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
-                keyboardActions = actions, colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF0099FF)))
+private fun PaymentMethodSkeleton() {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(64.dp, 48.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE9EDF3)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.fillMaxWidth(.72f).height(13.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFE9EDF3)))
+            Box(Modifier.fillMaxWidth(.45f).height(9.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFF1F4F8)))
         }
+        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFE9EDF3)))
+    }
+}
+
+@Composable
+internal fun premiumFieldColors(brand: Color) = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = brand, unfocusedBorderColor = Color(0xFFDCE3ED),
+    focusedContainerColor = Color.White, unfocusedContainerColor = Color(0xFFF8FAFC),
+    focusedTextColor = Color(0xFF172033), unfocusedTextColor = Color(0xFF172033),
+    cursorColor = brand, focusedPlaceholderColor = Color(0xFF94A3B8),
+    unfocusedPlaceholderColor = Color(0xFF94A3B8))
+
+@Composable
+internal fun PremiumPhoneField(label: String, phone: String, example: String, onChange: (String) -> Unit,
+    brand: Color, imeAction: ImeAction = ImeAction.Done, actions: KeyboardActions = KeyboardActions.Default,
+    modifier: Modifier = Modifier, isError: Boolean = false) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (label.isNotBlank()) Text(label, color = Color(0xFF263247), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(phone, onChange, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+            singleLine = true, shape = RoundedCornerShape(14.dp), isError = isError,
+            textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
+            placeholder = { Text(example, fontSize = 15.sp) },
+            leadingIcon = {
+                Row(Modifier.padding(start = 12.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    StorefrontImage("", Modifier.size(25.dp, 17.dp).clip(RoundedCornerShape(3.dp)), fallback = "somalia-flag-hq.png")
+                    Text("+252", color = Color(0xFF344154), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFFDCE3ED)))
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
+            keyboardActions = actions, colors = premiumFieldColors(brand))
     }
 }
 
