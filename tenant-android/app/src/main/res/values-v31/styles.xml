@@ -1,6 +1,6 @@
 <resources>
     <style name="TenantLaunchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowSplashScreenBackground">@android:color/white</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/tenant_launcher</item>
+        <item name="android:windowSplashScreenBackground">@color/tenant_splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/tenant_splash_logo</item>
     </style>
 </resources>

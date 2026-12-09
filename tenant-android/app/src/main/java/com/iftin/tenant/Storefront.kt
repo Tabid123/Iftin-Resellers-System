@@ -1,5 +1,13 @@
 package com.iftin.tenant
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import android.graphics.BitmapFactory
 import android.content.res.AssetManager
 import android.util.LruCache
@@ -386,7 +394,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             val shape = RoundedCornerShape(16.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(Color.White)
-                    .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { methodId = id }.padding(16.dp),
+                    .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { message = ""; methodId = id }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
@@ -401,45 +409,18 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "sender") else "") }
         var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else "") }
         var review by rememberSaveable(methodId) { mutableStateOf(false) }
-        AlertDialog(
-            containerColor = Color.White,
-            shape = RoundedCornerShape(16.dp),
-            onDismissRequest = { if (!busy) { if (review) review = false else methodId = null } },
-            title = { Text(if (review) "XAQIIJIN IIBSI" else selected.optString("provider_name"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = if (review) FontWeight.Bold else FontWeight.Medium, fontSize = if (review) 20.sp else 18.sp) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (review) {
-                        PackageCard(pack, brand, usesShillings)
-                        CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender)
-                        CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver)
-                    } else {
-                    Text("Gali Lambarka aad lacagta ka direyso", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🇸🇴  +252", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp, vertical = 10.dp), fontSize = 14.sp)
-                    OutlinedTextField(
-                        value = sender, onValueChange = { sender = it.filter { char -> char in '0'..'9' }.take(9) },
-                        placeholder = { Text("XXXXXXXXX") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(6.dp)
-                    )
-                    }
-                    Text("Gali Lambarka xirmada lagu shubaayo", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("🇸🇴  +252", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp, vertical = 10.dp), fontSize = 14.sp)
-                    OutlinedTextField(
-                        value = receiver, onValueChange = { receiver = it.filter { char -> char in '0'..'9' }.take(9) },
-                        placeholder = { Text("XXXXXXXXX") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(6.dp)
-                    )
-                    }
-                    }
-                    if (message.isNotBlank()) Text(message)
-                }
-            },
-            dismissButton = { OutlinedButton(enabled = !busy, onClick = { if (review) review = false else methodId = null }) { Text(if (review) "Dib u noqo" else "Cancel") } },
-            confirmButton = { Button(enabled = !busy && sender.length == 9 &&
-                (if (kaafiye) sender.startsWith("63") && receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9), onClick = {
+        val validNumbers = sender.length == 9 &&
+            (if (kaafiye) sender.startsWith("63") && receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9)
+        val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
+        val canContinue = validNumbers && (!isAdsl || receiver.length == 7 && receiver.startsWith("1"))
+        val receiverFocus = remember { FocusRequester() }
+        val close: () -> Unit = {
+            if (!busy) {
+                message = ""
+                if (review) review = false else methodId = null
+            }
+        }
+        val proceed: () -> Unit = {
                 if (!review) {
                     review = true
                 } else if (!busy) {
@@ -477,17 +458,113 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         } finally { busy = false }
                     }
                 }
-            }) { Text(if (busy) "Sug…" else if (review) "Xaqiiji" else "Pay Now") } }
-        )
+        }
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {
+                val maxDialogHeight = maxHeight * .9f
+                Surface(
+                    modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
+                    shape = RoundedCornerShape(16.dp), color = Color.White
+                ) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(if (review) "XAQIIJIN IIBSI" else selected.optString("provider_name"),
+                            Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                            fontWeight = if (review) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = if (review) 20.sp else 18.sp)
+                        if (review) {
+                            PackageCard(pack, brand, usesShillings, checkoutSummary = true)
+                            CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand)
+                            CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand)
+                            val amount = pack.optDouble("selling_price")
+                            val price = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
+                                else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
+                            Text("Ma hubtaa inaad $price ka dirtid $sender?",
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFDC2626)).padding(12.dp),
+                                color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            val previewDial = if (kaafiye || selected.optBoolean("is_waafipay")) null else
+                                pack.optString("selling_price").toBigDecimalOrNull()?.let { runCatching { buildNativeDial(selected, it) }.getOrNull() }
+                            if (previewDial != null) Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(previewDial, Modifier.weight(1f), color = brand, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                TextButton(onClick = {
+                                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("USSD", previewDial))
+                                }) { Text("Copy") }
+                            }
+                        } else {
+                            val senderPrefix = if (kaafiye) "63" else selected.optString("prefix_code").takeIf { it.matches(Regex("[0-9]{2}")) }.orEmpty()
+                            CheckoutPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
+                                { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
+                                KeyboardActions(onNext = { receiverFocus.requestFocus() }))
+                            val receiverExample = if (isAdsl) "1XXXXXX" else if (kaafiye) "65XXXXXXX" else "XXXXXXXXX"
+                            CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
+                                receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
+                                ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
+                                Modifier.focusRequester(receiverFocus))
+                        }
+                        if (message.isNotBlank()) Text(message, fontSize = 14.sp)
+                        Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (review) 12.dp else 8.dp)) {
+                            val shape = RoundedCornerShape(6.dp)
+                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, modifier = Modifier.weight(1f)) {
+                                Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
+                            }
+                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else themeColor(tenant.optString("primary_color"), brand),
+                                    contentColor = Color.White)) {
+                                Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",
+                                    fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun CheckoutNumber(label: String, phone: String) {
+private fun CheckoutPhoneField(label: String, phone: String, example: String, onChange: (String) -> Unit,
+    imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shape = RoundedCornerShape(6.dp)
+            Row(Modifier.height(40.dp).clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StorefrontImage("", Modifier.size(24.dp, 16.dp), fallback = "somalia-flag-hq.png")
+                Text("+252", fontSize = 14.sp)
+            }
+            OutlinedTextField(phone, onChange, modifier = Modifier.weight(1f).then(modifier), singleLine = true, shape = shape,
+                placeholder = { Text(example) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
+                keyboardActions = actions, colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFF0099FF)))
+        }
+    }
+}
+
+@Composable
+private fun CheckoutNumber(label: String, phone: String, primary: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, color = Color(0xFF625E6B), fontSize = 12.sp)
-        Text("+252-$phone", Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFFF4F2F6)).padding(12.dp), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        val network = when (phone.take(2)) {
+            "61", "77" -> "Hormuud"
+            "62", "65" -> "Somtel"
+            "63" -> "Zaad"
+            "64" -> "Somlink"
+            "68" -> "Somnet"
+            "71" -> "Amtel"
+            else -> ""
+        }
+        val shape = RoundedCornerShape(8.dp)
+        Row(Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
+            .padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StorefrontImage("", Modifier.size(40.dp), fallback = if (network == "Zaad") paymentLogo(network) else providerLogo(network),
+                emptyIcon = Icons.Outlined.Smartphone, iconTint = primary)
+            Text("+252-$phone", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
     }
 }
 
@@ -507,7 +584,7 @@ private fun PackageDetail(icon: ImageVector, value: String, brand: Color, detail
 }
 
 @Composable
-private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, onBuy: (() -> Unit)? = null) {
+private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, onBuy: (() -> Unit)? = null) {
     val detailColor = Color(0xFF625E6B)
     Column(
         Modifier.fillMaxWidth().border(1.dp, Color(0xFFE7E2EC), RoundedCornerShape(12.dp))
@@ -525,7 +602,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
-        PackageDetail(Icons.Outlined.Smartphone, pack.optString("connection_type_label").takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
+        PackageDetail(Icons.Outlined.Smartphone, pack.optString("connection_type_label").takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
         PackageDetail(Icons.Outlined.Schedule, pack.optString("validity_days"), brand, detailColor)
         if (onBuy != null) Button(
             onClick = onBuy,

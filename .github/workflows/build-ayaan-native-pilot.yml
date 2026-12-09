@@ -8,6 +8,10 @@ on:
         required: true
         default: ayaan
         type: string
+      splash_color:
+        description: 'Splash background hex color'
+        default: '#FFFFFF'
+        type: string
   push:
     branches: [feat/native-tenant-ayaan, fix/kaafiye-native-ayaan-parity]
     paths:
@@ -39,6 +43,7 @@ jobs:
       - name: Package the tenant storefront
         env:
           TENANT_SLUG: ${{ matrix.tenant }}
+          PILOT_SPLASH_COLOR: ${{ inputs.splash_color || '#4A148C' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |

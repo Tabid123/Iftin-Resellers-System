@@ -88,3 +88,15 @@ if (slug !== 'ayaan' && dataLogo) {
   }
 }
 execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none', '-gravity', 'center', '-extent', '192x192', iconDir + '/tenant_launcher.png']);
+
+const splashColor = (process.env.PILOT_SPLASH_COLOR || '#FFFFFF').trim();
+if (!/^#[0-9a-f]{6}$/i.test(splashColor)) {
+  throw new Error('splash_color must be a hex color such as #4A148C');
+}
+const resourceValues = 'tenant-android/app/build/storefront-res/values';
+await mkdir(resourceValues, { recursive: true });
+await writeFile(resourceValues + '/tenant_splash.xml',
+  `<resources><color name="tenant_splash_background">${splashColor}</color></resources>\n`);
+// Android 12 masks the system splash icon. Fit the logo inside its safe area.
+execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center',
+  '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
