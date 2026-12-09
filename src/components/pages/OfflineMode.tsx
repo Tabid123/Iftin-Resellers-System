@@ -7,6 +7,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { getTenantId } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useConnectivity } from '@/contexts/ConnectivityContext';
+import { isValidKaafiyeLoginPhone, KAAFIYE_LOGIN_PREFIX_HELP } from '@/lib/loginPhone';
 import { saveOfflineRegistration } from '@/lib/offlineRegistration';
 import { useTenant } from '@/contexts/TenantContext';
 import somaliaFlag from '@/assets/somalia-flag-hq.png';
@@ -31,6 +32,10 @@ const allProviderMap: {
   '62': { id: 'somtel', name: 'Somtel', logo: somtelLogo },
   '71': { id: 'amtel', name: 'Amtel', logo: amtelLogo },
   '64': { id: 'somlink', name: 'Somlink', logo: somlinkLogo }
+};
+
+const kaafiyeProviderIcons: Record<string, { name: string; logo: string }> = {
+  '65': { name: 'Somtel', logo: somtelLogo },
 };
 
 // Sender phone only supports Hormuud (61, 77) and Somnet (68)
@@ -62,6 +67,8 @@ const OfflineMode = () => {
   const { isReallyOnline } = useConnectivity();
   const t = useTenant();
   const tenant = t.status === 'ready' || t.status === 'suspended' ? t.tenant : null;
+  const isKaafiye = tenant?.slug === 'kaafiye-market';
+  const prefixHint = `Prefix-yada la oggol yahay: ${KAAFIYE_LOGIN_PREFIX_HELP}`;
   const brandLogo = tenant?.logo_url || (import.meta.env.VITE_TENANT_LOGO_URL as string | undefined) || null;
   const brandName = tenant?.name || (import.meta.env.VITE_TENANT_NAME as string) || 'App';
   const [senderPhone, setSenderPhone] = useState('');
@@ -69,8 +76,15 @@ const OfflineMode = () => {
   const [senderError, setSenderError] = useState(false);
   const [receiverError, setReceiverError] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
-  const [detectedProvider, setDetectedProvider] = useState<{ id: string; name: string; logo: string } | null>(null);
-  const [detectedSenderProvider, setDetectedSenderProvider] = useState<{ id: string; name: string; logo: string } | null>(null);
+  const detectedProvider = isKaafiye
+    ? kaafiyeProviderIcons[receiverPhone.slice(0, 2)] ?? null
+    : detectReceiverProvider(receiverPhone);
+  const detectedSenderProvider = isKaafiye
+    ? kaafiyeProviderIcons[senderPhone.slice(0, 2)] ?? null
+    : detectSenderProvider(senderPhone);
+  const receiverProviderName = isKaafiye && receiverPhone.startsWith('63')
+    ? 'Telesom'
+    : detectedProvider?.name;
   const savedSenderPhone = readStorefrontSessionValue('offlineSenderPhone') || '';
   const savedReceiverPhone = readStorefrontSessionValue('offlineReceiverPhone') || '';
 
@@ -87,29 +101,23 @@ const OfflineMode = () => {
   }, []);
 
   useEffect(() => {
-    setDetectedProvider(detectReceiverProvider(receiverPhone));
     if (receiverPhone.length > 0) setReceiverError(false);
   }, [receiverPhone]);
 
   useEffect(() => {
-    setDetectedSenderProvider(detectSenderProvider(senderPhone));
     if (senderPhone.length > 0) setSenderError(false);
   }, [senderPhone]);
 
   const handleRegister = async () => {
-    const isValidSender = senderPhone.length === 9 && /^\d+$/.test(senderPhone);
-    const isValidReceiver = receiverPhone.length === 9 && /^\d+$/.test(receiverPhone);
+    const isValidSender = isKaafiye
+      ? isValidKaafiyeLoginPhone(senderPhone)
+      : /^\d{9}$/.test(senderPhone) && Boolean(detectedSenderProvider);
+    const isValidReceiver = isKaafiye
+      ? isValidKaafiyeLoginPhone(receiverPhone)
+      : /^\d{9}$/.test(receiverPhone) && Boolean(detectedProvider);
     if (!isValidSender) setSenderError(true);
     if (!isValidReceiver) setReceiverError(true);
     if (!isValidSender || !isValidReceiver) return;
-    if (!detectedProvider) {
-      setReceiverError(true);
-      return;
-    }
-    if (!detectedSenderProvider) {
-      setSenderError(true);
-      return;
-    }
     setIsRegistering(true);
     
     if (!navigator.onLine) {
@@ -124,12 +132,11 @@ const OfflineMode = () => {
     }
     
     try {
-      // Iftin Partner API is the ONLY store — nothing is saved locally.
       const apiRes = await saveOfflineRegistration({
         senderPhone,
         receiverPhone,
-        providerName: detectedProvider.name,
-      });
+        providerName: receiverProviderName,
+      }, tenant?.slug);
 
       if (!apiRes.ok) {
         toast({
@@ -224,13 +231,13 @@ const OfflineMode = () => {
             label="📤 Lambarka lacagta laga dirayo"
             value={senderPhone}
             onChange={setSenderPhone}
-            placeholder={savedSenderPhone || '61 xxx xxxx'}
+            placeholder={isKaafiye ? '63 xxx xxxx' : savedSenderPhone || '61 xxx xxxx'}
             hasError={senderError}
             enterKeyHint="next"
             provider={detectedSenderProvider}
           />
-          {senderError && <p className="text-sm text-destructive">Fadlan geli lambar saxan (9 tiro)</p>}
-          {isUnsupportedSenderPrefix(senderPhone) && !senderError && (
+          {senderError && <p className="text-sm text-destructive">{isKaafiye ? `Geli 9 tiro. ${prefixHint}` : 'Fadlan geli lambar saxan (9 tiro)'}</p>}
+          {!isKaafiye && isUnsupportedSenderPrefix(senderPhone) && !senderError && (
             <p className="text-sm text-destructive">Hormuud (61, 77) iyo Somnet (68) kaliya ayaa la taageera</p>
           )}
         </div>
@@ -242,16 +249,16 @@ const OfflineMode = () => {
             label="📥 Lambarka internet-ka loo rabo"
             value={receiverPhone}
             onChange={setReceiverPhone}
-            placeholder={savedReceiverPhone || '61 xxx xxxx'}
+            placeholder={isKaafiye ? '65 xxx xxxx' : savedReceiverPhone || '61 xxx xxxx'}
             hasError={receiverError}
             enterKeyHint="done"
             provider={detectedProvider}
           />
-          {receiverError && <p className="text-sm text-destructive">Fadlan geli lambar saxan (9 tiro)</p>}
-          {detectedProvider && !receiverError && (
+          {receiverError && <p className="text-sm text-destructive">{isKaafiye ? `Geli 9 tiro. ${prefixHint}` : 'Fadlan geli lambar saxan (9 tiro)'}</p>}
+          {receiverProviderName && !receiverError && (
             <div className="flex items-center gap-2 text-sm text-primary">
               <div className="w-2 h-2 bg-primary rounded-full animate-pulse" />
-              <span>Provider: {detectedProvider.name}</span>
+              <span>Provider: {receiverProviderName}</span>
             </div>
           )}
         </div>

@@ -6,6 +6,7 @@
  * diiwaanka ku keydiyaan jadwalka maxalliga ah `offline_registrations`.
  */
 import { supabase } from '@/integrations/supabase/client';
+import { isValidKaafiyeLoginPhone } from '@/lib/loginPhone';
 import { resolveTenantId } from '@/lib/iftinCatalog';
 import {
   registerOfflineCustomer,
@@ -27,14 +28,16 @@ export async function getTenantDeliveryMode(tenantId: string): Promise<'api_part
 }
 
 /** Diiwaan geli macmiil offline ah — API ama maxalli, iyadoo ku xiran tenant-ka. */
-export async function saveOfflineRegistration(input: OfflineRegisterInput): Promise<OfflineApiResult> {
+export async function saveOfflineRegistration(input: OfflineRegisterInput, tenantSlug?: string): Promise<OfflineApiResult> {
   const sender_phone = normalizePhone(input.senderPhone);
   const receiver_phone = normalizePhone(input.receiverPhone);
 
-  if (!isValidOfflinePhone(sender_phone)) {
+  const isValidPhone = tenantSlug === 'kaafiye-market' ? isValidKaafiyeLoginPhone : isValidOfflinePhone;
+
+  if (!isValidPhone(sender_phone)) {
     return { ok: false, status: 400, error: 'invalid_sender_phone', message: 'Lambarka lacagta diraya sax ma aha' };
   }
-  if (!isValidOfflinePhone(receiver_phone)) {
+  if (!isValidPhone(receiver_phone)) {
     return { ok: false, status: 400, error: 'invalid_receiver_phone', message: 'Lambarka xirmada loo dirayo sax ma aha' };
   }
 
