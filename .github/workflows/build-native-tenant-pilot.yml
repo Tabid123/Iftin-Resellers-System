@@ -8,6 +8,10 @@ on:
         required: true
         default: ayaan
         type: string
+      play_package_id:
+        description: 'Optional Play Store package ID for Qiimey App'
+        required: false
+        type: string
 
   push:
     branches: [main]
@@ -23,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tenant_slug == 'kaafiye-market' && 'cd00f31ff6ccbedc1d7e179a7b5f139e57ad9609' || 'b1fc59744e6c21e79dde4a9bf010d4affbce50c6' }}
+          ref: 14a3a1c5da3082b2695187dd2862ddc80eb961cc
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -38,6 +42,7 @@ jobs:
       - name: Package the tenant storefront
         env:
           TENANT_SLUG: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}
+          PILOT_PLAY_PACKAGE_ID: ${{ inputs.play_package_id }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
