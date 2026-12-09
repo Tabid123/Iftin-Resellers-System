@@ -114,9 +114,10 @@ class MainActivity : ComponentActivity() {
                         }
                         val signedInPhone = phone
                         if (signedInPhone == null) {
-                            val isAyaan = tenant.optString("slug") == "ayaan"
-                            Box(Modifier.fillMaxSize().then(if (isAyaan) Modifier else Modifier.padding(24.dp)), contentAlignment = Alignment.Center) {
-                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), ayaanLogin = isAyaan,
+                            val isKaafiye = tenant.optString("slug") == "kaafiye-market"
+                            val usesAyaanLayout = isKaafiye || tenant.optString("slug") == "ayaan"
+                            Box(Modifier.fillMaxSize().then(if (usesAyaanLayout) Modifier else Modifier.padding(24.dp)), contentAlignment = Alignment.Center) {
+                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), primary = barColor, ayaanLogin = usesAyaanLayout, kaafiye = isKaafiye,
                                     phoneExample = if (tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market") "65 xxx xxxx" else "61 xxx xxxx",
                                     supportPhone = tenant.optString("support_phone").takeUnless { tenant.isNull("support_phone") }.orEmpty())
                             }
@@ -161,7 +162,7 @@ class MainActivity : ComponentActivity() {
         val updated = JSONObject(current.toString())
 
         if (activeProvider == null) {
-            if (tenant.optString("slug") == "ayaan") {
+            if (tenant.optString("slug") in setOf("ayaan", "kaafiye-market")) {
                 val featured = try {
                     rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
                 } catch (_: IOException) {

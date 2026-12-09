@@ -53,7 +53,7 @@ import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
-    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx") {
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false) {
     val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
@@ -107,14 +107,16 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 
     var showPrivacy by rememberSaveable(tenant) { mutableStateOf(false) }
     if (ayaanLogin && registered == null) {
+        val authColor = if (kaafiye) primary else AyaanBlue
+        val authLogo = if (kaafiye) logo else ""
         if (showPrivacy) {
             TenantPrivacyPolicy(tenantName.orEmpty(), supportPhone) { showPrivacy = false }
             return
         }
         if (challenge.isEmpty()) {
-            AyaanLogin(phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode) { showPrivacy = true }
+            AyaanLogin(tenantName.orEmpty(), authLogo, authColor, phoneExample, kaafiye, phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) }, ::newCode) { showPrivacy = true }
         } else {
-            AyaanVerification(phone, challenge, input, error, {
+            AyaanVerification(tenantName.orEmpty(), authLogo, authColor, phone, challenge, input, error, {
                 input = it.filter { digit -> digit in '0'..'9' }.take(4)
                 error = ""
             }, ::verifyCode, ::newCode, { showPrivacy = true }) {
@@ -194,7 +196,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 }
 
 @Composable
-internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ayaan: Boolean = false, onContinue: () -> Unit) {
+internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ayaan: Boolean = false, kaafiye: Boolean = false, primary: Color = AyaanBlue, onContinue: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
     var sender by remember(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
     var receiver by remember(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
@@ -203,7 +205,7 @@ internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ay
         onContinue()
     }
     if (ayaan) {
-        AyaanOfflineForm(sender, receiver,
+        AyaanOfflineForm(if (kaafiye) logo else "", primary, kaafiye, sender, receiver,
             { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
             { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) }, onSkip, ::saveNumbers)
         return
@@ -303,8 +305,7 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
 }
 
 @Composable
-private fun AyaanAuthPage(onPrivacy: () -> Unit, content: @Composable () -> Unit) {
-    val blue = Color(0xFF143DD8)
+private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: () -> Unit, content: @Composable () -> Unit) {
     val ink = Color(0xFF182138)
     val border = Color(0xFFDCE3F0)
     val context = LocalContext.current
@@ -333,10 +334,10 @@ private fun AyaanAuthPage(onPrivacy: () -> Unit, content: @Composable () -> Unit
             if (!compact) {
                 val logoShape = RoundedCornerShape(30.dp)
                 Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
-                    StorefrontImage("", Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
+                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("AYAAN DATA", color = blue, fontFamily = FontFamily.SansSerif, fontSize = 36.sp,
+                Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = 36.sp,
                     lineHeight = 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -366,12 +367,11 @@ private val AyaanInk = Color(0xFF182138)
 private val AyaanBorder = Color(0xFFDCE3F0)
 
 @Composable
-private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit, onPrivacy: () -> Unit) {
-    val blue = AyaanBlue
+private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: String, kaafiye: Boolean, phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit, onPrivacy: () -> Unit) {
     val ink = AyaanInk
     val border = AyaanBorder
     var showPhoneError by remember { mutableStateOf(false) }
-    AyaanAuthPage(onPrivacy) {
+    AyaanAuthPage(name, logo, blue, onPrivacy) {
         Surface(
             modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
             shape = RoundedCornerShape(16.dp), color = Color.White,
@@ -393,15 +393,15 @@ private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: ()
                     OutlinedTextField(
                         value = phone, onValueChange = { changePhone(it); showPhoneError = false },
                         modifier = Modifier.weight(1f), shape = shape, singleLine = true,
-                        placeholder = { Text("61 xxx xxxx", color = Color(0xFF566078)) },
+                        placeholder = { Text(phoneExample, color = Color(0xFF566078)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
                         isError = showPhoneError
                     )
                 }
-                if (showPhoneError) Text("Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (showPhoneError) Text(if (kaafiye) "Geli 9 tiro oo ku bilaabma 63 ama 65." else "Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 Button(
-                    onClick = { if (phone.length == 9) onLogin() else showPhoneError = true },
+                    onClick = { if (validPilotPhone(phone, kaafiye)) onLogin() else showPhoneError = true },
                     modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White)
                 ) { Text("Login", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
@@ -412,14 +412,13 @@ private fun AyaanLogin(phone: String, changePhone: (String) -> Unit, onLogin: ()
 
 @Composable
 private fun AyaanVerification(
-    phone: String, challenge: String, input: String, error: String,
+    name: String, logo: String, blue: Color, phone: String, challenge: String, input: String, error: String,
     onInput: (String) -> Unit, verify: () -> Unit, newCode: () -> Unit, onPrivacy: () -> Unit, changePhone: () -> Unit
 ) {
-    val blue = AyaanBlue
     val border = AyaanBorder
     val shape = RoundedCornerShape(12.dp)
     var codeFocused by remember { mutableStateOf(false) }
-    AyaanAuthPage(onPrivacy) {
+    AyaanAuthPage(name, logo, blue, onPrivacy) {
         Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp),
             color = Color.White, border = BorderStroke(1.dp, border), shadowElevation = 2.dp) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -543,24 +542,23 @@ private val tenantPrivacySections = listOf(
 
 @Composable
 private fun AyaanOfflineForm(
-    sender: String, receiver: String, changeSender: (String) -> Unit, changeReceiver: (String) -> Unit,
+    logo: String, blue: Color, kaafiye: Boolean, sender: String, receiver: String, changeSender: (String) -> Unit, changeReceiver: (String) -> Unit,
     onSkip: () -> Unit, onContinue: () -> Unit
 ) {
-    val blue = AyaanBlue
-    val accent = Color(0xFF348AF4)
+    val accent = if (kaafiye) blue.copy(alpha = .8f) else Color(0xFF348AF4)
     Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            OfflineStep("✓", "Login", true)
+            OfflineStep("✓", "Login", true, blue)
             Box(Modifier.weight(1f).height(1.dp).background(blue))
-            OfflineStep("2", "Lambarada", true)
+            OfflineStep("2", "Lambarada", true, blue)
             Box(Modifier.weight(1f).height(1.dp).background(AyaanBorder))
-            OfflineStep("3", "Iibso", false)
+            OfflineStep("3", "Iibso", false, blue)
         }
         Spacer(Modifier.height(24.dp))
-        StorefrontImage("", Modifier.size(104.dp).clip(RoundedCornerShape(20.dp)), fallback = "ayaan-login-logo.png", crop = true)
+        StorefrontImage(logo, Modifier.size(104.dp).clip(RoundedCornerShape(20.dp)), fallback = "ayaan-login-logo.png", crop = true)
         Spacer(Modifier.height(16.dp))
         Text("Iibso Internet adigoo Offline ah!", Modifier.widthIn(max = 384.dp), color = blue,
             textAlign = TextAlign.Center, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
@@ -575,9 +573,9 @@ private fun AyaanOfflineForm(
         }
         Spacer(Modifier.height(22.dp))
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender)
-            OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver)
-            val ready = sender.length == 9 && receiver.length == 9
+            OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue)
+            OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue)
+            val ready = validPilotPhone(sender, kaafiye) && validPilotPhone(receiver, kaafiye)
             val buttonShape = RoundedCornerShape(12.dp)
             Button(onClick = onContinue, enabled = ready, shape = buttonShape,
                 modifier = Modifier.fillMaxWidth().height(50.dp).clip(buttonShape)
@@ -594,23 +592,23 @@ private fun AyaanOfflineForm(
 }
 
 @Composable
-private fun OfflineStep(number: String, title: String, active: Boolean) {
+private fun OfflineStep(number: String, title: String, active: Boolean, blue: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(27.dp).clip(CircleShape).background(if (active) AyaanBlue else AyaanBorder),
+        Box(Modifier.size(27.dp).clip(CircleShape).background(if (active) blue else AyaanBorder),
             contentAlignment = Alignment.Center) {
             Text(number, fontSize = 13.sp, color = if (active) Color.White else AyaanInk, fontWeight = FontWeight.Bold)
         }
-        Text(title, fontSize = 12.sp, color = if (active) AyaanBlue else AyaanInk, fontWeight = FontWeight.Medium)
+        Text(title, fontSize = 12.sp, color = if (active) blue else AyaanInk, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
-private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit) {
+private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit, example: String, blue: Color) {
     val shape = RoundedCornerShape(12.dp)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            singleLine = true, shape = shape, placeholder = { Text("61 xxx xxxx", color = AyaanInk.copy(alpha = .65f)) },
+            singleLine = true, shape = shape, placeholder = { Text(example, color = AyaanInk.copy(alpha = .65f)) },
             leadingIcon = {
                 Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StorefrontImage("", Modifier.size(22.dp, 15.dp).clip(RoundedCornerShape(3.dp)), fallback = "somalia-flag-hq.png")
@@ -619,6 +617,9 @@ private fun OfflinePhoneField(label: String, value: String, onChange: (String) -
                 }
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AyaanBlue, unfocusedBorderColor = AyaanBorder))
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = AyaanBorder))
     }
 }
+
+private fun validPilotPhone(phone: String, kaafiye: Boolean): Boolean =
+    phone.length == 9 && (!kaafiye || phone.startsWith("63") || phone.startsWith("65"))

@@ -73,6 +73,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val name = tenant.getString("name")
     val context = LocalContext.current
     val isAyaan = tenant.optString("slug") == "ayaan"
+    val isKaafiye = tenant.optString("slug") == "kaafiye-market"
+    val usesAyaanLayout = isAyaan || isKaafiye
     val popular = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market"
@@ -126,7 +128,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             offline = false
         }
     }
-    if (isAyaan && offlineSetup) {
+    if (usesAyaanLayout && offlineSetup) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(primary).heightIn(min = 56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -136,7 +138,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text("Offline Mode", color = headerContent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.weight(1f)) {
-                OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true) {
+                OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isKaafiye,
+                    primary = if (isKaafiye) primary else Color(0xFF143DD8)) {
                     offlineSetup = false
                     offline = true
                 }
@@ -255,10 +258,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             }
                         }
                     }
-                    if (isAyaan && provider == null && !offline) {
+                    if (usesAyaanLayout && provider == null && !offline) {
                         item {
                             HomeLink(Icons.Outlined.ShoppingBag, "Dukaanka", "Alaab tayo leh ka iibso halkan", "Booqo →", primary) {
-                                val uri = android.net.Uri.parse("https://iftinagents.com/t/ayaan/shop")
+                                val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/shop")
                                 shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
                             }
                             if (shopError) Text("Dukaanka lama furi karin.")
@@ -702,6 +705,8 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
         }
     }
     val isAyaan = tenant.optString("slug") == "ayaan"
+    val isKaafiye = tenant.optString("slug") == "kaafiye-market"
+    val usesAyaanLayout = isAyaan || isKaafiye
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     fun logout() {
         context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE).edit()
@@ -731,7 +736,7 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
         }
         val danger = MaterialTheme.colorScheme.error
         ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
-        if (isAyaan) {
+        if (usesAyaanLayout) {
             ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
             StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
                 .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
