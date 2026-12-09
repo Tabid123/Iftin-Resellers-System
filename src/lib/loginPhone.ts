@@ -17,3 +17,13 @@ export function isValidLoginPhone(phone: string): boolean {
 }
 
 export const LOGIN_PREFIX_HELP = LOGIN_PHONE_PREFIXES.join(', ');
+
+export const KAAFIYE_LOGIN_PHONE_PREFIXES = ['63', '65'] as const;
+export const KAAFIYE_LOGIN_PREFIX_HELP = KAAFIYE_LOGIN_PHONE_PREFIXES.join(', ');
+const kaafiyeLoginPhonePattern = new RegExp(
+  `^(?:${KAAFIYE_LOGIN_PHONE_PREFIXES.join('|')})\\d{7}$`,
+);
+
+export function isValidKaafiyeLoginPhone(phone: string): boolean {
+  return kaafiyeLoginPhonePattern.test(phone);
+}

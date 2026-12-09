@@ -9,16 +9,16 @@ import { supabase } from '@/integrations/supabase/client';
 import { Loader2, ShieldCheck } from 'lucide-react';
 import { playAudioPrompt, primeAudioPrompts } from '@/lib/audioPrompts';
 import { saveVerifiedPhone } from '@/lib/verifiedPhone';
-import { isValidLoginPhone, LOGIN_PREFIX_HELP } from '@/lib/loginPhone';
+import { isValidLoginPhone, isValidKaafiyeLoginPhone, KAAFIYE_LOGIN_PREFIX_HELP, LOGIN_PREFIX_HELP } from '@/lib/loginPhone';
 
 import { useTenant } from '@/contexts/TenantContext';
 
 const PhoneInput = () => {
   const tenant = useTenant().tenant;
   const isKaafiye = tenant?.slug === 'kaafiye-market';
-  const prefixHelp = isKaafiye ? '63, 65' : LOGIN_PREFIX_HELP;
+  const prefixHelp = isKaafiye ? KAAFIYE_LOGIN_PREFIX_HELP : LOGIN_PREFIX_HELP;
   const [phoneNumber, setPhoneNumber] = useState('');
-  const acceptsPhone = isKaafiye ? /^(63|65)\d{7}$/.test(phoneNumber) : isValidLoginPhone(phoneNumber);
+  const acceptsPhone = isKaafiye ? isValidKaafiyeLoginPhone(phoneNumber) : isValidLoginPhone(phoneNumber);
   const [showPrefixError, setShowPrefixError] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [isCodeSent, setIsCodeSent] = useState(false);
