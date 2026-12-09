@@ -13,7 +13,7 @@ on:
         default: '#FFFFFF'
         type: string
   push:
-    branches: [feat/native-tenant-ayaan, fix/kaafiye-native-ayaan-parity]
+    branches: [feat/native-tenant-ayaan, fix/kaafiye-native-ayaan-parity, fix/native-tenant-settings]
     paths:
       - "tenant-android/**"
       - ".github/workflows/build-ayaan-native-pilot.yml"
@@ -56,10 +56,15 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: ayaan-pilot-debug-key-v1
-      - name: Build optimized test APK
-        run: bash android-app/gradlew -p tenant-android :app:assembleRelease
+      - name: Build optimized test APK and AAB (pilot signing)
+        run: bash android-app/gradlew -p tenant-android :app:assembleRelease :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.tenant }}-native-pilot
           path: tenant-android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.tenant }}-native-pilot-aab
+          path: tenant-android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error

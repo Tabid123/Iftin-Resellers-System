@@ -80,10 +80,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val headerContent = themeColor(tenant.optString("accent_color"), tenantBarContentColor(primary))
     val name = tenant.getString("name")
     val context = LocalContext.current
-    val isAyaan = tenant.optString("slug") == "ayaan"
-    val isKaafiye = tenant.optString("slug") == "kaafiye-market"
+    val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
-    val usesShillings = tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market"
+    val usesShillings = isHargeisa
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     val featured = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
     val useAvailablePackages = featured.isEmpty()
@@ -158,8 +157,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text("Offline Mode", color = headerContent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.weight(1f)) {
-                OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isKaafiye,
-                    primary = if (isAyaan) Color(0xFF143DD8) else primary) {
+                OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isHargeisa,
+                    primary = primary) {
                     offlineSetup = false
                     offline = true
                 }
@@ -361,6 +360,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, 
 @Composable
 private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean, signedInPhone: String, usesShillings: Boolean) {
     val tenant = catalog.getJSONObject("tenant")
+    val isHargeisa = usesHargeisaMarket(tenant)
     val kaafiye = tenant.optString("slug") == "kaafiye-market"
     var methods by remember(tenant, offline) { mutableStateOf(emptyList<JSONObject>()) }
     var loading by remember(tenant, offline) { mutableStateOf(true) }
@@ -409,10 +409,13 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "sender") else "") }
         var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else "") }
         var review by rememberSaveable(methodId) { mutableStateOf(false) }
-        val validNumbers = sender.length == 9 &&
-            (if (kaafiye) sender.startsWith("63") && receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9)
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
-        val canContinue = validNumbers && (!isAdsl || receiver.length == 7 && receiver.startsWith("1"))
+        val configuredPrefix = selected.optString("prefix_code").takeIf { it.matches(Regex("[0-9]{2}")) }
+        val senderPrefix = if (kaafiye) "63" else configuredPrefix.orEmpty()
+        val validSender = sender.length == 9 && (!isHargeisa || senderPrefix.isBlank() || sender.startsWith(senderPrefix))
+        val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
+            else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
+        val canContinue = validSender && validReceiver
         val receiverFocus = remember { FocusRequester() }
         val close: () -> Unit = {
             if (!busy) {
@@ -428,6 +431,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     message = ""
                     scope.launch {
                         try {
+                            if (isHargeisa && !kaafiye) throw java.io.IOException("Habka lacag-bixinta tenant-kan weli lama xaqiijin.")
                             val receipt = if (kaafiye) {
                                 val dial = withContext(Dispatchers.IO) {
                                     if (offline) throw java.io.IOException("Internet-ka ku xir si aad dalabka ZAAD u bilowdo.")
@@ -482,7 +486,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             Text("Ma hubtaa inaad $price ka dirtid $sender?",
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFDC2626)).padding(12.dp),
                                 color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            val previewDial = if (kaafiye || selected.optBoolean("is_waafipay")) null else
+                            val previewDial = if (isHargeisa || selected.optBoolean("is_waafipay")) null else
                                 pack.optString("selling_price").toBigDecimalOrNull()?.let { runCatching { buildNativeDial(selected, it) }.getOrNull() }
                             if (previewDial != null) Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp),
@@ -495,11 +499,10 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 }) { Text("Copy") }
                             }
                         } else {
-                            val senderPrefix = if (kaafiye) "63" else selected.optString("prefix_code").takeIf { it.matches(Regex("[0-9]{2}")) }.orEmpty()
                             CheckoutPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
                                 { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
                                 KeyboardActions(onNext = { receiverFocus.requestFocus() }))
-                            val receiverExample = if (isAdsl) "1XXXXXX" else if (kaafiye) "65XXXXXXX" else "XXXXXXXXX"
+                            val receiverExample = if (isAdsl) "1XXXXXX" else if (isHargeisa) "65XXXXXXX" else "XXXXXXXXX"
                             CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),

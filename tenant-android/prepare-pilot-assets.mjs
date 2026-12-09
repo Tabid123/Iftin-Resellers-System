@@ -87,6 +87,7 @@ if (slug !== 'ayaan' && dataLogo) {
     iconSource = rendered;
   }
 }
+execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center', '-extent', '384x384', output + '/tenant-login-logo.png']);
 execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none', '-gravity', 'center', '-extent', '192x192', iconDir + '/tenant_launcher.png']);
 
 const splashColor = (process.env.PILOT_SPLASH_COLOR || '#FFFFFF').trim();

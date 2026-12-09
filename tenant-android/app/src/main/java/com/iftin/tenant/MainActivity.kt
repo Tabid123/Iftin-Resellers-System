@@ -115,10 +115,10 @@ class MainActivity : ComponentActivity() {
                         }
                         val signedInPhone = phone
                         if (signedInPhone == null) {
-                            val isKaafiye = tenant.optString("slug") == "kaafiye-market"
+                            val isHargeisa = usesHargeisaMarket(tenant)
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), primary = barColor, ayaanLogin = true, kaafiye = isKaafiye,
-                                    phoneExample = if (tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market") "65 xxx xxxx" else "61 xxx xxxx",
+                                CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), primary = barColor, ayaanLogin = true, kaafiye = isHargeisa,
+                                    phoneExample = if (usesHargeisaMarket(tenant)) "65 xxx xxxx" else "61 xxx xxxx",
                                     supportPhone = tenant.optString("support_phone").takeUnless { tenant.isNull("support_phone") }.orEmpty())
                             }
                         } else {
@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
             }))
         } else {
             val input = JSONObject().put("p_provider_id", activeProvider)
-            val packageRpc = if (tenant.optString("market") == "hargeisa" || tenant.optString("slug") == "kaafiye-market") "get_kaafiye_preview_packages" else "get_public_packages"
+            val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
             val freshPackages = rpc(apiSettings, tenant, packageRpc, input)
             val sanitized = JSONArray(freshPackages.rows().map { pack ->
                 JSONObject().put("id", pack.getString("id"))
@@ -276,3 +276,10 @@ class MainActivity : ComponentActivity() {
 
 internal fun JSONArray?.rows(): List<JSONObject> =
     if (this == null) emptyList() else List(length()) { getJSONObject(it) }
+
+// Prefer the tenant market; the legacy slug is only a compatibility fallback.
+internal fun usesHargeisaMarket(tenant: JSONObject): Boolean {
+    val market = tenant.optString("market").trim()
+    return if (market.isBlank() || market == "null") tenant.optString("slug") == "kaafiye-market"
+    else market.equals("hargeisa", ignoreCase = true)
+}

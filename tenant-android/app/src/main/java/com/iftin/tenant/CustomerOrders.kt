@@ -107,7 +107,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 
     var showPrivacy by rememberSaveable(tenant) { mutableStateOf(false) }
     if (ayaanLogin && registered == null) {
-        val authColor = if (tenantName == "Ayaan Data") AyaanBlue else primary
+        val authColor = primary
         val authLogo = logo
         if (showPrivacy) {
             TenantPrivacyPolicy(tenantName.orEmpty(), supportPhone) { showPrivacy = false }
@@ -334,7 +334,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
             if (!compact) {
                 val logoShape = RoundedCornerShape(30.dp)
                 Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
-                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "ayaan-login-logo.png", crop = true)
+                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", crop = true)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = 36.sp,
@@ -545,7 +545,7 @@ private fun AyaanOfflineForm(
     logo: String, blue: Color, kaafiye: Boolean, sender: String, receiver: String, changeSender: (String) -> Unit, changeReceiver: (String) -> Unit,
     onSkip: () -> Unit, onContinue: () -> Unit
 ) {
-    val accent = if (kaafiye) blue.copy(alpha = .8f) else Color(0xFF348AF4)
+    val accent = blue.copy(alpha = .8f)
     Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -558,7 +558,7 @@ private fun AyaanOfflineForm(
             OfflineStep("3", "Iibso", false, blue)
         }
         Spacer(Modifier.height(24.dp))
-        StorefrontImage(logo, Modifier.size(104.dp).clip(RoundedCornerShape(20.dp)), fallback = "ayaan-login-logo.png", crop = true)
+        StorefrontImage(logo, Modifier.size(104.dp).clip(RoundedCornerShape(20.dp)), fallback = "tenant-login-logo.png", crop = true)
         Spacer(Modifier.height(16.dp))
         Text("Iibso Internet adigoo Offline ah!", Modifier.widthIn(max = 384.dp), color = blue,
             textAlign = TextAlign.Center, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
