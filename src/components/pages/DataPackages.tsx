@@ -80,7 +80,7 @@ const DataPackages = () => {
   const [selectedPackageData, setSelectedPackageData] = useState<any>(null);
   const [ussdCopied, setUssdCopied] = useState(false);
   const [discoveryRootPackage, setDiscoveryRootPackage] = useState<any | null>(null);
-  const { queueOrder } = useOfflineSync();
+  const { queueOrder } = useOfflineSync(workspaceId, false);
   const { toast } = useToast();
 
   /**
@@ -448,7 +448,6 @@ const DataPackages = () => {
       paymentProvidersList.find((pp: any) => pp.prefix_code && senderPrefix && String(pp.prefix_code).startsWith(senderPrefix))
       ?? paymentProvidersList[0],
     );
-    const paymentNumber = payProvider?.payment_number || '';
 
     // USSD string built strictly from the payment provider data (no hardcoding)
     const amountFormatted = formatUssdAmount(amount);
@@ -464,19 +463,17 @@ const DataPackages = () => {
       sender_phone: senderPhone,        // phone user pays FROM
       receiver_phone: receiverPhone,    // phone that gets data package
       package_id: selectedPackageData.id || '',
-      provider_id: provider || '',
-      payment_provider_id: '',
-      package_name: selectedPackageData.name || 'Data Package',
-      data_amount: selectedPackageData.data || '',
-      selling_price: parseFloat(amount),
-      // cost_price = Iftin base price (never the sell price)
-      cost_price: Number(selectedPackageData.costPrice ?? 0),
-      payment_number: paymentNumber,    // company number where money is sent TO
-      status: 'pending_payment',
-      delivery_status: 'pending'
+      provider_id: selectedPackageData.providerId || resolvedProviderId || provider || '',
+      payment_provider_id: payProvider?.id || '',
     };
     
-    const queuedOrderId = queueOrder(offlineOrderData as any);
+    try {
+      if (!ussdCode) throw new Error('Habka lacag bixinta lama helin.');
+      if (!queueOrder(offlineOrderData).created) return;
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : 'Isku-dayga lacagta lama kaydin.', variant: 'destructive' });
+      return;
+    }
 
     // Trigger USSD dial — encode so Android dialers keep the leading "*" and the trailing "#"
     window.location.href = `tel:${encodeURIComponent(ussdCode)}`;
