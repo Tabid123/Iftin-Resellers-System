@@ -1,7 +1,8 @@
 // Per-tenant PWA manifest. Served publicly so the browser can fetch it
 // without credentials during install ("Add to Home Screen").
 import { createFileRoute } from '@tanstack/react-router';
-import { fetchTenantBranding } from '@/lib/tenantBranding.server';
+import { fetchPwaTenantBranding } from '@/lib/tenantBranding.server';
+import { pwaBrandingUnavailable } from '@/lib/pwaBrandingCache';
 import { adminManifestIdentity } from '@/lib/tenantPwaManifest';
 
 const DEFAULT_THEME = '#1E3A8A';
@@ -27,7 +28,9 @@ export const Route = createFileRoute('/api/public/manifest')({
         ];
         let scope = '/';
 
-        const tenant = await fetchTenantBranding(slug);
+        const tenant = slug ? await fetchPwaTenantBranding(slug) : null;
+        // Never advertise a platform name or icon under an installed tenant ID.
+        if (slug && !tenant) return pwaBrandingUnavailable();
         if (tenant) {
           name = tenant.name || name;
           shortName = (tenant.name || shortName).split(' ')[0].slice(0, 12);
@@ -43,7 +46,7 @@ export const Route = createFileRoute('/api/public/manifest')({
           }
         }
 
-        const adminIdentity = adminManifestIdentity(tenant?.slug ?? slug);
+        const adminIdentity = adminManifestIdentity(slug);
         const manifest = {
           name: isAdminApp ? `${name} Admin` : name,
           short_name: isAdminApp ? `${shortName} Admin` : shortName,
@@ -66,7 +69,7 @@ export const Route = createFileRoute('/api/public/manifest')({
         return new Response(JSON.stringify(manifest), {
           headers: {
             'Content-Type': 'application/manifest+json; charset=utf-8',
-            'Cache-Control': 'public, max-age=300, must-revalidate',
+            'Cache-Control': 'public, max-age=60, must-revalidate',
             'Access-Control-Allow-Origin': '*',
           },
         });

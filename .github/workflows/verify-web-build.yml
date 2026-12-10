@@ -59,7 +59,7 @@ jobs:
         run: bun run test -- tests/systemCodeCategoryPackages.test.ts
 
       - name: Verify tenant admin PWA install routing
-        run: bun run test -- tests/adminPwaInstall.test.ts
+        run: bun run test -- tests/adminPwaInstall.test.ts tests/pwaBrandingOutage.test.ts
 
       - name: Verify smart Admin PWA banner
         run: bun run test -- tests/adminSmartInstallBanner.test.ts

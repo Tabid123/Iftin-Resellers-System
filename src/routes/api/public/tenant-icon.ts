@@ -2,7 +2,8 @@
 // PWA manifest icons, apple-touch-icon and splash screens (data: URLs and
 // private storage links are not reliable there).
 import { createFileRoute } from '@tanstack/react-router';
-import { fetchTenantBranding } from '@/lib/tenantBranding.server';
+import { fetchPwaTenantBranding } from '@/lib/tenantBranding.server';
+import { pwaBrandingUnavailable } from '@/lib/pwaBrandingCache';
 
 export const Route = createFileRoute('/api/public/tenant-icon')({
   server: {
@@ -14,7 +15,8 @@ export const Route = createFileRoute('/api/public/tenant-icon')({
           ? new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
           : Response.redirect(new URL('/api/public/platform-icon', url.origin).toString(), 302);
 
-        const tenant = await fetchTenantBranding(slug);
+        const tenant = slug ? await fetchPwaTenantBranding(slug) : null;
+        if (slug && !tenant) return pwaBrandingUnavailable();
         const logo = tenant?.logo_url;
         if (!logo) return fallback();
 
@@ -35,8 +37,8 @@ export const Route = createFileRoute('/api/public/tenant-icon')({
           }
 
           if (logo.startsWith('http')) {
-            const res = await fetch(logo);
-            if (!res.ok) return fallback();
+            const res = await fetch(logo, { signal: AbortSignal.timeout(5000) });
+            if (!res.ok) return pwaBrandingUnavailable();
             return new Response(res.body, {
               headers: {
                 'Content-Type': res.headers.get('content-type') || 'image/png',
@@ -49,7 +51,7 @@ export const Route = createFileRoute('/api/public/tenant-icon')({
           /* fall through */
         }
 
-        return fallback();
+        return slug ? pwaBrandingUnavailable() : fallback();
       },
     },
   },
