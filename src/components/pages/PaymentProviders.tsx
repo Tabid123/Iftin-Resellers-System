@@ -498,16 +498,12 @@ const PaymentProviders = () => {
           receiver_phone: receiverNumber,
           package_id: packageData?.id || '',
           provider_id: packageData?.providerId || '',
-          payment_provider_id: selectedProvider,
-          package_name: packageData?.name || 'Data Package',
-          data_amount: packageData?.data || '',
-          selling_price: parseFloat(amount),
-          cost_price: Number(packageData?.costPrice ?? 0),
-          payment_number: companyPaymentNum,
-          status: 'pending_payment',
-          delivery_status: 'pending'
+          payment_provider_id: selectedPayment?.id || selectedProvider || '',
         });
-        if (!attempt.created) return;
+        if (!attempt.created) {
+          setIsProcessingPayment(false);
+          return;
+        }
         setShowConfirmationScreen(false);
         navigate('/');
         window.location.href = `tel:${encodeURIComponent(ussdCode)}`;
