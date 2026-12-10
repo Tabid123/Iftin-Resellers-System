@@ -31,12 +31,14 @@ export const useOfflineSync = () => {
     loadQueue();
   }, []);
 
-  // Sync queued orders when coming back online
+  // Sync whenever a new order is queued while online, and also when the app
+  // comes back online. This prevents a paid checkout from staying only in
+  // localStorage until connectivity happens to toggle.
   useEffect(() => {
     if (isReallyOnline && queuedOrders.length > 0) {
-      syncQueuedOrders();
+      void syncQueuedOrders();
     }
-  }, [isReallyOnline]); // Removed queuedOrders.length to prevent multiple syncs
+  }, [isReallyOnline, queuedOrders.length]);
 
   // Retry offline registrations that never reached the Iftin API.
   useEffect(() => {
