@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { from } = vi.hoisted(() => ({ from: vi.fn() }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { from } }));
+const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from, rpc } }));
 import { resendOrder } from '@/lib/resendOrder';
 
 // Synthetic records only: the test exercises the real resend entry point and
@@ -26,6 +26,8 @@ function mockDatabase(options: {
   previous?: Record<string, unknown>[];
   errorTable?: string;
   existingPaymentStatus?: string;
+  hasVerifiedPayment?: boolean;
+  proofLookupFailed?: boolean;
 } = {}) {
   const rows: Record<string, Record<string, unknown>[]> = {
     data_packages_config: options.packages ?? [packageRow],
@@ -33,6 +35,7 @@ function mockDatabase(options: {
     delivery_queue: options.previous ?? [],
     orders: [{ id: 'old-order', status: options.existingPaymentStatus ?? 'completed' }],
   };
+  rpc.mockResolvedValue({data: options.hasVerifiedPayment ?? true, error: options.proofLookupFailed ? { message: 'Lookup unavailable' } : null});
   const writes: { table: string; operation: string; values: any }[] = [];
   from.mockImplementation((table: string) => {
     let operation = 'select';
@@ -67,7 +70,7 @@ function mockDatabase(options: {
   return { writes, queued: () => writes.find(w => w.table === 'delivery_queue')?.values };
 }
 
-beforeEach(() => from.mockReset());
+beforeEach(() => { from.mockReset(); rpc.mockReset(); });
 
 describe('unmatched payment USSD resolution', () => {
   it('uses the selected package category even though the picker supplies no category_id', async () => {
@@ -224,6 +227,14 @@ describe('unmatched payment USSD resolution', () => {
     const db = mockDatabase({ existingPaymentStatus: 'pending_payment' });
     expect(await resendOrder({ ...order, id: 'old-order', receiver_phone: phone }, phone))
       .toMatchObject({ ok: false, message: expect.stringContaining('lama xaqiijin') });
+    expect(db.writes).toEqual([]);
+  });
+
+  it.each([{hasVerifiedPayment:false},{proofLookupFailed:true}])('fails closed before any writes if payment proof is absent or unavailable (%j)', async (options) => {
+    const db = mockDatabase(options);
+    expect(await resendOrder({ ...order, id: 'old-order', receiver_phone: phone }, phone))
+      .toMatchObject({ ok: false, message: expect.stringContaining('Rasiid') });
+    expect(rpc).toHaveBeenCalledWith('can_resend_verified_order', {p_order_id:'old-order'});
     expect(db.writes).toEqual([]);
   });
 

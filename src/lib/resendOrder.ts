@@ -153,6 +153,11 @@ export async function resendOrder(order: any, newReceiverRaw: string): Promise<R
     if (readError || !currentOrder || !payableStatuses.includes(currentOrder.status)) {
       return { ok: false, message: 'Lacagta dalabkan weli lama xaqiijin. Dib looma diri karo.' };
     }
+    const { data: verified, error: proofError } = await (supabase as any)
+      .rpc('can_resend_verified_order', { p_order_id: order.id });
+    if (proofError || verified !== true) {
+      return { ok: false, message: 'Rasiid lacag oo la xaqiijiyay lama helin. Dib looma diri karo.' };
+    }
   }
 
   // Deliberate admin resends are permitted even if a previous attempt was
