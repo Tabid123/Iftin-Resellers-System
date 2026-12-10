@@ -29,6 +29,7 @@ import com.iftin.resellers.data.DeliveryTask
 import com.iftin.resellers.util.PaymentReceiptDedup
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -41,6 +42,9 @@ import kotlin.coroutines.resume
 
 class UssdDialerService : Service() {
     companion object {
+        // Conflate wakeups: an event received during a USSD session is not lost.
+        private val orderWakeups = Channel<Unit>(Channel.CONFLATED)
+        fun requestOrderPoll() { orderWakeups.trySend(Unit) }
         private const val MAX_RETRIES = 3
         private const val CHANNEL_ID = "iftin_data_service"
         private const val NOTIFICATION_ID = 1001
@@ -403,14 +407,14 @@ class UssdDialerService : Service() {
                     // Realtime is primary. Polling is only a safety net while the socket is healthy.
                     // If Realtime drops, temporarily fall back to the old fast polling cadence.
                     val baseInterval = when {
-                        foundOrders -> BUSY_POLL_INTERVAL_MS
+                        foundOrders || ussdMutex.isLocked || (lastOrderCompletedAt > 0 && System.currentTimeMillis() - lastOrderCompletedAt < ORDER_COOLDOWN_MS) -> BUSY_POLL_INTERVAL_MS
                         realtimeConnected -> REALTIME_FALLBACK_POLL_INTERVAL_MS
                         else -> getBaseInterval()
                     }
-                    delay(addJitter(baseInterval))
+                    withTimeoutOrNull(addJitter(baseInterval)) { orderWakeups.receive() }
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    delay(addJitter(getBaseInterval()))
+                    withTimeoutOrNull(addJitter(getBaseInterval())) { orderWakeups.receive() }
                 }
             }
         }
@@ -532,12 +536,12 @@ class UssdDialerService : Service() {
                         retryDelay = 3000L
 
                         val postgresChanges = org.json.JSONArray().apply {
-                            // Delivery order assigned to this physical device.
+                            // New orders may be unassigned until the first atomic server claim.
                             put(JSONObject().apply {
                                 put("event", "*")
                                 put("schema", "public")
                                 put("table", "delivery_queue")
-                                put("filter", "android_device_id=eq.$deviceId")
+                                put("filter", "tenant_id=eq.$tenantId")
                             })
                             // Discovery starts before a device is claimed, so subscribe at tenant level.
                             put(JSONObject().apply {
@@ -588,11 +592,14 @@ class UssdDialerService : Service() {
                             if (event == "phx_reply" && ref == "2") {
                                 val status = msg.optJSONObject("payload")?.optString("status", "")
                                 realtimeConnected = status == "ok"
+                                requestOrderPoll() // Catch events between initial poll and subscription acknowledgement.
                                 android.util.Log.d("UssdDialer", "📡 Realtime subscription status=$status")
                                 return
                             }
-                            if (event == "phx_close") {
+                            if (event == "phx_close" || event == "phx_error") {
                                 realtimeConnected = false
+                                requestOrderPoll()
+                                webSocket.close(1000, "Resubscribe")
                                 return
                             }
 
@@ -603,11 +610,10 @@ class UssdDialerService : Service() {
 
                                 when (table) {
                                     "delivery_queue" -> {
-                                        if (record?.optString("android_device_id") == deviceId &&
-                                            record?.optString("status") == "pending") {
-                                            serviceScope.launch {
-                                                try { pollPendingOrders() } catch (_: Exception) {}
-                                            }
+                                        if (record != null && DeliveryQueueWakeup.shouldWake(
+                                                tenantId, deviceId, record.optString("tenant_id"),
+                                                record.optString("android_device_id"), record.optString("status"))) {
+                                            requestOrderPoll()
                                         }
                                     }
                                     "ussd_package_discoveries" -> {
@@ -633,6 +639,7 @@ class UssdDialerService : Service() {
 
                     override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
                         realtimeConnected = false
+                        requestOrderPoll()
                         bulkSmsWebSocket = null
                         android.util.Log.e("UssdDialer", "❌ Realtime WebSocket failed: ${t.message}")
                         connected.complete(false)
@@ -640,6 +647,7 @@ class UssdDialerService : Service() {
 
                     override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
                         realtimeConnected = false
+                        requestOrderPoll()
                         bulkSmsWebSocket = null
                         android.util.Log.w("UssdDialer", "🔌 Realtime WebSocket closed: $reason")
                         connected.complete(false)

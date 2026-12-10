@@ -102,6 +102,10 @@ class ZaadSmsLogWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             client.newCall(req).execute().use { response ->
                 if (response.isSuccessful && JSONObject(response.body?.string().orEmpty()).optBoolean("success")) {
+                    if (tenant == KAAFIYE_TENANT && sender.trim().removePrefix("+") == "222" && isZaadShilling(body)) {
+                        // The authenticated SMS upload has returned; wake the local delivery service.
+                        com.iftin.resellers.service.UssdDialerService.requestOrderPoll()
+                    }
                     Result.success()
                 } else {
                     Result.retry()
