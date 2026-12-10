@@ -362,7 +362,15 @@ class SmsReceiver : BroadcastReceiver() {
             return sender
         }
         
-        // Pattern 2: "received from 252685837139"
+        // Pattern 2a: "received from Name(252685837139)" — used by Somnet/EVCPlus.
+        val receivedFromNamedPattern = """received\s+from\s+[^()\r\n]{1,140}\(\s*$phoneCapture\s*\)""".toRegex(RegexOption.IGNORE_CASE)
+        receivedFromNamedPattern.find(body)?.let {
+            val sender = normalizeSomaliPhone(it.groupValues[1])
+            Log.d(TAG, "✅ Extracted sender from 'received from Name(phone)' pattern: $sender")
+            return sender
+        }
+
+        // Pattern 2b: "received from 252685837139"
         val receivedFromPattern = """received\s+from\s*[:\s]*$phoneCapture""".toRegex(RegexOption.IGNORE_CASE)
         receivedFromPattern.find(body)?.let {
             val sender = normalizeSomaliPhone(it.groupValues[1])
