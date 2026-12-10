@@ -19,6 +19,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ProvidersRouteImport } from './routes/providers'
+import { Route as RewardsRouteImport } from './routes/rewards'
 import { Route as ShopRouteImport } from './routes/shop'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAppsRouteImport } from './routes/admin.apps'
@@ -48,6 +49,7 @@ import { Route as TSlugPrivacyRouteImport } from './routes/t.$slug.privacy'
 import { Route as TSlugPrivacyPolicyRouteImport } from './routes/t.$slug.privacy-policy'
 import { Route as TSlugProfileRouteImport } from './routes/t.$slug.profile'
 import { Route as TSlugProvidersRouteImport } from './routes/t.$slug.providers'
+import { Route as TSlugRewardsRouteImport } from './routes/t.$slug.rewards'
 import { Route as TSlugShopRouteImport } from './routes/t.$slug.shop'
 import { Route as TSlugCategoriesProviderRouteImport } from './routes/t.$slug.categories.$provider'
 import { Route as TSlugDashboardIndexRouteImport } from './routes/t.$slug.dashboard.index'
@@ -104,6 +106,11 @@ const ProfileRoute = ProfileRouteImport.update({
 const ProvidersRoute = ProvidersRouteImport.update({
   id: '/providers',
   path: '/providers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RewardsRoute = RewardsRouteImport.update({
+  id: '/rewards',
+  path: '/rewards',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShopRoute = ShopRouteImport.update({
@@ -252,6 +259,11 @@ const TSlugProvidersRoute = TSlugProvidersRouteImport.update({
   path: '/t/$slug/providers',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TSlugRewardsRoute = TSlugRewardsRouteImport.update({
+  id: '/t/$slug/rewards',
+  path: '/t/$slug/rewards',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TSlugShopRoute = TSlugShopRouteImport.update({
   id: '/t/$slug/shop',
   path: '/t/$slug/shop',
@@ -299,6 +311,7 @@ export interface FileRoutesByFullPath {
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/profile': typeof ProfileRoute
   '/providers': typeof ProvidersRoute
+  '/rewards': typeof RewardsRoute
   '/shop': typeof ShopRoute
   '/admin/apps': typeof AdminAppsRoute
   '/admin/bank-gateway': typeof AdminBankGatewayRoute
@@ -326,6 +339,7 @@ export interface FileRoutesByFullPath {
   '/t/$slug/privacy-policy': typeof TSlugPrivacyPolicyRoute
   '/t/$slug/profile': typeof TSlugProfileRoute
   '/t/$slug/providers': typeof TSlugProvidersRoute
+  '/t/$slug/rewards': typeof TSlugRewardsRoute
   '/t/$slug/shop': typeof TSlugShopRoute
   '/admin/resellers/': typeof AdminResellersIndexRoute
   '/t/$slug/': typeof TSlugIndexRoute
@@ -346,6 +360,7 @@ export interface FileRoutesByTo {
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/profile': typeof ProfileRoute
   '/providers': typeof ProvidersRoute
+  '/rewards': typeof RewardsRoute
   '/shop': typeof ShopRoute
   '/admin/apps': typeof AdminAppsRoute
   '/admin/bank-gateway': typeof AdminBankGatewayRoute
@@ -373,6 +388,7 @@ export interface FileRoutesByTo {
   '/t/$slug/privacy-policy': typeof TSlugPrivacyPolicyRoute
   '/t/$slug/profile': typeof TSlugProfileRoute
   '/t/$slug/providers': typeof TSlugProvidersRoute
+  '/t/$slug/rewards': typeof TSlugRewardsRoute
   '/t/$slug/shop': typeof TSlugShopRoute
   '/admin/resellers': typeof AdminResellersIndexRoute
   '/t/$slug': typeof TSlugIndexRoute
@@ -395,6 +411,7 @@ export interface FileRoutesById {
   '/privacy-policy': typeof PrivacyPolicyRoute
   '/profile': typeof ProfileRoute
   '/providers': typeof ProvidersRoute
+  '/rewards': typeof RewardsRoute
   '/shop': typeof ShopRoute
   '/admin/apps': typeof AdminAppsRoute
   '/admin/bank-gateway': typeof AdminBankGatewayRoute
@@ -422,6 +439,7 @@ export interface FileRoutesById {
   '/t/$slug/privacy-policy': typeof TSlugPrivacyPolicyRoute
   '/t/$slug/profile': typeof TSlugProfileRoute
   '/t/$slug/providers': typeof TSlugProvidersRoute
+  '/t/$slug/rewards': typeof TSlugRewardsRoute
   '/t/$slug/shop': typeof TSlugShopRoute
   '/admin/resellers/': typeof AdminResellersIndexRoute
   '/t/$slug/': typeof TSlugIndexRoute
@@ -445,6 +463,7 @@ export interface FileRouteTypes {
     | '/privacy-policy'
     | '/profile'
     | '/providers'
+    | '/rewards'
     | '/shop'
     | '/admin/apps'
     | '/admin/bank-gateway'
@@ -472,6 +491,7 @@ export interface FileRouteTypes {
     | '/t/$slug/privacy-policy'
     | '/t/$slug/profile'
     | '/t/$slug/providers'
+    | '/t/$slug/rewards'
     | '/t/$slug/shop'
     | '/admin/resellers/'
     | '/t/$slug/'
@@ -492,6 +512,7 @@ export interface FileRouteTypes {
     | '/privacy-policy'
     | '/profile'
     | '/providers'
+    | '/rewards'
     | '/shop'
     | '/admin/apps'
     | '/admin/bank-gateway'
@@ -519,6 +540,7 @@ export interface FileRouteTypes {
     | '/t/$slug/privacy-policy'
     | '/t/$slug/profile'
     | '/t/$slug/providers'
+    | '/t/$slug/rewards'
     | '/t/$slug/shop'
     | '/admin/resellers'
     | '/t/$slug'
@@ -540,6 +562,7 @@ export interface FileRouteTypes {
     | '/privacy-policy'
     | '/profile'
     | '/providers'
+    | '/rewards'
     | '/shop'
     | '/admin/apps'
     | '/admin/bank-gateway'
@@ -567,6 +590,7 @@ export interface FileRouteTypes {
     | '/t/$slug/privacy-policy'
     | '/t/$slug/profile'
     | '/t/$slug/providers'
+    | '/t/$slug/rewards'
     | '/t/$slug/shop'
     | '/admin/resellers/'
     | '/t/$slug/'
@@ -589,6 +613,7 @@ export interface RootRouteChildren {
   PrivacyPolicyRoute: typeof PrivacyPolicyRoute
   ProfileRoute: typeof ProfileRoute
   ProvidersRoute: typeof ProvidersRoute
+  RewardsRoute: typeof RewardsRoute
   ShopRoute: typeof ShopRoute
   CategoriesProviderRoute: typeof CategoriesProviderRoute
   DashboardTypeRoute: typeof DashboardTypeRoute
@@ -609,6 +634,7 @@ export interface RootRouteChildren {
   TSlugPrivacyPolicyRoute: typeof TSlugPrivacyPolicyRoute
   TSlugProfileRoute: typeof TSlugProfileRoute
   TSlugProvidersRoute: typeof TSlugProvidersRoute
+  TSlugRewardsRoute: typeof TSlugRewardsRoute
   TSlugShopRoute: typeof TSlugShopRoute
   TSlugIndexRoute: typeof TSlugIndexRoute
   TSlugCategoriesProviderRoute: typeof TSlugCategoriesProviderRoute
@@ -689,6 +715,13 @@ declare module '@tanstack/react-router' {
       path: '/providers'
       fullPath: '/providers'
       preLoaderRoute: typeof ProvidersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rewards': {
+      id: '/rewards'
+      path: '/rewards'
+      fullPath: '/rewards'
+      preLoaderRoute: typeof RewardsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shop': {
@@ -894,6 +927,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TSlugProvidersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/t/$slug/rewards': {
+      id: '/t/$slug/rewards'
+      path: '/t/$slug/rewards'
+      fullPath: '/t/$slug/rewards'
+      preLoaderRoute: typeof TSlugRewardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/t/$slug/shop': {
       id: '/t/$slug/shop'
       path: '/t/$slug/shop'
@@ -981,6 +1021,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyPolicyRoute: PrivacyPolicyRoute,
   ProfileRoute: ProfileRoute,
   ProvidersRoute: ProvidersRoute,
+  RewardsRoute: RewardsRoute,
   ShopRoute: ShopRoute,
   CategoriesProviderRoute: CategoriesProviderRoute,
   DashboardTypeRoute: DashboardTypeRoute,
@@ -1001,6 +1042,7 @@ const rootRouteChildren: RootRouteChildren = {
   TSlugPrivacyPolicyRoute: TSlugPrivacyPolicyRoute,
   TSlugProfileRoute: TSlugProfileRoute,
   TSlugProvidersRoute: TSlugProvidersRoute,
+  TSlugRewardsRoute: TSlugRewardsRoute,
   TSlugShopRoute: TSlugShopRoute,
   TSlugIndexRoute: TSlugIndexRoute,
   TSlugCategoriesProviderRoute: TSlugCategoriesProviderRoute,
