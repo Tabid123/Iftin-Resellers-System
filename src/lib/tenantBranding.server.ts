@@ -1,3 +1,4 @@
+import { createPwaBrandingCache } from './pwaBrandingCache';
 // Server-side tenant branding lookup (public data: name, logo, colors).
 const SUPABASE_URL = 'https://bpkddmxpyeyxvjyebull.supabase.co';
 const SUPABASE_ANON_KEY =
@@ -11,11 +12,12 @@ export interface TenantBranding {
   support_phone: string | null;
 }
 
-export async function fetchTenantBranding(slug: string): Promise<TenantBranding | null> {
+export async function fetchTenantBranding(slug: string, signal?: AbortSignal): Promise<TenantBranding | null> {
   if (!slug || !/^[a-z0-9-]{1,60}$/.test(slug)) return null;
   try {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_tenant_by_slug`, {
       method: 'POST',
+      signal,
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
@@ -38,3 +40,9 @@ export async function fetchTenantBranding(slug: string): Promise<TenantBranding 
     return null;
   }
 }
+
+// Only manifest/icon requests use stale branding. Other public lookups keep
+// their existing semantics. A cold worker without a cache fails safely.
+export const fetchPwaTenantBranding = createPwaBrandingCache(
+  slug => fetchTenantBranding(slug, AbortSignal.timeout(5000)),
+);
