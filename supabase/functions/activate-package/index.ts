@@ -315,7 +315,7 @@ async function reconcileAwaitingSms(
 ): Promise<number> {
   const { data: rows, error } = await supabase
     .from('delivery_queue')
-    .select('id, order_id, receiver_phone, dispatched_at, created_at, processing_started_at, status, error_message')
+    .select('id, order_id, receiver_phone, dispatched_at, created_at, processing_started_at, status, error_message, provider_response')
     .eq('tenant_id', tenantId)
     .eq('android_device_id', deviceId)
     .in('status', ['awaiting_sms', 'verification_required'])
@@ -330,18 +330,39 @@ async function reconcileAwaitingSms(
   let reconciled = 0;
   reconciled += await reconcileLubaanSomtelReceipts(supabase, tenantId, deviceId);
   for (const row of rows ?? []) {
-    // Only timeout holds have a known processing lease. Keep old manual holds
-    // untouched, and never match an hours-old delivery against a new SMS.
-    if (row.status === 'verification_required' && !String(row.error_message || '').startsWith('Processing exceeded 90s.')) continue;
+    // Reconcile only queues that are intentionally waiting for carrier SMS.
+    // This includes old MMI holds created before the awaiting_sms fix.
+    if (row.status === 'verification_required') {
+      const verificationError = String(row.error_message || '');
+      const verificationResponse = String(row.provider_response || '');
+      const recoverableVerification =
+        verificationError.startsWith('Processing exceeded 90s.') ||
+        verificationError.startsWith('Waiting for verified carrier SMS') ||
+        /\bmmi complete\b/i.test(verificationResponse);
+      if (!recoverableVerification) continue;
+    }
     const baseTs = row.processing_started_at || row.dispatched_at || row.created_at;
     if (Date.now() - new Date(baseTs).getTime() > 10 * 60_000) continue;
     const sinceIso = new Date(new Date(baseTs).getTime() - 5_000).toISOString();
+
+    let expectedAmount: number | null = null;
+    if (row.order_id) {
+      const { data: evidenceOrder } = await supabase
+        .from('orders')
+        .select('cost_price')
+        .eq('tenant_id', tenantId)
+        .eq('id', row.order_id)
+        .maybeSingle();
+      expectedAmount = evidenceOrder?.cost_price == null ? null : Number(evidenceOrder.cost_price);
+    }
+
     const smsBody = await findMatchingDeductionSms(
       supabase,
       tenantId,
       deviceId,
       row.receiver_phone,
-      sinceIso
+      sinceIso,
+      expectedAmount
     );
     if (!smsBody) continue;
 
@@ -488,6 +509,10 @@ serve(async (req) => {
           try { await reconcileLubaanSomtelReceipts(supabase, tenantId, device.device_id); }
           catch (err) { console.warn('Somtel SMS reconciliation retry failed:', err); }
         }
+        if (isDeductionSms(smsBody)) {
+          try { await reconcileAwaitingSms(supabase, tenantId, device.device_id); }
+          catch (err) { console.warn('Carrier SMS reconciliation retry failed:', err); }
+        }
         return new Response(
           JSON.stringify({ success: true, duplicate: true, id: duplicate.id }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -526,6 +551,10 @@ serve(async (req) => {
       if (tenantId === '89221670-1db5-4eba-bcf9-7713c35944a1' && String(body?.sms_sender || '') === 'Reseller') {
         try { await reconcileLubaanSomtelReceipts(supabase, tenantId, device.device_id); }
         catch (err) { console.warn('Somtel SMS reconciliation failed:', err); }
+      }
+      if (isDeductionSms(smsBody)) {
+        try { await reconcileAwaitingSms(supabase, tenantId, device.device_id); }
+        catch (err) { console.warn('Carrier SMS reconciliation failed:', err); }
       }
       return new Response(
         JSON.stringify({ success: true, id: inserted.id }),
@@ -1675,6 +1704,12 @@ serve(async (req) => {
 
         normalizedStatus = 'completed';
         console.log('✅ Overriding status to COMPLETED based on provider message keywords');
+      } else if (androidMmiOnly && wasDispatched) {
+        // Android's generic "MMI complete" is not a carrier receipt.
+        // Hold this exact delivery for the carrier SMS instead of exposing
+        // verification_required or treating the Android dialog as the response.
+        normalizedStatus = 'awaiting_sms';
+        console.log(`📩 Android MMI ignored — awaiting exact carrier SMS for queue ${queueId}`);
       } else if (wasDispatched && isAmbiguous) {
         // ONE-SEND LOCK: USSD already sent, response is ambiguous → manual verification.
         // NEVER auto-retry after dispatch on ambiguous errors.
@@ -1697,7 +1732,9 @@ serve(async (req) => {
       // Save provider response (prefer SMS-confirmed body when applicable)
       const effectiveProviderResponse = smsConfirmedTimeout
         ? (smsConfirmedBody || providerResponse)
-        : somtelAndroidMmiNoise ? null : providerResponse;
+        : androidMmiOnly ? null
+        : somtelAndroidMmiNoise ? null
+        : providerResponse;
       if (effectiveProviderResponse) {
         updateData.provider_response = effectiveProviderResponse;
       }
@@ -1717,6 +1754,8 @@ serve(async (req) => {
         updateData.completed_at = new Date().toISOString();
       } else if (mismatchError) {
         updateData.error_message = mismatchError;
+      } else if (androidMmiOnly) {
+        updateData.error_message = 'Waiting for verified carrier SMS; Android MMI response ignored.';
       } else if (somtelAndroidMmiNoise) {
         updateData.error_message = 'Waiting for verified Somtel carrier SMS; do not resend.';
       } else if (errorMessage) {
@@ -1766,7 +1805,9 @@ serve(async (req) => {
             : `USSD dispatched but provider callback ambiguous (${(errorMessage || text || 'no response').slice(0, 160)}). MANUAL VERIFICATION REQUIRED — do not auto-resend.`;
         } else if (finalDeliveryStatus === 'awaiting_sms') {
           orderUpdate.delivery_status = 'awaiting_sms';
-          orderUpdate.delivery_notes = `${mismatchError} Waiting for matching SMS Logs confirmation; no auto-resend.`;
+          orderUpdate.delivery_notes = androidMmiOnly
+            ? 'Android MMI response ignored — waiting for the exact carrier SMS confirmation.'
+            : `${mismatchError || 'Carrier response mismatch.'} Waiting for matching SMS Logs confirmation; no auto-resend.`;
         }
 
         if (finalDeliveryStatus === 'completed') {
