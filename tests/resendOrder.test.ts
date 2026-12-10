@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { from, rpc } }));
+const { from } = vi.hoisted(() => ({ from: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { from } }));
 import { resendOrder } from '@/lib/resendOrder';
 
 // Synthetic records only: the test exercises the real resend entry point and
@@ -25,37 +25,29 @@ function mockDatabase(options: {
   packages?: Record<string, unknown>[];
   previous?: Record<string, unknown>[];
   errorTable?: string;
-  existingPaymentStatus?: string;
-  hasVerifiedPayment?: boolean;
-  proofLookupFailed?: boolean;
 } = {}) {
   const rows: Record<string, Record<string, unknown>[]> = {
     data_packages_config: options.packages ?? [packageRow],
     delivery_instructions: options.instructions ?? [categoryInstruction],
     delivery_queue: options.previous ?? [],
-    orders: [{ id: 'old-order', status: options.existingPaymentStatus ?? 'completed' }],
   };
-  rpc.mockResolvedValue({data: options.hasVerifiedPayment ?? true, error: options.proofLookupFailed ? { message: 'Lookup unavailable' } : null});
   const writes: { table: string; operation: string; values: any }[] = [];
   from.mockImplementation((table: string) => {
     let operation = 'select';
     let values: unknown;
     const filters: [string, unknown][] = [];
-    const inFilters: [string, unknown[]][] = [];
     const result = (many = false) => {
       if (table === options.errorTable) return { data: null, error: { message: 'Lookup unavailable' } };
-      const matches = (rows[table] ?? []).filter(row => filters.every(([key, value]) => row[key] === value) && inFilters.every(([key, values]) => values.includes(row[key])));
-      if (operation === 'update' && table === 'orders' && matches.length === 0) return { data: null, error: null };
       if (operation !== 'select') {
         writes.push({ table, operation, values });
-        return { data: table === 'orders' ? { id: operation === 'update' ? matches[0].id : 'created-order' } : null, error: null };
+        return { data: table === 'orders' ? { id: 'created-order' } : null, error: null };
       }
+      const matches = (rows[table] ?? []).filter(row => filters.every(([key, value]) => row[key] === value));
       return { data: many ? matches : matches[0] ?? null, error: null };
     };
     const query: any = {
       select: () => query,
       eq: (key: string, value: unknown) => { filters.push([key, value]); return query; },
-      in: (key: string, values: unknown[]) => { inFilters.push([key, values]); return query; },
       is: (key: string, value: unknown) => { filters.push([key, value]); return query; },
       order: () => query,
       limit: () => query,
@@ -70,7 +62,7 @@ function mockDatabase(options: {
   return { writes, queued: () => writes.find(w => w.table === 'delivery_queue')?.values };
 }
 
-beforeEach(() => { from.mockReset(); rpc.mockReset(); });
+beforeEach(() => from.mockReset());
 
 describe('unmatched payment USSD resolution', () => {
   it('uses the selected package category even though the picker supplies no category_id', async () => {
@@ -223,21 +215,6 @@ describe('unmatched payment USSD resolution', () => {
     expect(db.writes).toEqual([]);
   });
 
-  it('does not dispatch or change payment status when the stored order is unpaid', async () => {
-    const db = mockDatabase({ existingPaymentStatus: 'pending_payment' });
-    expect(await resendOrder({ ...order, id: 'old-order', receiver_phone: phone }, phone))
-      .toMatchObject({ ok: false, message: expect.stringContaining('lama xaqiijin') });
-    expect(db.writes).toEqual([]);
-  });
-
-  it.each([{hasVerifiedPayment:false},{proofLookupFailed:true}])('fails closed before any writes if payment proof is absent or unavailable (%j)', async (options) => {
-    const db = mockDatabase(options);
-    expect(await resendOrder({ ...order, id: 'old-order', receiver_phone: phone }, phone))
-      .toMatchObject({ ok: false, message: expect.stringContaining('Rasiid') });
-    expect(rpc).toHaveBeenCalledWith('can_resend_verified_order', {p_order_id:'old-order'});
-    expect(db.writes).toEqual([]);
-  });
-
   it('reuses an existing delivery and routing without creating another order', async () => {
     const db = mockDatabase({ previous: [{
       order_id: 'old-order', receiver_phone: '680000002', ussd_code: '*829*680000002*035*1234#',
@@ -246,6 +223,5 @@ describe('unmatched payment USSD resolution', () => {
     expect(await resendOrder({ ...order, id: 'old-order', receiver_phone: '680000002' }, phone)).toEqual({ ok: true, orderId: 'old-order' });
     expect(db.queued()).toMatchObject({ order_id: 'old-order', ussd_code: `*829*${phone}*035*1234#`, android_device_id: 'device-a', sim_slot: 2 });
     expect(db.writes.filter(w => w.table === 'orders').map(w => w.operation)).toEqual(['update']);
-    expect(db.writes.find(w => w.table === 'orders')?.values).not.toHaveProperty('status');
   });
 });

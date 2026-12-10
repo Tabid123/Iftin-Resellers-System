@@ -1,58 +1,96 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useConnectivity } from '@/contexts/ConnectivityContext';
 import { flushOfflineRegistrationQueue } from '@/lib/iftinOfflineApi';
-import {
-  addOfflineCheckoutAttempt, checkoutRpcArgs, offlineCheckoutKey,
-  type OfflineCheckoutAttempt, type OfflineCheckoutInput,
-} from '@/lib/offlineCheckoutAttempt';
 
-const syncing = new Set<string>();
-function readQueue(key: string): OfflineCheckoutAttempt[] {
-  const raw = localStorage.getItem(key);
-  if (!raw) return [];
-  const data = JSON.parse(raw);
-  if (!Array.isArray(data)) throw new Error('Safkii lacagta lama akhrin karo.');
-  return data;
+interface QueuedOrder {
+  id: string;
+  data: any;
+  timestamp: number;
 }
 
-export function useOfflineSync(tenantId?: string | null, autoSync = true) {
+const QUEUE_KEY = 'najax_queued_orders';
+
+export const useOfflineSync = () => {
   const { isReallyOnline } = useConnectivity();
-  function queueOrder(data: OfflineCheckoutInput) {
-    const key = offlineCheckoutKey(tenantId ?? '');
-    const result = addOfflineCheckoutAttempt(readQueue(key), data, Date.now(), () => crypto.randomUUID());
-    if (result.created) localStorage.setItem(key, JSON.stringify(result.queue));
-    return { id: result.attempt.id, created: result.created };
-  }
+  const [queuedOrders, setQueuedOrders] = useState<QueuedOrder[]>([]);
 
   useEffect(() => {
-    if (!autoSync || !isReallyOnline || !tenantId) return;
-    const tid = tenantId;
+    // Load queued orders from localStorage
+    const loadQueue = () => {
+      const stored = localStorage.getItem(QUEUE_KEY);
+      if (stored) {
+        try {
+          setQueuedOrders(JSON.parse(stored));
+        } catch (error) {
+          console.error('Error loading queued orders:', error);
+        }
+      }
+    };
+
+    loadQueue();
+  }, []);
+
+  // Sync queued orders when coming back online
+  useEffect(() => {
+    if (isReallyOnline && queuedOrders.length > 0) {
+      syncQueuedOrders();
+    }
+  }, [isReallyOnline]); // Removed queuedOrders.length to prevent multiple syncs
+
+  // Retry offline registrations that never reached the Iftin API.
+  useEffect(() => {
+    if (!isReallyOnline) return;
     void flushOfflineRegistrationQueue().catch(() => undefined);
-    async function sync() {
-      const key = offlineCheckoutKey(tid);
-      if (syncing.has(key)) return;
-      syncing.add(key);
+  }, [isReallyOnline]);
+
+  const queueOrder = (orderData: any) => {
+    const queuedOrder: QueuedOrder = {
+      id: crypto.randomUUID(),
+      data: orderData,
+      timestamp: Date.now(),
+    };
+
+    const newQueue = [...queuedOrders, queuedOrder];
+    setQueuedOrders(newQueue);
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(newQueue));
+
+    return queuedOrder.id;
+  };
+
+  const syncQueuedOrders = async () => {
+    if (queuedOrders.length === 0) return;
+
+    const successfulIds: string[] = [];
+
+    for (const queuedOrder of queuedOrders) {
       try {
-        for (const attempt of readQueue(key)) {
-          const { error, data } = await (supabase as any).rpc(
-            'record_offline_checkout_attempt', checkoutRpcArgs(tid, attempt),
-          );
-          if (!error && data === attempt.id) {
-            // Re-read storage so attempts added during the request are not lost.
-            localStorage.setItem(key, JSON.stringify(readQueue(key).filter(row => row.id !== attempt.id)));
-          }
+        const { error } = await supabase
+          .from('orders')
+          .insert(queuedOrder.data);
+
+        if (!error) {
+          successfulIds.push(queuedOrder.id);
         }
       } catch (error) {
-        console.warn('[checkout] Offline payment attempts could not be synced', error);
-      } finally {
-        syncing.delete(key);
+        // Silent error handling
       }
     }
-    void sync();
-    const timer = window.setInterval(() => void sync(), 15000);
-    return () => window.clearInterval(timer);
-  }, [autoSync, isReallyOnline, tenantId]);
 
-  return { isOnline: isReallyOnline, queueOrder };
-}
+    // Remove successfully synced orders from queue
+    if (successfulIds.length > 0) {
+      const remainingQueue = queuedOrders.filter(
+        order => !successfulIds.includes(order.id)
+      );
+      setQueuedOrders(remainingQueue);
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(remainingQueue));
+    }
+  };
+
+  return {
+    isOnline: isReallyOnline,
+    queuedOrders,
+    queueOrder,
+    syncQueuedOrders,
+  };
+};

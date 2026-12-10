@@ -133,7 +133,7 @@ function extractTransactionReference(smsBody: string): string | null {
 
   const patterns = [
     /(?:transaction|trans(?:action)?|trx|tx)\s*(?:id|ref|reference|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
-    /\b(?:reference|ref|tixraac)\b\s*(?:id|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
+    /(?:ref|reference|tixraac)\s*(?:id|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
   ];
 
   for (const pattern of patterns) {
@@ -1243,29 +1243,6 @@ serve(async (req) => {
       console.error('❌ Error checking pending_online_payments:', pendingOnlineError);
     }
 
-    let offlineAttemptMerchant: { id: string; payment_number: string } | null = null;
-    if (pendingOnline?.checkout_payment_provider_id) {
-      const { data: configuredMerchant } = await supabase
-        .from('payment_providers_config')
-        .select('id, payment_number')
-        .eq('id', pendingOnline.checkout_payment_provider_id)
-        .eq('is_active', true)
-        .maybeSingle();
-      const expectedMerchant = normalizeSomaliPhone(configuredMerchant?.payment_number || '');
-      const actualMerchant = normalizeSomaliPhone(resolvedSimNumber);
-      if (!effectiveTxId || route !== 'payment' ||
-          normalizeSomaliPhone(pendingOnline.sender_phone) !== normalizedSender ||
-          !configuredMerchant || !expectedMerchant || actualMerchant !== expectedMerchant) {
-        await supabase.from('payment_receipts').update({
-          status: 'unmatched', admin_notes: 'Offline checkout: payer, receipt reference or receiving SIM needs review',
-        }).eq('id', receipt.id);
-        return new Response(JSON.stringify({ success: true, status: 'unmatched' }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200,
-        });
-      }
-      offlineAttemptMerchant = configuredMerchant;
-    }
-
     if (pendingOnline) {
       const expectedAmount = Number(pendingOnline.expected_amount);
       const smsAmount = Number(amount);
@@ -1307,7 +1284,7 @@ serve(async (req) => {
         
         const { data: packageData } = await supabase.from('data_packages_config').select('*, category_id').eq('id', pendingOnline.package_id).single();
         const { data: providerData } = await supabase.from('providers_config').select('provider_name').eq('id', pendingOnline.provider_id).single();
-        const paymentProvider = offlineAttemptMerchant ?? (await supabase.from('payment_providers_config').select('id, payment_number').eq('is_active', true).order('created_at', { ascending: true }).limit(1).single()).data;
+        const { data: paymentProvider } = await supabase.from('payment_providers_config').select('id, payment_number').eq('is_active', true).order('created_at', { ascending: true }).limit(1).single();
 
         const { data: newOrder, error: orderError } = await supabase
           .from('orders')
