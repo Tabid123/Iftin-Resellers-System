@@ -200,14 +200,15 @@ async function findMatchingDeductionSms(
   tenantId: string,
   deviceId: string,
   receiverPhone: unknown,
-  sinceIso: string
+  sinceIso: string,
+  expectedAmount?: number | null
 ): Promise<string | null> {
   const receiver = normalizeSomaliPhone(receiverPhone);
   if (!receiver) return null;
 
   const { data: recentSms, error } = await supabase
     .from('sms_logs')
-    .select('sms_body, counterpart_phone, received_at')
+    .select('sms_body, counterpart_phone, amount, received_at')
     .eq('tenant_id', tenantId)
     .eq('device_id', deviceId)
     .gte('received_at', sinceIso)
@@ -224,7 +225,9 @@ async function findMatchingDeductionSms(
     if (!isDeductionSms(body)) continue;
     const counterpart = normalizeSomaliPhone(row.counterpart_phone);
     const bodyPhones = extractSomaliPhoneCandidates(body);
-    if (counterpart === receiver || bodyPhones.includes(receiver)) {
+    const receiverMatches = counterpart === receiver || bodyPhones.includes(receiver);
+    const amountMatches = expectedAmount == null || Number(row.amount) === Number(expectedAmount);
+    if (receiverMatches && amountMatches) {
       return body;
     }
   }
@@ -1554,6 +1557,7 @@ serve(async (req) => {
       if (
         responseReceiverMismatch ||
         requiresLateEvidence ||
+        androidMmiOnly ||
         (status === 'timeout' && !providerIndicatesSuccess && !providerIndicatesFailure)
       ) {
         try {
@@ -1561,12 +1565,23 @@ serve(async (req) => {
           const sinceTs = evidenceStart
             ? new Date(new Date(evidenceStart).getTime() - 5_000).toISOString()
             : new Date(Date.now() - 10 * 60_000).toISOString();
+          let expectedAmount: number | null = null;
+          if (existingQueue.order_id) {
+            const { data: evidenceOrder } = await supabase
+              .from('orders')
+              .select('cost_price')
+              .eq('tenant_id', tenantId)
+              .eq('id', existingQueue.order_id)
+              .maybeSingle();
+            expectedAmount = evidenceOrder?.cost_price == null ? null : Number(evidenceOrder.cost_price);
+          }
           smsConfirmedBody = await findMatchingDeductionSms(
             supabase,
             tenantId,
             deviceId,
             existingQueue.receiver_phone,
-            sinceTs
+            sinceTs,
+            expectedAmount
           );
           smsConfirmedTimeout = !!smsConfirmedBody;
           if (smsConfirmedTimeout) {
