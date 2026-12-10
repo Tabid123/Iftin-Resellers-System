@@ -318,7 +318,7 @@ async function reconcileAwaitingSms(
     .select('id, order_id, receiver_phone, dispatched_at, created_at, processing_started_at, status, error_message, provider_response')
     .eq('tenant_id', tenantId)
     .eq('android_device_id', deviceId)
-    .in('status', ['awaiting_sms', 'verification_required'])
+    .in('status', ['processing', 'awaiting_sms', 'verification_required'])
     .order('created_at', { ascending: true })
     .limit(20);
 
@@ -1705,11 +1705,11 @@ serve(async (req) => {
         normalizedStatus = 'completed';
         console.log('✅ Overriding status to COMPLETED based on provider message keywords');
       } else if (androidMmiOnly && wasDispatched) {
-        // Android's generic "MMI complete" is not a carrier receipt.
-        // Hold this exact delivery for the carrier SMS instead of exposing
-        // verification_required or treating the Android dialog as the response.
-        normalizedStatus = 'awaiting_sms';
-        console.log(`📩 Android MMI ignored — awaiting exact carrier SMS for queue ${queueId}`);
+        // Android's generic "MMI complete" is not the provider response.
+        // Keep the delivery in processing. The carrier SMS route will complete it
+        // automatically using exact receiver + amount evidence.
+        normalizedStatus = 'processing';
+        console.log(`📩 Android MMI ignored — keeping queue processing until exact carrier SMS for ${queueId}`);
       } else if (wasDispatched && isAmbiguous) {
         // ONE-SEND LOCK: USSD already sent, response is ambiguous → manual verification.
         // NEVER auto-retry after dispatch on ambiguous errors.
@@ -1755,7 +1755,8 @@ serve(async (req) => {
       } else if (mismatchError) {
         updateData.error_message = mismatchError;
       } else if (androidMmiOnly) {
-        updateData.error_message = 'Waiting for verified carrier SMS; Android MMI response ignored.';
+        updateData.provider_response = null;
+        updateData.error_message = null;
       } else if (somtelAndroidMmiNoise) {
         updateData.error_message = 'Waiting for verified Somtel carrier SMS; do not resend.';
       } else if (errorMessage) {
@@ -1783,7 +1784,7 @@ serve(async (req) => {
       // Skip order update for auto-retry (status='pending')
       const finalDeliveryStatus = queueData.status;
       
-      if (finalDeliveryStatus !== 'pending') {
+      if (finalDeliveryStatus !== 'pending' && finalDeliveryStatus !== 'processing') {
         const orderUpdate: any = {};
         
         if (finalDeliveryStatus === 'completed') {
