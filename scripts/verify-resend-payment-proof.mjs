@@ -17,6 +17,8 @@ create table public.delivery_queue (tenant_id uuid,order_id uuid,status text);
 grant select,update on public.orders to authenticated; grant insert on public.delivery_queue to authenticated;
 `);
 await db.exec(readFileSync('supabase/migrations/20261210153500_verified_payment_for_resend.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261210154000_separate_first_dispatch_from_resend_guard.sql','utf8'));
+await db.exec('grant insert on public.delivery_queue to service_role; grant select,update on public.orders to service_role');
 for(const [o,tenant,tx] of [[paidNoProof,t,null],[smsPaid,t,'sms-proof'],[wrong,t,'wrong-proof'],[waafi,t,'waafi-proof'],[otherOrder,other,'other-proof'],[sandbox,t,'sandbox-proof']]) {
   await db.query("insert into orders values ($1,$2,'paid',.45,$3,'Dib loo diray test')",[o,tenant,tx]);
 }
@@ -41,5 +43,9 @@ assert.equal(await can(smsPaid),false);
 await assert.rejects(dispatch(smsPaid),/requires a verified payment/);
 await db.exec("set test.permission='yes'; set test.actor=''");
 assert.equal(await can(smsPaid),false);
+await db.exec("reset role; set role service_role");
+await assert.rejects(db.query('select public.can_resend_verified_order($1)',[smsPaid]),/permission denied/);
+await dispatch(smsPaid);
+await db.query("update public.orders set delivery_notes='Dib loo diray worker attempt' where id=$1",[smsPaid]);
 await db.close();
 console.log('PASS: Paid without proof blocked; valid SMS and WaafiPay allowed; wrong amount, cross tenant, sandbox, missing permission and legacy retry blocked');
