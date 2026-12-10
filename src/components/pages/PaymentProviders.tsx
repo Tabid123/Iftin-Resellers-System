@@ -86,13 +86,13 @@ const PaymentProviders = () => {
   }));
   const navigate = useNavigate();
   const { isReallyOnline } = useConnectivity();
-  const { queueOrder } = useOfflineSync();
   const paymentTenantState = useTenant();
   const paymentTenant = paymentTenantState.tenant;
   const isHargeisa = paymentTenant?.market === 'hargeisa' || paymentTenant?.slug === 'kaafiye-market';
   const isKaafiye = paymentTenant?.slug === 'kaafiye-market';
   const receiverPrefixes = useCallback((name: string) => isKaafiye && /somtel/i.test(name) ? ['65'] : getAllowedPrefixes(name), [isKaafiye]);
   const workspaceId = (paymentTenantState as any).tenant?.id ?? null;
+  const { queueOrder } = useOfflineSync(workspaceId, false);
   const { provider } = useParams<{ provider: string }>();
   const location = useLocation();
   const basePackage = location.state?.package;
@@ -486,13 +486,13 @@ const PaymentProviders = () => {
     if (!isReallyOnline || isOfflineFromState) {
       try {
         const selectedPayment = selectedPaymentProvider ?? paymentProviders[0];
-        const companyPaymentNum = selectedPayment?.payment_number || paymentProviders[0]?.payment_number || '';
         const ussdCode = buildPaymentUssd(selectedPayment ?? {}, amount) ?? '';
         const verifiedPhone = localStorage.getItem('verifiedPhone') || '';
         const customerPhone = verifiedPhone.startsWith('+252') ? verifiedPhone.substring(4) : verifiedPhone;
         const userSenderPhone = paymentNumber;
 
-        queueOrder({
+        if (!ussdCode) throw new Error('Habka lacag bixinta lama helin.');
+        const attempt = queueOrder({
           customer_phone: customerPhone || userSenderPhone,
           sender_phone: userSenderPhone,
           receiver_phone: receiverNumber,
@@ -506,8 +506,8 @@ const PaymentProviders = () => {
           payment_number: companyPaymentNum,
           status: 'pending_payment',
           delivery_status: 'pending'
-        } as any);
-
+        });
+        if (!attempt.created) return;
         setShowConfirmationScreen(false);
         navigate('/');
         window.location.href = `tel:${encodeURIComponent(ussdCode)}`;

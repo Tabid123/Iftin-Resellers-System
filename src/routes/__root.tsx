@@ -14,7 +14,8 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
-import { TenantProvider } from "@/contexts/TenantContext";
+import { TenantProvider, useTenant } from "@/contexts/TenantContext";
+import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { TenantPwaMeta } from "@/components/TenantPwaMeta";
 import { ConnectivityProvider } from "@/contexts/ConnectivityContext";
 import { TenantGate } from "@/components/TenantGate";
@@ -214,6 +215,8 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function AppContent() {
+  const { tenant } = useTenant();
+  useOfflineSync(tenant?.id);
   usePackagedOfflineBootstrap();
   useOfflineCache();
   useEdgeToEdge();
