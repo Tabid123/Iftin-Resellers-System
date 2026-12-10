@@ -1,4 +1,5 @@
 import { useSaleAmount } from '@/hooks/useSaleAmount';
+import { ecommerceExpiryNotice, AYAAN_NOTICE_MS } from '@/lib/ecommerceExpiryNotice';
 import { useState, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
@@ -118,7 +119,7 @@ const SimpleAdminDashboard = () => {
   // Read the current tenant's ecommerce term only in the authorized admin dashboard.
   const ecommerceTenantId = tenant?.id;
   const canReadEcommerceTerm = !!ecommerceTenantId && readyForStats && can('manage_settings');
-  const { data: ecommerceTerm } = useQuery({
+  const { data: ecommerceTerm, isFetchedAfterMount: ecommerceFetched, isError: ecommerceError } = useQuery({
     queryKey: ['admin-ecommerce-expiry', ecommerceTenantId],
     enabled: canReadEcommerceTerm,
     queryFn: async () => {
@@ -133,9 +134,24 @@ const SimpleAdminDashboard = () => {
   });
   const ecommerceExpiry = ecommerceTerm?.expires_at ? new Date(ecommerceTerm.expires_at) : null;
   const ecommerceRemainingMs = ecommerceExpiry ? ecommerceExpiry.getTime() - clock.getTime() : NaN;
-  const showEcommerceWarning = canReadEcommerceTerm && ecommerceTerm?.enabled === true &&
-    Number.isFinite(ecommerceRemainingMs) && ecommerceRemainingMs > 0 && ecommerceRemainingMs <= 3 * 24 * 60 * 60 * 1000;
-  const ecommerceDays = Math.ceil(ecommerceRemainingMs / (24 * 60 * 60 * 1000));
+  const ayaanWarning = tenant?.slug === 'ayaan';
+  const notice = ecommerceExpiryNotice(tenant?.slug, ecommerceRemainingMs, ecommerceTerm?.enabled === true);
+  const eligible = canReadEcommerceTerm && notice !== null && (!ayaanWarning || (ecommerceFetched && !ecommerceError));
+  // Key the timer to the entry and actual term, not the one-second dashboard clock.
+  // A dashboard remount shows it again. Re-fetching the same term does not restart it.
+  const warningKey = eligible && ayaanWarning ? `${ecommerceTenantId}:${ecommerceTerm?.expires_at}` : null;
+  const [visibleWarningKey, setVisibleWarningKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!warningKey) {
+      setVisibleWarningKey(null);
+      return;
+    }
+    setVisibleWarningKey(warningKey);
+    const timeout = window.setTimeout(() => setVisibleWarningKey(null), AYAAN_NOTICE_MS);
+    return () => window.clearTimeout(timeout);
+  }, [warningKey]);
+  const showEcommerceWarning = eligible && (!ayaanWarning || visibleWarningKey === warningKey);
+  const ecommerceDays = notice?.days ?? 0;
 
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'year'>('today');
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
@@ -464,9 +480,11 @@ const SimpleAdminDashboard = () => {
           </header>
 
           {showEcommerceWarning && ecommerceExpiry && (
-            <div role="alert" className="mx-3 mt-3 rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-4 text-amber-950 dark:text-amber-100">
+            <div role="alert" className={cn("rounded-xl border border-amber-400 bg-amber-50 p-4 text-amber-950 dark:text-amber-100", ayaanWarning
+              ? "fixed z-[90] top-[max(1rem,env(safe-area-inset-top))] left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm shadow-lg dark:bg-amber-950"
+              : "mx-3 mt-3 dark:bg-amber-950/40")}>
               <h2 className="flex items-center gap-2 font-bold text-sm"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" /> Digniin Ecommerce</h2>
-              <p className="mt-2 text-sm">Adeeggaaga Ecommerce waxaa ka harsan {ecommerceDays} {ecommerceDays === 1 ? 'maalin' : 'maalmood'}. Fadlan cusbooneysii si uusan adeeggu kaaga go'in.</p>
+              <p className="mt-2 text-sm leading-relaxed">Adeeggaaga eCommerce waxaa ka harsan <strong>{ayaanWarning ? notice?.remainingLabel : `${ecommerceDays} ${ecommerceDays === 1 ? 'maalin' : 'maalmood'}`}</strong>. Fadlan cusboonaysii si uusan adeeggu kaaga go'in.</p>
               <p className="mt-1 text-xs font-semibold">Waqtiga uu dhacayo: {ecommerceExpiry.toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', dateStyle: 'medium', timeStyle: 'short' })} (EAT)</p>
             </div>
           )}

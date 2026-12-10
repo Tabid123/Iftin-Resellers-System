@@ -103,5 +103,8 @@ jobs:
       - name: Verify tenant Rewards release guards
         run: bun run test -- tests/tenantRewards.test.ts
 
+      - name: Verify Ayaan eCommerce expiry notice
+        run: bun run test -- tests/ecommerceExpiryNotice.test.ts
+
       - name: Build
         run: bun run build
