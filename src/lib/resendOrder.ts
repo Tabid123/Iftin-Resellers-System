@@ -141,6 +141,20 @@ export async function resendOrder(order: any, newReceiverRaw: string): Promise<R
   const phone = digits9(newReceiverRaw);
   if (phone.length !== 9) return { ok: false, message: 'Lambarka sax ma aha' };
 
+  // Existing orders may be retried only after the stored payment status is final.
+  // No client-supplied order state is sufficient to authorize this step.
+  const payableStatuses = ['paid', 'completed'];
+  if (order?.id) {
+    const { data: currentOrder, error: readError } = await supabase
+      .from('orders')
+      .select('status')
+      .eq('id', order.id)
+      .maybeSingle();
+    if (readError || !currentOrder || !payableStatuses.includes(currentOrder.status)) {
+      return { ok: false, message: 'Lacagta dalabkan weli lama xaqiijin. Dib looma diri karo.' };
+    }
+  }
+
   // Deliberate admin resends are permitted even if a previous attempt was
   // delivered. The resend dialog warns the operator about possible additional
   // carrier charges and requires explicit confirmation before invoking this.
@@ -204,7 +218,6 @@ export async function resendOrder(order: any, newReceiverRaw: string): Promise<R
   // 1) Cusbooneysi lambarka qaataha (haddii la beddelo) iyo dib-u-dejiinta status-ka.
   const update: Record<string, any> = {
     delivery_status: 'pending',
-    status: 'paid',
     delivered_at: null,
     delivery_notes: `Dib loo diray ${new Date().toISOString()}`,
   };
@@ -217,6 +230,7 @@ export async function resendOrder(order: any, newReceiverRaw: string): Promise<R
     .from('orders')
     .update(update)
     .eq('id', order.id)
+    .in('status', payableStatuses)
     .select('id').maybeSingle();
 
   if (orderErr || !updatedOrder) return { ok: false, message: orderErr?.message || 'Dalabka lama beddelin — dib looma dirin' };
