@@ -1,0 +1,23 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import vm from 'node:vm';
+const source = readFileSync(new URL('../supabase/functions/activate-package/index.ts', import.meta.url), 'utf8');
+const start = source.indexOf('function isMarwaanHormuud(');
+const end = source.indexOf('async function findMarwaanHormuudReceipt(',start);
+const normalizeStart = source.indexOf('function normalizeSomaliPhone(');
+const normalizeEnd = source.indexOf('function extractSomaliPhoneCandidates(',normalizeStart);
+const ctx = vm.createContext({});
+new vm.Script(stripTypeScriptTypes(source.slice(normalizeStart,normalizeEnd)+source.slice(start,end))).runInContext(ctx);
+const match = ctx.matchesMarwaanHormuudReceipt;
+test('exact Hormuud receipt and tenant scope', () => {
+  assert.equal(ctx.isMarwaanHormuud('65dac3eb-acdd-458b-a69a-a2b9a5a90551','Hormuud'),true);
+  assert.equal(ctx.isMarwaanHormuud('another-tenant','Hormuud'),false);
+  assert.equal(ctx.isMarwaanHormuud('65dac3eb-acdd-458b-a69a-a2b9a5a90551','Somtel'),false);
+  assert.equal(match('[-E-Voucher-] Waxaad $0.1 ugu shubtay 252610000001, Haraagaagu waa $67.25.','610000001',0.1),true);
+  assert.equal(match('MMI complete.','610000001',0.1),false);
+  assert.equal(match('Waxaad $0.1 ugu shubtay 252610000002','610000001',0.1),false);
+  assert.equal(match('Waxaad $0.2 ugu shubtay 252610000001','610000001',0.1),false);
+  assert.equal(match('Haraagaagu waa $0.1','610000001',0.1),false);
+});

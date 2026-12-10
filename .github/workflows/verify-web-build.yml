@@ -106,5 +106,8 @@ jobs:
       - name: Verify Ayaan eCommerce expiry notice
         run: bun run test -- tests/ecommerceExpiryNotice.test.ts
 
+      - name: Verify Marwaan Hormuud carrier receipt
+        run: node --experimental-strip-types --test tests/marwaanHormuudReceipt.node.mjs
+
       - name: Build
         run: bun run build

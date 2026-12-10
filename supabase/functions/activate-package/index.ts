@@ -308,6 +308,43 @@ async function reconcileLubaanSomtelReceipts(supabase: any, tenantId: string, de
   return reconciled;
 }
 
+// Marwaan Hormuud: trust the actual carrier receipt, not Android's MMI dialog.
+function isMarwaanHormuud(tenantId: string, provider: unknown): boolean {
+  return tenantId === '65dac3eb-acdd-458b-a69a-a2b9a5a90551' && String(provider || '').trim().toLowerCase() === 'hormuud';
+}
+
+function matchesMarwaanHormuudReceipt(body: string, receiver: string, amount: number): boolean {
+  const m = body.match(/\bWaxaad\s+\$\s*(\d+(?:\.\d+)?)\s+ugu\s+shubtay\s+(\+?252\d{9}|0\d{9}|\d{9})(?!\d)/i);
+  return !!m && Number(m[1]) > 0 && Number.isFinite(amount) && amount > 0 &&
+    Math.abs(Number(m[1]) - amount) < 0.000001 && normalizeSomaliPhone(m[2]) === receiver;
+}
+
+async function findMarwaanHormuudReceipt(supabase: any, tenantId: string, deviceId: string, row: any): Promise<string | null> {
+  if (!isMarwaanHormuud(tenantId, row.provider_name) || !row.order_id || !row.sim_slot || !row.dispatched_at) return null;
+  const receiver = normalizeSomaliPhone(row.receiver_phone);
+  const dispatchMs = new Date(row.dispatched_at).getTime();
+  if (!receiver || !Number.isFinite(dispatchMs) || Date.now() - dispatchMs > 600_000 || dispatchMs > Date.now()) return null;
+  const start = new Date(dispatchMs).toISOString();
+  const end = new Date(dispatchMs + 180_000).toISOString();
+  const { data: order, error: orderError } = await supabase.from('orders')
+    .select('cost_price,status,delivery_status').eq('tenant_id', tenantId).eq('id', row.order_id).maybeSingle();
+  if (orderError || !order || isFinalOrder(order) || !Number.isFinite(Number(order.cost_price)) || Number(order.cost_price) <= 0) return null;
+  // If another dispatch could own the same receipt, fail closed rather than credit twice.
+  const { data: competing, error: competingError } = await supabase.from('delivery_queue')
+    .select('id,receiver_phone').eq('tenant_id', tenantId).eq('android_device_id', deviceId)
+    .eq('sim_slot', row.sim_slot).gte('dispatched_at', new Date(dispatchMs - 180_000).toISOString())
+    .lte('dispatched_at', end).neq('id', row.id).limit(100);
+  if (competingError || (competing || []).length >= 100 ||
+      (competing || []).some((candidate: any) => normalizeSomaliPhone(candidate.receiver_phone) === receiver)) return null;
+  const { data: sms, error: smsError } = await supabase.from('sms_logs')
+    .select('sms_body').eq('tenant_id', tenantId).eq('device_id', deviceId).eq('sim_slot', row.sim_slot)
+    .eq('sms_sender', '740').eq('sms_type', 'incoming').eq('tx_type', 'evoucher')
+    .gte('received_at', start).lte('received_at', end).limit(100);
+  if (smsError || (sms || []).length >= 100) return null;
+  const matches = (sms || []).filter((s: any) => matchesMarwaanHormuudReceipt(String(s.sms_body || ''), receiver, Number(order.cost_price)));
+  return matches.length === 1 ? String(matches[0].sms_body) : null;
+}
+
 async function reconcileAwaitingSms(
   supabase: any,
   tenantId: string,
@@ -315,7 +352,7 @@ async function reconcileAwaitingSms(
 ): Promise<number> {
   const { data: rows, error } = await supabase
     .from('delivery_queue')
-    .select('id, order_id, receiver_phone, dispatched_at, created_at, processing_started_at, status, error_message, provider_response')
+    .select('id, order_id, receiver_phone, dispatched_at, created_at, processing_started_at, status, error_message, provider_response, provider_name, sim_slot')
     .eq('tenant_id', tenantId)
     .eq('android_device_id', deviceId)
     .in('status', ['processing', 'awaiting_sms', 'verification_required'])
@@ -332,7 +369,8 @@ async function reconcileAwaitingSms(
   for (const row of rows ?? []) {
     // Reconcile only queues that are intentionally waiting for carrier SMS.
     // This includes old MMI holds created before the awaiting_sms fix.
-    if (row.status === 'verification_required') {
+    const strictMarwaan = isMarwaanHormuud(tenantId, row.provider_name);
+    if (row.status === 'verification_required' && !strictMarwaan) {
       const verificationError = String(row.error_message || '');
       const verificationResponse = String(row.provider_response || '');
       const recoverableVerification =
@@ -356,14 +394,9 @@ async function reconcileAwaitingSms(
       expectedAmount = evidenceOrder?.cost_price == null ? null : Number(evidenceOrder.cost_price);
     }
 
-    const smsBody = await findMatchingDeductionSms(
-      supabase,
-      tenantId,
-      deviceId,
-      row.receiver_phone,
-      sinceIso,
-      expectedAmount
-    );
+    const smsBody = strictMarwaan
+      ? await findMarwaanHormuudReceipt(supabase, tenantId, deviceId, row)
+      : await findMatchingDeductionSms(supabase, tenantId, deviceId, row.receiver_phone, sinceIso, expectedAmount);
     if (!smsBody) continue;
 
     const completedAt = new Date().toISOString();
@@ -1371,7 +1404,7 @@ serve(async (req) => {
       // Idempotency: if this queue already finalized, ignore further updates
       const { data: existingQueue, error: existingQueueErr } = await supabase
         .from('delivery_queue')
-        .select('id, status, order_id, dispatched_at, tenant_id, receiver_phone, provider_name, android_device_id, dispatch_device_id, processing_started_at')
+        .select('id, status, order_id, dispatched_at, tenant_id, receiver_phone, provider_name, android_device_id, dispatch_device_id, processing_started_at, sim_slot')
         .eq('id', queueId)
         .eq('tenant_id', tenantId)
         .maybeSingle();
@@ -1577,18 +1610,47 @@ serve(async (req) => {
         return json({ success: true, normalizedStatus: current?.status || 'processing' });
       }
 
+      // For Marwaan Hormuud, reconcile the exact 740 receipt immediately, even
+      // if the installed agent returns MMI or an otherwise generic success.
+      // Do not resubmit USSD, change routing, or trust unverified text.
+      if (isMarwaanHormuud(tenantId, existingQueue.provider_name) && wasDispatched) {
+        const verifiedReceipt = await findMarwaanHormuudReceipt(supabase, tenantId, deviceId, existingQueue);
+        if (verifiedReceipt) {
+          const completedAt = new Date().toISOString();
+          const { data: confirmed, error: confirmationError } = await supabase.from('delivery_queue')
+            .update({ status: 'completed', provider_response: verifiedReceipt, error_message: null,
+              completed_at: completedAt, last_attempt_at: completedAt, attempts: Math.max(currentAttempts, 1) })
+            .eq('id', queueId).eq('tenant_id', tenantId).eq('android_device_id', deviceId)
+            .in('status', ['processing', 'awaiting_sms', 'verification_required']).select('id,order_id').maybeSingle();
+          if (confirmationError) throw confirmationError;
+          if (confirmed) await completeOrderIfReady(supabase, tenantId, confirmed.order_id, verifiedReceipt);
+          return json({ success: true, normalizedStatus: 'completed' });
+        }
+        // Genuine, explicit rejection still goes through the normal failure
+        // handling. Ambiguous or successful-looking Android callbacks await SMS.
+        if (!providerIndicatesFailure || androidMmiOnly) {
+          const { error: waitError } = await supabase.from('delivery_queue')
+            .update({ provider_response: null, error_message: 'Waiting for verified carrier SMS; do not resend.',
+              last_attempt_at: new Date().toISOString(), attempts: Math.max(currentAttempts, 1) })
+            .eq('id', queueId).eq('tenant_id', tenantId).eq('android_device_id', deviceId)
+            .in('status', ['processing', 'awaiting_sms', 'verification_required']);
+          if (waitError) throw waitError;
+          return json({ success: true, normalizedStatus: existingQueue.status });
+        }
+      }
+
       // ===== SMS DEDUCTION RECLASSIFICATION =====
       // If Android reports timeout with no provider response, check sms_logs for a recent
       // deduction SMS (e.g., "ugu shubtay 252...") matching the receiver phone.
       // The carrier deduction SMS is the strongest proof the USSD succeeded.
       let smsConfirmedTimeout = false;
       let smsConfirmedBody: string | null = null;
-      if (
+      if (!isMarwaanHormuud(tenantId, existingQueue.provider_name) && (
         responseReceiverMismatch ||
         requiresLateEvidence ||
         androidMmiOnly ||
         (status === 'timeout' && !providerIndicatesSuccess && !providerIndicatesFailure)
-      ) {
+      )) {
         try {
           const evidenceStart = existingQueue.processing_started_at || existingQueue.dispatched_at;
           const sinceTs = evidenceStart
