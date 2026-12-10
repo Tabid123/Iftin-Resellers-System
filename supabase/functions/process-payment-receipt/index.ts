@@ -133,7 +133,7 @@ function extractTransactionReference(smsBody: string): string | null {
 
   const patterns = [
     /(?:transaction|trans(?:action)?|trx|tx)\s*(?:id|ref|reference|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
-    /(?:ref|reference|tixraac)\s*(?:id|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
+    /\b(?:reference|ref|tixraac)\b\s*(?:id|number|no|#)?\s*[:=#-]?\s*([a-z0-9-]{6,})/i,
   ];
 
   for (const pattern of patterns) {
