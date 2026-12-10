@@ -10,7 +10,7 @@ import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { SimpleAdminSidebar } from '@/components/admin/SimpleAdminSidebar';
 import { AdminDashboardSkeleton } from '@/components/admin/AdminLoadingSkeleton';
 import AdminPwaInstall from '@/components/admin/AdminPwaInstall';
-import { Menu, RefreshCw, Globe, Moon, Sun, Plus, Pencil, Volume2, VolumeX, CalendarIcon, Wallet, AlertTriangle } from 'lucide-react';
+import { Menu, RefreshCw, Globe, Moon, Sun, Plus, Pencil, Volume2, VolumeX, CalendarIcon, Wallet, AlertTriangle, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -483,7 +483,16 @@ const SimpleAdminDashboard = () => {
             <div role="alert" className={cn("rounded-xl border border-amber-400 bg-amber-50 p-4 text-amber-950 dark:text-amber-100", ayaanWarning
               ? "fixed z-[90] top-[max(1rem,env(safe-area-inset-top))] left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm shadow-lg dark:bg-amber-950"
               : "mx-3 mt-3 dark:bg-amber-950/40")}>
-              <h2 className="flex items-center gap-2 font-bold text-sm"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" /> Digniin Ecommerce</h2>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="flex items-center gap-2 font-bold text-sm"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" /> Digniin Ecommerce</h2>
+                {ayaanWarning && (
+                  <button type="button" aria-label="Xir digniinta eCommerce" title="Xir"
+                    onClick={() => setVisibleWarningKey(null)}
+                    className="-mt-1 -mr-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-900 hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:text-amber-100 dark:hover:bg-amber-900">
+                    <X className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
               <p className="mt-2 text-sm leading-relaxed">Adeeggaaga eCommerce waxaa ka harsan <strong>{ayaanWarning ? notice?.remainingLabel : `${ecommerceDays} ${ecommerceDays === 1 ? 'maalin' : 'maalmood'}`}</strong>. Fadlan cusboonaysii si uusan adeeggu kaaga go'in.</p>
               <p className="mt-1 text-xs font-semibold">Waqtiga uu dhacayo: {ecommerceExpiry.toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', dateStyle: 'medium', timeStyle: 'short' })} (EAT)</p>
             </div>
