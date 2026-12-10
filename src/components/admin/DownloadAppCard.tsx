@@ -51,7 +51,7 @@ export const DownloadAppCard: React.FC = () => {
 
   const handleDownload = async (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    if (!tenant?.id) return;
+    if (!tenant?.id || !href) return;
     const popup = window.open("about:blank", "_blank");
     try {
       const { error } = await (supabase as any).rpc("record_tenant_apk_download", {

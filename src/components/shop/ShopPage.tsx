@@ -252,7 +252,7 @@ function ShopContent({ tenantId, tenantName, tenantSupportPhone }: { tenantId: s
     },
   });
   const lastOrder = orders.data?.find((o: any) => o.id === lastOrderId);
-  const paymentMethods = shopPaymentOptions(checkoutSettings.data);
+  const paymentMethods = shopPaymentOptions(checkoutSettings.data ?? null);
   const paymentNumber = checkoutSettings.data?.payment_number ?? "";
   const paymentProvider = checkoutSettings.data?.payment_provider || "Mobile Money";
   const supportWhatsApp = fabContacts.data
@@ -723,7 +723,7 @@ function ShopContent({ tenantId, tenantName, tenantSupportPhone }: { tenantId: s
         {view === "checkout" && (
           <>
             <h2 className="text-xl font-bold">
-              {view === "cart" ? "Dambiisha" : "Dhammaystir dalabka"}
+              Dhammaystir dalabka
             </h2>
             {unavailable && (
               <div role="alert">
@@ -780,15 +780,6 @@ function ShopContent({ tenantId, tenantName, tenantSupportPhone }: { tenantId: s
                     "Lacagta waxaa la bixinayaa marka la keeno."}
               </p>
             </div>
-            {view === "cart" && (
-              <Button
-                className="w-full"
-                disabled={!count || unavailable || cartItems.some((p) => cart[p.id] > p.stock)}
-                onClick={() => go("checkout")}
-              >
-                Sii wad dalabka →
-              </Button>
-            )}
             {view === "checkout" && (
               <form onSubmit={submit} className="space-y-4">
                 <label className="block">

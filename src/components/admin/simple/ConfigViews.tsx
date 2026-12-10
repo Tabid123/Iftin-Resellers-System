@@ -461,7 +461,7 @@ Save anyway?`;
       setPackages(prev => prev.map(p => p.id === editingId ? { ...p, ...payload } : p));
       toast.success(isSo ? 'Waa la cusboonaysiiyay' : 'Updated');
     } else {
-      const { data, error } = await supabase.from('data_packages_config').insert(isKaafiye ? { ...payload, is_active: false } : payload).select().single();
+      const { data, error } = await supabase.from('data_packages_config').insert((isKaafiye ? { ...payload, is_active: false } : payload) as any).select().single();
       if (error) { toast.error('Error: ' + error.message); return; }
       setPackages(prev => [data, ...prev]);
       toast.success(isSo ? 'Waa lagu daray' : 'Added');
