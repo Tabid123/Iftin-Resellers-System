@@ -86,7 +86,7 @@ const PaymentProviders = () => {
   }));
   const navigate = useNavigate();
   const { isReallyOnline } = useConnectivity();
-  const { queueOrder } = useOfflineSync();
+  useOfflineSync();
   const paymentTenantState = useTenant();
   const paymentTenant = paymentTenantState.tenant;
   const isHargeisa = paymentTenant?.market === 'hargeisa' || paymentTenant?.slug === 'kaafiye-market';
@@ -486,27 +486,8 @@ const PaymentProviders = () => {
     if (!isReallyOnline || isOfflineFromState) {
       try {
         const selectedPayment = selectedPaymentProvider ?? paymentProviders[0];
-        const companyPaymentNum = selectedPayment?.payment_number || paymentProviders[0]?.payment_number || '';
+        // Offline delivery is driven exclusively by the payment SMS and server registration.
         const ussdCode = buildPaymentUssd(selectedPayment ?? {}, amount) ?? '';
-        const verifiedPhone = localStorage.getItem('verifiedPhone') || '';
-        const customerPhone = verifiedPhone.startsWith('+252') ? verifiedPhone.substring(4) : verifiedPhone;
-        const userSenderPhone = paymentNumber;
-
-        queueOrder({
-          customer_phone: customerPhone || userSenderPhone,
-          sender_phone: userSenderPhone,
-          receiver_phone: receiverNumber,
-          package_id: packageData?.id || '',
-          provider_id: packageData?.providerId || '',
-          payment_provider_id: selectedProvider,
-          package_name: packageData?.name || 'Data Package',
-          data_amount: packageData?.data || '',
-          selling_price: parseFloat(amount),
-          cost_price: Number(packageData?.costPrice ?? 0),
-          payment_number: companyPaymentNum,
-          status: 'pending_payment',
-          delivery_status: 'pending'
-        } as any);
 
         setShowConfirmationScreen(false);
         navigate('/');
