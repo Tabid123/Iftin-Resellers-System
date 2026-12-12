@@ -184,10 +184,14 @@ internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, c
     androidx.compose.ui.window.Dialog(onDismissRequest = close,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
-            val sheetHeight = (maxHeight * .78f).coerceAtMost(720.dp)
+            val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+            val sheetHeight = (if (keyboardVisible) maxHeight else maxHeight * .78f).coerceAtMost(720.dp)
             Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth().height(sheetHeight),
                 color = Color.White, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
                 Column {
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp, 4.dp).background(Color(0xFFD1D5DB), CircleShape))
+                    }
                     Row(Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(40.dp).background(primary, CircleShape), contentAlignment = Alignment.Center) {
@@ -240,7 +244,7 @@ internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, c
                                 if (!user) Box(Modifier.size(32.dp).background(Color(0xFFF1F3F5), CircleShape), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Outlined.SmartToy, null, Modifier.size(17.dp), tint = primary)
                                 }
-                                Surface(Modifier.padding(horizontal = 8.dp).widthIn(max = 270.dp),
+                                Surface(Modifier.padding(horizontal = 8.dp).weight(1f, fill = false).widthIn(max = 270.dp),
                                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                                     color = if (user) primary else Color(0xFFF1F3F5),
                                     contentColor = if (user) Color.White else Color(0xFF202124)) {
@@ -252,7 +256,7 @@ internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, c
                             }
                         }
                         if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = primary, strokeWidth = 2.dp)
-                        if (!online) Text("AI wuxuu u baahan yahay internet. Xirmooyinka ka eeg Offline Mode.", color = Color.Gray, fontSize = 12.sp)
+                        if (!online) TenantNotice("AI wuxuu u baahan yahay internet. Xirmooyinka ka eeg Offline Mode.", primary)
                     }
                     Divider(color = Color(0xFFE5E7EB))
                     Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -263,7 +267,7 @@ internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, c
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
                                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send(input) }))
                             Button(onClick = { send(input) }, enabled = online && !busy && input.isNotBlank(),
-                                modifier = Modifier.size(48.dp), contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(56.dp), contentPadding = PaddingValues(0.dp),
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
                                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
