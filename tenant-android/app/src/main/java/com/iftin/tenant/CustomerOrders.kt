@@ -8,6 +8,9 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -593,14 +596,22 @@ private fun AyaanOfflineForm(
         Spacer(Modifier.height(24.dp))
         StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", crop = true)
         Spacer(Modifier.height(16.dp))
-        Text("Iibso Internet adigoo Offline ah!", Modifier.widthIn(max = 384.dp), color = blue,
-            textAlign = TextAlign.Center, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+        Text("Iibso Internet adigoo\nOffline ah!", Modifier.widthIn(max = 384.dp),
+            style = androidx.compose.ui.text.TextStyle(brush = Brush.linearGradient(listOf(blue, accent)),
+                textAlign = TextAlign.Center, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold))
         Spacer(Modifier.height(16.dp))
         val noticeShape = RoundedCornerShape(12.dp)
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth().clip(noticeShape).background(blue.copy(alpha = .05f))
             .border(1.dp, blue.copy(alpha = .15f), noticeShape).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah.",
+            val emphasis = SpanStyle(color = blue, fontWeight = FontWeight.SemiBold)
+        Text(buildAnnotatedString {
+            append("Diiwaangeli lambarka aad ")
+            withStyle(emphasis) { append("lacagta ka direysid") }
+            append(" iyo lambarka aad ")
+            withStyle(emphasis) { append("internet-ka u rabtid") }
+            append(", si aad ugu shubtid adigoo offline ah.")
+        },
                 textAlign = TextAlign.Center, color = AyaanInk, fontSize = 14.sp, lineHeight = 21.sp)
             Text("🎉 Mahadsanid!", fontSize = 17.sp, color = AyaanInk)
         }
@@ -616,13 +627,13 @@ private fun AyaanOfflineForm(
             val buttonShape = RoundedCornerShape(12.dp)
             Button(onClick = onContinue, enabled = ready, shape = buttonShape,
                 modifier = Modifier.fillMaxWidth().height(50.dp).clip(buttonShape)
-                    .background(Brush.horizontalGradient(listOf(blue, accent)), alpha = if (ready) 1f else .65f),
+                    .background(blue.copy(alpha = if (ready) 1f else .50f)),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White,
                     disabledContainerColor = Color.Transparent, disabledContentColor = Color.White)) {
                 Text(if (busy) "Sugayso..." else "Sii wad →", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             }
             OutlinedButton(onClick = onSkip, enabled = !busy, shape=buttonShape, modifier = Modifier.fillMaxWidth().height(46.dp)) {
-                Text("Skip →", color = blue)
+                Text("Skip →", color = Color(0xFF625E6B))
             }
         }
     }

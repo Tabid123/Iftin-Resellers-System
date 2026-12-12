@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Home
@@ -397,6 +398,21 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         } 
             if (home) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
                 HelpButton(tenant,primary,contacts,support,{support=!support})
+            }
+        }
+        if (offline && tab == 0 && provider != null && category == null && purchase == null) {
+            val editShape = RoundedCornerShape(12.dp)
+            OutlinedButton(
+                onClick = { offlineSetup = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    .heightIn(min = 48.dp).shadow(5.dp, editShape),
+                shape = editShape,
+                border = androidx.compose.foundation.BorderStroke(2.dp, primary),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = primary)
+            ) {
+                Icon(Icons.Outlined.Edit, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Badal Lambarka", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
         if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
