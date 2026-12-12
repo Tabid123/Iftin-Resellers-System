@@ -25,6 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -53,29 +56,62 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null, Modifier.then(Modifier.size(220.dp)))
                     }
                     val catalogReady = catalog != null
-                    LaunchedEffect(catalogReady, activeProvider) {
+                    var catalogRevision by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(catalogReady) {
                         if (!catalogReady) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            while (isActive) {
-                                val current = catalog ?: break
-                                if (!connectedNow(this@MainActivity)) { delay(2000); continue }
-                                val updated = withContext(Dispatchers.IO) {
-                                    try {
-                                        refresh(current, activeProvider)
-                                    } catch (_: IOException) {
-                                        null
-                                    } catch (_: org.json.JSONException) {
-                                        null
-                                    }
+                            coroutineScope {
+                                val tenantId = catalog?.getJSONObject("tenant")?.getString("id") ?: return@coroutineScope
+                                val realtime = NativeCatalogRealtime(apiSettings, tenantId)
+                                var lastRevision: String? = null
+                                var force = true
+                                val heart = launch {
+                                    while (isActive) { delay(20_000); realtime.heartbeat() }
                                 }
-                                if (updated != null) {
-                                    catalog = updated
-                                    withContext(Dispatchers.IO) {
-                                        getPreferences(MODE_PRIVATE).edit()
-                                            .putString("catalog-offline-v1", updated.toString()).apply()
+                                try {
+                                    if (connectedNow(this@MainActivity)) realtime.start()
+                                    while (isActive) {
+                                        if (!connectedNow(this@MainActivity)) {
+                                            force = true
+                                            delay(2000)
+                                            continue
+                                        }
+                                        if (force) {
+                                            val current = catalog ?: break
+                                            val next = withContext(Dispatchers.IO) { refresh(current, activeProvider) }
+                                            if (next != null) {
+                                                catalog = next
+                                                withContext(Dispatchers.IO) {
+                                                    getPreferences(MODE_PRIVATE).edit()
+                                                        .putString("catalog-offline-v1", next.toString()).apply()
+                                                }
+                                            }
+                                            catalogRevision++
+                                            force = false
+                                        }
+                                        val event = withTimeoutOrNull(if (realtime.connected) 60_000L else 10_000L) {
+                                            realtime.changes.receive()
+                                        }
+                                        if (event != null) {
+                                            delay(300)
+                                            while (realtime.changes.tryReceive().isSuccess) {}
+                                            force = true
+                                        } else {
+                                            val revision = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    loadTenantRows(tenantId, "catalog-revision", "native_catalog_revisions?select=revision&tenant_id=eq.$tenantId&limit=1")
+                                                        .optJSONObject(0)?.optString("revision")
+                                                }.getOrNull()
+                                            }
+                                            if (revision == null || lastRevision != revision) force = true
+                                            lastRevision = revision
+                                            if (!realtime.connected) realtime.start()
+                                        }
                                     }
+                                } finally {
+                                    heart.cancel()
+                                    realtime.close()
                                 }
-                                delay(15_000)
                             }
                         }
                     }
@@ -116,7 +152,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
                                 { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
-                                signedInPhone, ::loadSupportContacts)
+                                signedInPhone, ::loadSupportContacts, catalogRevision)
                         }
                     }
                 }
@@ -152,79 +188,82 @@ class MainActivity : ComponentActivity() {
 
     private fun refresh(current: JSONObject, activeProvider: String?): JSONObject? {
         val tenant = current.getJSONObject("tenant")
-        val providers = current.getJSONArray("providers")
-        val previousPackages = current.getJSONObject("packages")
-        val previousCategories = current.optJSONArray("categories").rows()
+        val tid = tenant.getString("id")
         val updated = JSONObject(current.toString())
-        // Keep the last successful tenant snapshot, including an empty response after deactivation.
-        try {
-            val payments = rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject())
-            val previous = current.optJSONArray("paymentProviders").rows().associateBy { it.optString("id") }
-            val snapshot = JSONArray()
-            for (method in payments.rows()) {
-                val oldLogo = previous[method.getString("id")]?.optString("provider_logo").orEmpty()
-                if (oldLogo.startsWith("/offline-assets/")) method.put("provider_logo", oldLogo)
-                snapshot.put(method)
-            }
-            updated.put("paymentProviders",snapshot)
-        } catch (_: IOException) { /* Use cached methods until the next refresh. */ }
-          catch (_: org.json.JSONException) { /* Never replace the cache with a partial response. */ }
-
-        if (activeProvider == null) {
-            val tid = tenant.getString("id")
-            val shop = runCatching {
-                loadTenantRows(tid, "shop", "tenant_shop_features?select=enabled&tenant_id=eq.$tid&limit=1")
-                    .optJSONObject(0)?.optBoolean("enabled") == true
-            }.getOrDefault(false)
-            updated.put("shopEnabled", shop)
-            run {
-                val featured = try {
-                    rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
-                } catch (_: IOException) {
-                    null
-                } catch (_: org.json.JSONException) {
-                    null
+        fun safely(block: () -> Unit) {
+            try { block() } catch (_: IOException) { } catch (_: org.json.JSONException) { }
+        }
+        safely {
+            val fresh = rpc(apiSettings, tenant, "get_tenant_by_slug", JSONObject().put("p_slug", tenant.getString("slug"))).optJSONObject(0)
+            if (fresh != null && fresh.optString("id") == tid) {
+                val merged = JSONObject(tenant.toString())
+                for (key in listOf("name", "logo_url", "primary_color", "accent_color", "support_phone")) {
+                    if (fresh.has(key)) merged.put(key, fresh.opt(key))
                 }
-                if (featured != null && featured.length() > 0) updated.put("featuredPackages", featured)
+                updated.put("tenant", merged)
             }
-            val oldProviders = providers.rows().associateBy { it.getString("id") }
+        }
+        safely {
+            val payments = rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject())
+            updated.put("paymentProviders", payments)
+        }
+        safely {
+            val featured = rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
+            updated.put("featuredPackages", featured)
+        }
+        safely {
+            val banners = rpc(apiSettings, tenant, "get_tenant_banners", JSONObject())
+            updated.put("banners", banners)
+        }
+        safely {
+            val shop = loadTenantRows(tid, "shop", "tenant_shop_features?select=enabled&tenant_id=eq.$tid&limit=1")
+                .optJSONObject(0)?.optBoolean("enabled") == true
+            updated.put("shopEnabled", shop)
+        }
+        safely {
             val fresh = rpc(apiSettings, tenant, "get_active_providers", JSONObject())
             updated.put("providers", JSONArray(fresh.rows().map { provider ->
-                val id = provider.getString("id")
-                JSONObject().put("id", id)
+                JSONObject().put("id", provider.getString("id"))
                     .put("provider_name", provider.optString("provider_name"))
-                    .put("provider_logo", oldProviders[id]?.optString("provider_logo") ?: provider.optString("provider_logo"))
+                    .put("provider_logo", provider.optString("provider_logo"))
                     .put("promotional_text", provider.optString("promotional_text"))
             }))
-        } else {
-            val input = JSONObject().put("p_provider_id", activeProvider)
-            val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
-            val freshPackages = rpc(apiSettings, tenant, packageRpc, input)
-            val sanitized = JSONArray(freshPackages.rows().map { pack ->
-                JSONObject().put("id", pack.getString("id"))
-                    .put("package_name", pack.optString("package_name"))
-                    .put("data_amount", pack.optString("data_amount"))
-                    .put("validity_days", pack.optString("validity_days"))
-                    .put("original_price_sh", pack.opt("original_price_sh") ?: JSONObject.NULL)
-                    .put("selling_price", pack.optDouble("selling_price").takeIf { it.isFinite() } ?: JSONObject.NULL)
-                    .put("category_id", pack.optString("category_id"))
-                    .put("connection_type_label", pack.optString("connection_type_label"))
-            })
-            updated.put("packages", JSONObject(previousPackages.toString()).put(activeProvider, sanitized))
-            val oldImages = previousCategories.associateBy { it.getString("id") }
-            val freshCategories = rpc(apiSettings, tenant, "get_active_categories", input)
-            val refreshed = freshCategories.rows().map { category ->
-                val oldImage = oldImages[category.getString("id")]?.optString("category_image").orEmpty()
-                JSONObject().put("id", category.getString("id"))
-                    .put("provider_id", activeProvider)
-                    .put("category_name", category.optString("category_name"))
-                    .put("category_image", oldImage.takeIf { it.startsWith("/offline-assets/") } ?: category.optString("category_image"))
-            }
-            updated.put("categories", JSONArray(previousCategories.filter { it.optString("provider_id") != activeProvider } + refreshed))
         }
-
-        if (updated.toString() == current.toString()) return null
-        return updated
+        val freshProviders = updated.getJSONArray("providers").rows()
+        val ids = freshProviders.map { it.getString("id") }.toSet()
+        val packages = JSONObject(current.optJSONObject("packages")?.toString() ?: "{}")
+        val keys = packages.keys().asSequence().toList()
+        keys.filterNot { it in ids }.forEach { packages.remove(it) }
+        var categories = current.optJSONArray("categories").rows().filter { it.optString("provider_id") in ids }
+        for (id in ids.sortedBy { if (it == activeProvider) 0 else 1 }) {
+            val input = JSONObject().put("p_provider_id", id)
+            safely {
+                val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
+                val fresh = rpc(apiSettings, tenant, packageRpc, input)
+                packages.put(id, JSONArray(fresh.rows().map { pack ->
+                    JSONObject().put("id", pack.getString("id"))
+                        .put("package_name", pack.optString("package_name"))
+                        .put("data_amount", pack.optString("data_amount"))
+                        .put("validity_days", pack.optString("validity_days"))
+                        .put("original_price_sh", pack.opt("original_price_sh") ?: JSONObject.NULL)
+                        .put("selling_price", pack.optDouble("selling_price").takeIf { it.isFinite() } ?: JSONObject.NULL)
+                        .put("category_id", pack.optString("category_id"))
+                        .put("connection_type_label", pack.optString("connection_type_label"))
+                }))
+            }
+            safely {
+                val fresh = rpc(apiSettings, tenant, "get_active_categories", input)
+                categories = categories.filter { it.optString("provider_id") != id } + fresh.rows().map { category ->
+                    JSONObject().put("id", category.getString("id"))
+                        .put("provider_id", id)
+                        .put("category_name", category.optString("category_name"))
+                        .put("category_image", category.optString("category_image"))
+                }
+            }
+        }
+        updated.put("packages", packages)
+        updated.put("categories", JSONArray(categories))
+        return if (updated.toString() == current.toString()) null else updated
     }
 
     private fun loadSupportContacts(tenantId: String): JSONObject =
