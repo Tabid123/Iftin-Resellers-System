@@ -171,6 +171,35 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             offline = false
         }
     }
+    val allowedSenders = remember(catalog, isHargeisa) {
+        catalog.optJSONArray("paymentProviders").rows().filter {
+            !it.optBoolean("is_waafipay") && (!isHargeisa || it.optString("provider_name").trim().equals("Zaad",true))
+        }.flatMap { paymentSenderPrefixes(it) }.filter { !isHargeisa || it == "63" }.distinct()
+    }
+    val destinations = remember(catalog, isHargeisa) {
+        listOf("61","77","62","68","71","64","65").mapNotNull { prefix ->
+            val network = offlineReceiverNetwork(prefix + "0000000",isHargeisa) ?: return@mapNotNull null
+            val id = providers.firstOrNull { it.optString("provider_name").trim().equals(network,true) }
+                ?.optString("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            prefix to id
+        }.toMap()
+    }
+    fun openSavedOffline() {
+        val sender = offlineNumber(context, tenantId, "sender")
+        val receiver = offlineNumber(context, tenantId, "receiver")
+        val id = destinations[receiver.take(2)]
+        if (id == null || !validOfflinePhone(sender,allowedSenders) || !validOfflinePhone(receiver,destinations.keys)) {
+            offlineSetup = true
+            return
+        }
+        tab = 0
+        featuredId = null
+        categoryId = null
+        purchaseId = null
+        offline = true
+        selectProvider(id)
+        offlineSetup = false
+    }
     if (offlineSetup) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(primary).heightIn(min = 56.dp).padding(horizontal = 8.dp),
@@ -181,27 +210,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text("Offline Mode", color = headerContent, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.weight(1f)) {
-                OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isHargeisa,
-                    primary = primary) {
-                    val receiver = offlineNumber(context, tenantId, "receiver")
-                    val network = offlineReceiverNetwork(receiver, isHargeisa)
-                    val target = providers.firstOrNull { network != null &&
-                        it.optString("provider_name").trim().equals(network, ignoreCase = true) }
-                    val id = target?.optString("id").orEmpty()
-                    if (id.isBlank()) {
-                        android.widget.Toast.makeText(context,
-                            if (network == null) "Hubi lambarka xirmada loo dirayo."
-                            else "$network hadda kama furna $name.", android.widget.Toast.LENGTH_LONG).show()
-                    } else {
-                        tab = 0
-                        featuredId = null
-                        categoryId = null
-                        purchaseId = null
-                        offline = true
-                        selectProvider(id)
-                        offlineSetup = false
-                    }
-                }
+                OfflineNumbers(tenantId, tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isHargeisa,
+                    primary = primary, senderPrefixes = allowedSenders, receiverPrefixes = destinations.keys.toList(),
+                    onContinue = ::openSavedOffline)
             }
             StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
         }
@@ -301,7 +312,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                             .border(if (provider == null) 2.dp else 1.dp, if (item == null) primary else color, shape)
                                             .clickable(enabled = !home || online || item == null) {
                                                 when {
-                                                    item == null -> offlineSetup = true
+                                                    item == null -> openSavedOffline()
                                                     provider == null -> selectProvider(item.getString("id"))
                                                     else -> categoryId = item.getString("id")
                                                 }
@@ -508,9 +519,13 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
-        val validSender = sender.length == 9 && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
+        val validSender = sender.length == 9 && (!offline || senderPrefixes.isNotEmpty()) && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
             (!kaafiye || sender.startsWith("6"))
+        val offlineNetwork = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
+        val wrongNetwork = offline && !isAdsl && receiver.length >= 2 &&
+            offlineReceiverNetwork(receiver.take(2) + "0000000",isHargeisa)?.equals(offlineNetwork,true) != true
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
+            else if (offline) receiver.length == 9 && !wrongNetwork
             else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
         val canContinue = validSender && validReceiver 
                 val savedPair = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
@@ -625,6 +640,9 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus))
+                            if (wrongNetwork && !isHargeisa) {
+                                Text("Hubi horgalaha shirkadda xirmada.", color = Color(0xFFDC2626), fontSize = 12.sp)
+                            }
                             if (isHargeisa && receiver.length >= 2 && !receiver.startsWith("65")) {
                                 Text("Fadlan geli lambar ku bilaabma 65", color = Color(0xFFDC2626), fontSize = 12.sp)
                             }

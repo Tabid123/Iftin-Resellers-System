@@ -196,18 +196,23 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 }
 
 @Composable
-internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ayaan: Boolean = false, kaafiye: Boolean = false, primary: Color = AyaanBlue, onContinue: () -> Unit) {
+internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ayaan: Boolean = false, kaafiye: Boolean = false, primary: Color = AyaanBlue, senderPrefixes: List<String>, receiverPrefixes: List<String>, onContinue: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
     var sender by remember(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
     var receiver by remember(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
+    val context = LocalContext.current
     fun saveNumbers() {
-        prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).apply()
+        if (!validOfflinePhone(sender,senderPrefixes) || !validOfflinePhone(receiver,receiverPrefixes)) return
+        if (!prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).commit()) {
+            android.widget.Toast.makeText(context,"Lambarrada lama kaydin. Mar kale isku day.",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         onContinue()
     }
     if (ayaan) {
         AyaanOfflineForm(logo, primary, kaafiye, sender, receiver,
-            { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
-            { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) }, onSkip, ::saveNumbers)
+            { if (it.length <= 9 && it.all { digit -> digit in '0'..'9' }) sender = it },
+            { if (it.length <= 9 && it.all { digit -> digit in '0'..'9' }) receiver = it }, onSkip, ::saveNumbers, senderPrefixes, receiverPrefixes)
         return
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -220,7 +225,7 @@ internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ay
         OutlinedTextField(receiver, { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) },
             label = { Text("Lambarka xirmada helaayo") }, prefix = { Text("+252") },
             modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        Button(enabled = sender.length == 9 && receiver.length == 9, onClick = ::saveNumbers, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
+        Button(enabled = validOfflinePhone(sender,senderPrefixes) && validOfflinePhone(receiver,receiverPrefixes), onClick = ::saveNumbers, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
         TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip →") }
     }
 }
@@ -550,7 +555,7 @@ private val tenantPrivacySections = listOf(
 @Composable
 private fun AyaanOfflineForm(
     logo: String, blue: Color, kaafiye: Boolean, sender: String, receiver: String, changeSender: (String) -> Unit, changeReceiver: (String) -> Unit,
-    onSkip: () -> Unit, onContinue: () -> Unit
+    onSkip: () -> Unit, onContinue: () -> Unit, senderPrefixes: List<String>, receiverPrefixes: List<String>
 ) {
     val accent = blue.copy(alpha = .8f)
     Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding()
@@ -581,8 +586,10 @@ private fun AyaanOfflineForm(
         Spacer(Modifier.height(22.dp))
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue)
+            OfflinePrefixError(sender,senderPrefixes)
             OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue)
-            val ready = validPilotPhone(sender, kaafiye) && validPilotPhone(receiver, kaafiye) && (!kaafiye || (sender.startsWith("63") && receiver.startsWith("65")))
+            OfflinePrefixError(receiver,receiverPrefixes)
+            val ready = validOfflinePhone(sender,senderPrefixes) && validOfflinePhone(receiver,receiverPrefixes)
             val buttonShape = RoundedCornerShape(12.dp)
             Button(onClick = onContinue, enabled = ready, shape = buttonShape,
                 modifier = Modifier.fillMaxWidth().height(50.dp).clip(buttonShape)
@@ -630,3 +637,13 @@ private fun OfflinePhoneField(label: String, value: String, onChange: (String) -
 
 private fun validPilotPhone(phone: String, kaafiye: Boolean): Boolean =
     phone.length == 9 && (!kaafiye || phone.startsWith("63") || phone.startsWith("65"))
+
+internal fun validOfflinePhone(phone: String, prefixes: Collection<String>): Boolean =
+    phone.length == 9 && phone.all { it in '0'..'9' } && phone.take(2) in prefixes
+
+@Composable
+private fun OfflinePrefixError(phone: String, prefixes: List<String>) {
+    if (prefixes.isEmpty()) Text("Hadda adeeggan ma furna.", color=Color(0xFFB91C1C), fontSize=13.sp)
+    else if (phone.length >= 2 && phone.take(2) !in prefixes)
+        Text("Fadlan geli lambar ku bilaabma " + prefixes.joinToString(" ama "),color=Color(0xFFB91C1C),fontSize=13.sp)
+}
