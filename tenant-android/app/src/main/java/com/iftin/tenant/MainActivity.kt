@@ -1,6 +1,7 @@
 package com.iftin.tenant
 
 import android.os.Bundle
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -33,10 +34,13 @@ import java.net.URL
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        val splash = getColor(R.color.tenant_splash_background)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(splash))
+        window.statusBarColor = splash
+        window.navigationBarColor = splash
         setContent {
             MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize(), color = Color(splash)) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
@@ -45,6 +49,9 @@ class MainActivity : ComponentActivity() {
                         catalog = withContext(Dispatchers.IO) { readCatalog() }
                     }
 
+                    if (catalog == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null, Modifier.then(Modifier.size(220.dp)))
+                    }
                     val catalogReady = catalog != null
                     LaunchedEffect(catalogReady) {
                         if (!catalogReady) return@LaunchedEffect

@@ -27,12 +27,21 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
                 conn.doOutput = true
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
+            if (kaafiyeCustomer != null && conn.responseCode !in 200..299) {
+                val reason = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IOException(when {
+                    "Qiimaha xirmadu" in reason -> "Qiimaha xirmadu wuu is beddelay. Dib u fur xirmada."
+                    "Hubi lambarrada" in reason -> "Hubi lambarrada lacagta iyo xirmada."
+                    else -> "Adeegga lacag-bixinta ayaa diiday codsiga (${conn.responseCode})."
+                })
+            }
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally { conn.disconnect() }
     }
     val id = pack.getString("id")
     if (kaafiyeCustomer != null) {
-        val price = pack.optString("selling_price").toLongOrNull()
+        val price = pack.optString("selling_price").toBigDecimalOrNull()
+            ?.let { runCatching { it.longValueExact() }.getOrNull() }?.takeIf { it > 0 }
             ?: throw IOException("Qiimaha xirmada lama helin.")
         val body = JSONObject().put("p_package", id).put("p_payment", payment.getString("id"))
             .put("p_sender", sender).put("p_receiver", receiver)

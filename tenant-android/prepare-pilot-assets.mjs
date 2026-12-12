@@ -90,7 +90,7 @@ if (slug !== 'ayaan' && dataLogo) {
 execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center', '-extent', '384x384', output + '/tenant-login-logo.png']);
 execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none', '-gravity', 'center', '-extent', '192x192', iconDir + '/tenant_launcher.png']);
 
-const splashColor = (process.env.PILOT_SPLASH_COLOR || '#FFFFFF').trim();
+const splashColor = (process.env.PILOT_SPLASH_COLOR || (/^#[0-9a-f]{6}$/i.test(snapshot.tenant.primary_color) ? snapshot.tenant.primary_color : '#FFFFFF')).trim();
 if (!/^#[0-9a-f]{6}$/i.test(splashColor)) {
   throw new Error('splash_color must be a hex color such as #4A148C');
 }
