@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -100,38 +101,183 @@ internal fun HelpButton(tenant: JSONObject, primary: Color, contacts: JSONObject
     }
 }
 
+// The same three original voice prompts used by the tenant storefront.
+internal object NativeVoicePrompts {
+    private var player: android.media.MediaPlayer? = null
+
+    fun stop() {
+        player?.let { runCatching { it.release() } }
+        player = null
+    }
+
+    fun play(context: Context, kind: String) {
+        if (kind !in setOf("phone", "otp", "offline")) return
+        stop()
+        val next = android.media.MediaPlayer()
+        player = next
+        try {
+            context.assets.openFd("audio/$kind.wav").use { fd ->
+                next.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+            }
+            next.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            next.setOnPreparedListener { if (player === it) it.start() }
+            next.setOnCompletionListener { if (player === it) stop() }
+            next.setOnErrorListener { mp, _, _ -> if (player === mp) stop(); true }
+            next.prepareAsync()
+        } catch (_: Exception) {
+            if (player === next) stop()
+        }
+    }
+}
+
 @Composable
-internal fun AssistantBox(tenant: JSONObject, online: Boolean, close: () -> Unit) {
+internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, contacts: JSONObject, close: () -> Unit) {
     val context = LocalContext.current
+    val tenantName = tenant.optString("name", "App-ka")
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var answer by remember { mutableStateOf("") }
+    val messages = remember { mutableStateListOf<Pair<String, String>>() }
+    val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
-    val history = remember { mutableListOf<JSONObject>() }
-    AlertDialog(onDismissRequest = close, title = { Text("Kaaliyaha AI") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            if (answer.isNotBlank()) Text(answer,Modifier.padding(bottom=12.dp))
-            if (!online) Text("AI wuxuu u baahan yahay internet. Xirmooyinka ka eeg Offline Mode.")
-            else OutlinedTextField(input,{input=it.take(500)},label={Text("Su’aashaada")},enabled=!busy)
-        }
-    },dismissButton={TextButton(onClick=close){Text("Xir")}},confirmButton={
-        TextButton(enabled=online && !busy && input.isNotBlank(),onClick={
-            busy=true
-            val question=JSONObject().put("role","user").put("content",input.trim())
-            scope.launch {
-                try {
-                    val body=JSONObject().put("tenantSlug",tenant.getString("slug")).put("language","so")
-                        .put("messages",JSONArray((history+question).takeLast(9)))
-                    answer=withContext(Dispatchers.IO) { JSONObject(postTenant(context,tenant,"/functions/v1/storefront-ai-chat",body)).getString("answer") }
-                    history.add(question)
-                    history.add(JSONObject().put("role","assistant").put("content",answer))
-                    input=""
-                } catch (_: IOException) { answer="Adeegga lama helin. Mar kale isku day." }
-                catch (_: org.json.JSONException) { answer="Jawaab lama helin." }
-                finally { busy=false }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val quickQuestions = listOf("Xirmada ugu jaban maxay tahay?", "Somtel xirmooyinka ii sheeg",
+        "Sidee Offline Mode u shaqeeyaa?", "Sideen ula xiriiraa support-ka?")
+    fun send(raw: String) {
+        val question = raw.trim()
+        if (question.isEmpty() || busy || !online || tenant.optString("slug").isBlank()) return
+        messages.add("user" to question)
+        input = ""
+        busy = true
+        val history = JSONArray(messages.takeLast(10).map { (role, content) ->
+            JSONObject().put("role", role).put("content", content)
+        })
+        scope.launch {
+            try {
+                val body = JSONObject().put("tenantSlug", tenant.getString("slug")).put("language", "so").put("messages", history)
+                val reply = withContext(Dispatchers.IO) {
+                    JSONObject(postTenant(context, tenant, "/functions/v1/storefront-ai-chat", body)).optString("answer").trim()
+                }
+                if (reply.isEmpty()) throw IOException("Empty AI reply")
+                messages.add("assistant" to reply)
+            } catch (_: IOException) {
+                messages.add("assistant" to "AI-ga hadda xogta tenant-kan ma soo qaadi karo. Fadlan mar kale isku day.")
+            } catch (_: org.json.JSONException) {
+                messages.add("assistant" to "AI-ga hadda xogta tenant-kan ma soo qaadi karo. Fadlan mar kale isku day.")
+            } finally {
+                while (messages.size > 12) messages.removeAt(0)
+                busy = false
             }
-        }) { Text(if(busy) "Sug…" else "Dir") }
-    })
+        }
+    }
+    fun support(whatsapp: Boolean) {
+        val digits = listOf(contacts.optString(if (whatsapp) "support_whatsapp" else "support_call"),
+            tenant.optString("support_phone")).map { it.filter(Char::isDigit).removePrefix("252").removePrefix("0") }
+            .firstOrNull { it.length in 7..10 } ?: return
+        val intent = if (whatsapp) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/252" + digits))
+            else Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "+252" + digits, null))
+        if (runCatching { context.startActivity(intent) }.isFailure)
+            android.widget.Toast.makeText(context, "Adeegga lama furi karo.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(messages.size, busy) { scroll.animateScrollTo(scroll.maxValue) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+            val sheetHeight = (maxHeight * .78f).coerceAtMost(720.dp)
+            Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth().height(sheetHeight),
+                color = Color.White, shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+                Column {
+                    Row(Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(40.dp).background(primary, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Iftin Ai", fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text("Kusoo dhawow $tenantName, maxaa kaa caawinaa", fontSize = 12.sp, color = Color.Gray, maxLines = 1)
+                        }
+                        if (messages.isNotEmpty()) IconButton(onClick = { messages.clear(); input = "" }, enabled = !busy) {
+                            Icon(Icons.Outlined.DeleteOutline, "Nadiifi chat-ka")
+                        }
+                        IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Xir") }
+                    }
+                    Divider(color = Color(0xFFE5E7EB))
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (messages.isEmpty()) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(Icons.Outlined.SmartToy, null, Modifier.size(40.dp), tint = primary)
+                                    Text("Salaan! I weydii xirmooyinka, shirkadaha, qiimaha iyo sida $tenantName loo isticmaalo.",
+                                        fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                }
+                            }
+                            quickQuestions.chunked(2).forEach { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { question ->
+                                        OutlinedButton(onClick = { send(question) }, enabled = online && !busy,
+                                            modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
+                                            Text(question, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        }
+                                    }
+                                }
+                            }
+                            Divider(color = Color(0xFFE5E7EB))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                OutlinedButton(onClick = { support(false) }) { Icon(Icons.Outlined.Call, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Wac") }
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedButton(onClick = { support(true) }) { Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("WhatsApp") }
+                            }
+                        }
+                        messages.forEach { (role, content) ->
+                            val user = role == "user"
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start,
+                                verticalAlignment = Alignment.Top) {
+                                if (!user) Box(Modifier.size(32.dp).background(Color(0xFFF1F3F5), CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.SmartToy, null, Modifier.size(17.dp), tint = primary)
+                                }
+                                Surface(Modifier.padding(horizontal = 8.dp).widthIn(max = 270.dp),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                    color = if (user) primary else Color(0xFFF1F3F5),
+                                    contentColor = if (user) Color.White else Color(0xFF202124)) {
+                                    Text(content, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), fontSize = 14.sp)
+                                }
+                                if (user) Box(Modifier.size(32.dp).background(primary, CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Person, null, Modifier.size(17.dp), tint = Color.White)
+                                }
+                            }
+                        }
+                        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = primary, strokeWidth = 2.dp)
+                        if (!online) Text("AI wuxuu u baahan yahay internet. Xirmooyinka ka eeg Offline Mode.", color = Color.Gray, fontSize = 12.sp)
+                    }
+                    Divider(color = Color(0xFFE5E7EB))
+                    Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(input, { input = it.take(700) }, Modifier.weight(1f).then(Modifier.focusRequester(focus)),
+                                enabled = online && !busy, singleLine = true, placeholder = { Text("Weydii AI-ga...") },
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send(input) }))
+                            Button(onClick = { send(input) }, enabled = online && !busy && input.isNotBlank(),
+                                modifier = Modifier.size(48.dp), contentPadding = PaddingValues(0.dp),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
+                                if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Icon(Icons.Outlined.Send, "Dir")
+                            }
+                        }
+                        Text("AI-gu wuxuu isticmaalaa xogta public-ka ee tenant-kan oo keliya.", Modifier.padding(top = 6.dp),
+                            fontSize = 10.sp, color = Color.Gray, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { if (online) { delay(120); focus.requestFocus() } }
+    }
 }
 
 internal fun registerOfflineNumbers(context: Context,tenant: JSONObject,provider: JSONObject,sender:String,receiver:String) {
