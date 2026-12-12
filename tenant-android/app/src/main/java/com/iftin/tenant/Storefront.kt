@@ -151,10 +151,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             providerId != null -> {
                 featuredId = null
                 selectProvider(null)
-                if (offline) {
-                    offline = false
-                    offlineSetup = true
-                }
+                offline = false
             }
             else -> offline = false
         }
