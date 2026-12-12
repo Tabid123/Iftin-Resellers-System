@@ -13,7 +13,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9
         minSdk = 23
         targetSdk = 34
-        versionName = "0.9.16"
+        versionName = "0.9.17"
     }
 
     sourceSets["main"].assets.srcDir(project.layout.buildDirectory.dir("storefront-assets"))
@@ -36,6 +36,7 @@ android {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
     implementation(platform("androidx.compose:compose-bom:2023.10.01"))
