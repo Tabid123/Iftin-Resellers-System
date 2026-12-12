@@ -49,6 +49,9 @@ await cp('public/storage/payment-logos', output + '/payment-logos', { recursive:
 
 await cp('public/iftin-digital-solutions-logo.png', output + '/iftin-digital-solutions-logo.png');
 
+// Use the exact original recordings bundled in the existing tenant apps.
+await cp('public/audio', output + '/audio', { recursive: true });
+
 if (slug === 'ayaan') {
   const logo = snapshot.tenant.logo_url;
   const loginLogo = output + '/ayaan-login-logo.png';
@@ -99,7 +102,11 @@ await mkdir(resourceValues, { recursive: true });
 await writeFile(resourceValues + '/tenant_splash.xml',
   `<resources><color name="tenant_splash_background">${splashColor}</color></resources>\n`);
 // Android 12 masks the system splash icon. Fit the logo inside its safe area.
+const splashCircle = output + '/../tenant-splash-circle.png';
 execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center',
+  '-extent', '384x384', '-alpha', 'set', '(', '-size', '384x384', 'xc:none', '-fill', 'white',
+  '-draw', 'circle 192,192 192,1', ')', '-compose', 'DstIn', '-composite', splashCircle]);
+execFileSync('convert', [splashCircle, '-background', 'none', '-gravity', 'center',
   '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
 
 const edahab = snapshot.paymentProviders.find(p => p.provider_name.trim().toLowerCase() === 'edahab');
