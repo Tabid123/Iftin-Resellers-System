@@ -58,7 +58,8 @@ import java.util.UUID
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
     providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false) {
-    val prefs = LocalContext.current.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
+    val context = LocalContext.current
+    val prefs = context.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
     var input by remember(tenant) { mutableStateOf("") }
@@ -67,6 +68,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
     var error by remember(tenant) { mutableStateOf("") }
 
     fun newCode() {
+        if (ayaanLogin) NativeVoicePrompts.play(context, "otp")
         challenge = Random.nextInt(1000, 10000).toString()
         issuedAt = SystemClock.elapsedRealtime()
         input = ""
@@ -88,7 +90,6 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         }
     }
 
-    val context = LocalContext.current
     var orders by remember(tenant) { mutableStateOf(emptyList<JSONObject>()) }
     var statuses by remember(tenant) { mutableStateOf(emptyMap<String, String>()) }
     LaunchedEffect(registered, tenant) {
@@ -206,6 +207,7 @@ internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>,
     val tenant = tenantData.getString("id")
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
+    LaunchedEffect(tenant) { NativeVoicePrompts.play(context, "offline") }
     val scope = rememberCoroutineScope()
     var sender by rememberSaveable(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
     var receiver by rememberSaveable(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
@@ -407,6 +409,8 @@ private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: St
     val ink = AyaanInk
     val border = AyaanBorder
     var showPhoneError by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var phoneFocused by remember { mutableStateOf(false) }
     AyaanAuthPage(name, logo, blue, onPrivacy) {
         Surface(
             modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
@@ -428,7 +432,10 @@ private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: St
                     }
                     OutlinedTextField(
                         value = phone, onValueChange = { changePhone(it); showPhoneError = false },
-                        modifier = Modifier.weight(1f), shape = shape, singleLine = true,
+                        modifier = Modifier.weight(1f).onFocusChanged { state ->
+                            if (state.isFocused && !phoneFocused) NativeVoicePrompts.play(context, "phone")
+                            phoneFocused = state.isFocused
+                        }, shape = shape, singleLine = true,
                         placeholder = { Text(phoneExample, color = Color(0xFF566078)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
