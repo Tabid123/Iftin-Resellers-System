@@ -81,7 +81,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject) {
+internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject, catalogRevision: Int = 0) {
     val tenant = catalog.getJSONObject("tenant")
 
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
@@ -96,7 +96,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
     }
     val tenantId = tenant.getString("id")
-    val contacts by produceState(JSONObject(), tenantId, online) {
+    val contacts by produceState(JSONObject(), tenantId, online, catalogRevision) {
         value = withContext(Dispatchers.IO) { runCatching { loadSupportContacts(tenantId) }.getOrDefault(JSONObject()) }
     }
     var assistant by remember { mutableStateOf(false) }
@@ -148,8 +148,19 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     LaunchedEffect(featuredPackage) {
         if (featuredPackage != null) categoryId = featuredPackage.optString("category_id").takeUnless { it.isBlank() || featuredPackage.isNull("category_id") }
     }
+    LaunchedEffect(catalog, providerId, categoryId) {
+        if (providerId != null && provider == null) {
+            selectProvider(null); categoryId = null; purchaseId = null; offlinePurchaseId = null; featuredId = null; offline = false
+        } else if (categoryId != null && category == null) {
+            categoryId = null; purchaseId = null; offlinePurchaseId = null; featuredId = null
+        }
+    }
     val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId }
     val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId } else null
+    LaunchedEffect(catalog, purchaseId, offlinePurchaseId) {
+        if (purchaseId != null && purchase == null) purchaseId = null
+        if (offlinePurchaseId != null && offlinePurchase == null) offlinePurchaseId = null
+    }
     fun choosePackage(pack: JSONObject) {
         if (offline) {
             purchaseId = null
@@ -264,6 +275,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     },
                     color = titleTint,
                     fontSize = if (tab in 1..3) 18.sp else if (providerId == null) 20.sp else 16.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (tab in 1..3) FontWeight.Medium else FontWeight.ExtraBold
                 )
                 if (tab == 3) Text("Verified Account", color = headerContent.copy(alpha = .70f), fontSize = 14.sp)
@@ -296,9 +308,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 if (purchase != null) {
                     item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, false, signedInPhone, usesShillings) { purchaseId = null } } }
                 } else if (tab == 2) {
-                    item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
+                    item { NotificationsPage(tenant.getString("id"), primary, loadNotifications, catalogRevision) }
                 } else if (tab == 3) {
-                    item { TenantProfile(tenant, primary, loadSupportContacts) }
+                    item { TenantProfile(tenant, primary, loadSupportContacts, catalogRevision) }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (!showPackages) {
@@ -353,7 +365,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth().basicMarquee() else Modifier,
-                                            fontSize = if (provider == null) 12.sp else 10.sp, fontWeight = FontWeight.SemiBold,
+                                            fontSize = if (provider == null) 12.sp else 11.sp, fontWeight = FontWeight.SemiBold,
                                             textAlign = TextAlign.Center, color = if (item == null) Color.White else Color(0xFF16131C), maxLines = if (provider != null) 1 else 2)
                                     }
                                 }
@@ -593,7 +605,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     var loading by remember(tenant, offline) { mutableStateOf(!offline) }
     var failed by remember(tenant, offline) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tenant.getString("id"), offline, retry, if (offline) cachedPayments?.toString() else null) {
+    LaunchedEffect(tenant.getString("id"), offline, retry, cachedPayments?.toString()) {
         if (offline) {
             methods = cachedOfflineMethods
             loading = false
@@ -901,21 +913,44 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
 
 @Composable
 private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
-    val banners = catalog.optJSONArray("banners").rows().map { it.optString("banner_image") }
-        .filter { it.startsWith("/offline-assets/") }
+    val context = LocalContext.current
+    var online by remember { mutableStateOf(connectedNow(context)) }
+    LaunchedEffect(Unit) { while (true) { online = connectedNow(context); delay(2000) } }
+    val banners = remember(catalog, online) {
+        catalog.optJSONArray("banners").rows().filter { banner ->
+            val path = banner.optString("banner_image")
+            path.isNotBlank() && path != "null" &&
+                (!banner.optString("media_type").equals("video", true) || (online && path.startsWith("https://")))
+        }
+    }
     if (banners.isEmpty()) return
     var index by remember(banners) { mutableStateOf(0) }
-    LaunchedEffect(banners) {
-        if (banners.size > 1) while (true) {
-            delay(5_000)
+    val banner = banners[index]
+    val video = banner.optString("media_type").equals("video", true)
+    LaunchedEffect(banners, index) {
+        if (banners.size > 1) {
+            val seconds = if (video) banner.optInt("video_duration", 15) else banner.optInt("rotation_interval", 5)
+            delay(seconds.coerceIn(3, 60) * 1000L)
             index = (index + 1) % banners.size
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        StorefrontImage(banners[index], Modifier.fillMaxWidth().aspectRatio(2.5f).clip(RoundedCornerShape(12.dp)), crop = true)
+        val modifier = Modifier.fillMaxWidth().aspectRatio(2.5f).clip(RoundedCornerShape(12.dp))
+        val path = banner.optString("banner_image")
+        if (video) key(path) {
+            val view = remember(path) { android.widget.VideoView(context) }
+            DisposableEffect(view) { onDispose { view.stopPlayback() } }
+            androidx.compose.ui.viewinterop.AndroidView(factory = {
+                view.apply {
+                    setOnPreparedListener { player -> player.isLooping = banners.size == 1; player.setVolume(0f,0f); start() }
+                    setOnErrorListener { _, _, _ -> if (banners.size > 1) index = (index + 1) % banners.size; true }
+                    setVideoURI(android.net.Uri.parse(path))
+                }
+            }, modifier = modifier.background(Color.Black))
+        } else StorefrontImage(path, modifier, crop = false, decodeWidthDp = 480, emptyIcon = Icons.Outlined.Info, iconTint = primary)
         if (banners.size > 1) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             banners.indices.forEach { dot ->
-                Box(Modifier.width(if (dot == index) 32.dp else 16.dp).height(6.dp)
+                Box(Modifier.width(if (dot == index) 24.dp else 8.dp).height(6.dp)
                     .clip(RoundedCornerShape(6.dp)).background(primary.copy(alpha = if (dot == index) 1f else .3f))
                     .clickable { index = dot })
             }
@@ -928,11 +963,13 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
-    val limit = if (crop) context.resources.displayMetrics.widthPixels else (decodeWidthDp * density).toInt()
+    val limit = if (crop) context.resources.displayMetrics.widthPixels else (decodeWidthDp * density).toInt().coerceAtLeast(1)
     val bitmap by produceState<ImageBitmap?>(null, path, fallback, limit) {
         value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             local?.let { decodeAsset(context.assets, it, limit) }
+                ?: path.takeIf { it.startsWith("/storage/") }?.removePrefix("/storage/")?.let { decodeAsset(context.assets, it, limit) }
+                ?: path.takeIf { it.startsWith("https://") }?.let { decodeRemoteImage(context, it, limit) }
                 ?: (if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
                     runCatching {
                         val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
@@ -948,6 +985,52 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) Color(0xFF94A3B8) else iconTint, modifier = Modifier.size(28.dp))
     }
 }
+
+// Public image assets are cached by URL with a bounded on-device cache.
+private fun decodeRemoteImage(context: android.content.Context, url: String, limit: Int): ImageBitmap? = runCatching {
+    val parsed = android.net.Uri.parse(url)
+    if (parsed.scheme != "https" || parsed.host.isNullOrBlank() || parsed.userInfo != null) return@runCatching null
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+    val folder = java.io.File(context.cacheDir, "storefront-media").apply { mkdirs() }
+    val file = java.io.File(folder, digest)
+    if (!file.exists() && connectedNow(context)) {
+        val temp = java.io.File.createTempFile("asset-", ".tmp", folder)
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        try {
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.instanceFollowRedirects = false
+            if (conn.responseCode != 200 || conn.contentType?.startsWith("image/") != true) return@runCatching null
+            conn.inputStream.use { input -> temp.outputStream().use { output ->
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 8 * 1024 * 1024) throw java.io.IOException("Image too large")
+                    output.write(buffer, 0, count)
+                }
+            } }
+            temp.renameTo(file)
+        } finally { conn.disconnect(); temp.delete() }
+    }
+    if (!file.exists()) return@runCatching null
+    file.setLastModified(System.currentTimeMillis())
+    var size = folder.listFiles()?.sumOf { it.length() } ?: 0L
+    folder.listFiles()?.sortedBy { it.lastModified() }?.forEach {
+        if (size > 32L * 1024 * 1024 && it != file && !it.name.endsWith(".tmp")) {
+            val bytes = it.length()
+            if (it.delete()) size -= bytes
+        }
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) { file.delete(); return@runCatching null }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit * 2 && sample < 1024) sample *= 2
+    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}.getOrNull()
 
 private val storefrontImages = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
@@ -1027,11 +1110,11 @@ internal fun TenantFeedback(icon: ImageVector, title: String, description: Strin
 }
 
 @Composable
-private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -> org.json.JSONArray) {
+private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -> org.json.JSONArray, revision: Int) {
     var rows by remember(tenantId) { mutableStateOf<List<JSONObject>?>(null) }
     var failed by remember(tenantId) { mutableStateOf(false) }
     var attempt by remember(tenantId) { mutableIntStateOf(0) }
-    LaunchedEffect(tenantId, attempt) {
+    LaunchedEffect(tenantId, attempt, revision) {
         failed = false
         try {
             rows = withContext(Dispatchers.IO) { load(tenantId).rows() }
@@ -1107,11 +1190,11 @@ private fun HomeLink(icon: ImageVector, title: String, subtitle: String, trailin
 }
 
 @Composable
-private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContacts: (String) -> JSONObject) {
+private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContacts: (String) -> JSONObject, revision: Int) {
     val context = LocalContext.current
     val name = tenant.optString("name")
     val tenantId = tenant.getString("id")
-    val contacts by produceState(JSONObject(), tenantId) {
+    val contacts by produceState(JSONObject(), tenantId, revision) {
         value = withContext(Dispatchers.IO) {
             try { loadSupportContacts(tenantId) }
             catch (_: java.io.IOException) { JSONObject() }
