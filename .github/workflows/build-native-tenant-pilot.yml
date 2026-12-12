@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tenant: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Build offline receiver pilots' && fromJSON('["kaafiye-market","ayaan"]') || fromJSON('["default"]') }}
+        tenant: ${{ github.event_name == 'push' && fromJSON('["kaafiye-market","ayaan"]') || fromJSON('["default"]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
