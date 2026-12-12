@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -74,7 +75,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = "Koodhku wuu dhacay. Codso mid cusub."
             input != challenge -> error = "Koodhku waa khaldan yahay."
             else -> {
-                prefs.edit().putString(tenant, phone).apply()
+                prefs.edit().putString(tenant, phone)
+                    .putBoolean("$tenant:offline-onboarding", true).apply()
                 registered = phone
                 challenge = ""
                 input = ""
@@ -196,38 +198,57 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 }
 
 @Composable
-internal fun OfflineNumbers(tenant: String, logo: String, onSkip: () -> Unit, ayaan: Boolean = false, kaafiye: Boolean = false, primary: Color = AyaanBlue, senderPrefixes: List<String>, receiverPrefixes: List<String>, onContinue: () -> Unit) {
-    val prefs = LocalContext.current.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
-    var sender by remember(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
-    var receiver by remember(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
+internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>, primary: Color, accent: Color,
+    kaafiye: Boolean, onExit: () -> Unit) {
+    val tenant = tenantData.getString("id")
     val context = LocalContext.current
+    val prefs = context.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
+    val scope = rememberCoroutineScope()
+    var sender by rememberSaveable(tenant) { mutableStateOf(prefs.getString("$tenant:sender", "").orEmpty()) }
+    var receiver by rememberSaveable(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val senders = if (kaafiye) listOf("63","65") else listOf("61","77","68")
+    val receivers = if (kaafiye) listOf("63","65") else listOf("61","77","68","62","71","64")
+    fun network(number: String): String? = if (kaafiye && number.startsWith("63")) "Telesom"
+        else offlineReceiverNetwork(number.take(2) + "0000000", kaafiye)
     fun saveNumbers() {
-        if (!validOfflinePhone(sender,senderPrefixes) || !validOfflinePhone(receiver,receiverPrefixes)) return
-        if (!prefs.edit().putString("$tenant:sender", sender).putString("$tenant:receiver", receiver).commit()) {
-            android.widget.Toast.makeText(context,"Lambarrada lama kaydin. Mar kale isku day.",android.widget.Toast.LENGTH_LONG).show()
+        if (busy || !validOfflinePhone(sender,senders) || !validOfflinePhone(receiver,receivers)) return
+        if (!connectedNow(context)) {
+            error = "Waxaad u baahan tahay internet si aad u diiwaangeliso lambarrada."
             return
         }
-        onContinue()
+        val name = network(receiver) ?: return
+        val provider = providers.firstOrNull { it.optString("provider_name").trim().equals(name,true) }
+        if (provider == null) {
+            error = "$name hadda kama furna app-kan."
+            return
+        }
+        val from = sender
+        val to = receiver
+        busy = true
+        error = ""
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    registerOfflineNumbers(context,tenantData,provider,from,to)
+                    prefs.edit().putString("$tenant:sender",from).putString("$tenant:receiver",to)
+                        .putBoolean("$tenant:registered", true).commit()
+                }
+                if (saved) {
+                    android.widget.Toast.makeText(context,"Lambarrada waa la diiwaangeliyey.",android.widget.Toast.LENGTH_SHORT).show()
+                    onExit()
+                } else error = "Lambarrada telefoonka laguma kaydin. Mar kale isku day."
+            } catch (_: java.io.IOException) { error = "Lama diiwaangelin. Hubi internet-ka oo mar kale isku day." }
+            catch (_: org.json.JSONException) { error = "Xogta shirkadda lama helin." }
+            finally { busy = false }
+        }
     }
-    if (ayaan) {
-        AyaanOfflineForm(logo, primary, kaafiye, sender, receiver,
-            { if (it.length <= 9 && it.all { digit -> digit in '0'..'9' }) sender = it },
-            { if (it.length <= 9 && it.all { digit -> digit in '0'..'9' }) receiver = it }, onSkip, ::saveNumbers, senderPrefixes, receiverPrefixes)
-        return
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TenantAuthBrand("Iibso Internet adigoo Offline", logo,
-            "Diiwaangeli lambarka aad lacagta ka dirayso iyo lambarka aad internet-ka u rabto.")
-        Text("Mahadsanid!", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        OutlinedTextField(sender, { sender = it.filter { digit -> digit in '0'..'9' }.take(9) },
-            label = { Text("Lambarka lacagta diraayo") }, prefix = { Text("+252") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        OutlinedTextField(receiver, { receiver = it.filter { digit -> digit in '0'..'9' }.take(9) },
-            label = { Text("Lambarka xirmada helaayo") }, prefix = { Text("+252") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-        Button(enabled = validOfflinePhone(sender,senderPrefixes) && validOfflinePhone(receiver,receiverPrefixes), onClick = ::saveNumbers, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Sii wad →") }
-        TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Skip →") }
-    }
+    BackHandler { if (!busy) onExit() }
+    AyaanOfflineForm(tenantData.optString("logo_url"),primary,kaafiye,sender,receiver,
+        { if (!busy && it.length <= 9 && it.all { digit -> digit in '0'..'9' }) { sender = it; error = "" } },
+        { if (!busy && it.length <= 9 && it.all { digit -> digit in '0'..'9' }) { receiver = it; error = "" } },
+        onExit,::saveNumbers,senders,receivers,accent,busy,error,network(sender),network(receiver),providers)
 }
 
 private fun fetchNativeOrderStatuses(context: Context, tenant: String, sender: String, ids: List<String>): Map<String, String> {
@@ -555,9 +576,9 @@ private val tenantPrivacySections = listOf(
 @Composable
 private fun AyaanOfflineForm(
     logo: String, blue: Color, kaafiye: Boolean, sender: String, receiver: String, changeSender: (String) -> Unit, changeReceiver: (String) -> Unit,
-    onSkip: () -> Unit, onContinue: () -> Unit, senderPrefixes: List<String>, receiverPrefixes: List<String>
+    onSkip: () -> Unit, onContinue: () -> Unit, senderPrefixes: List<String>, receiverPrefixes: List<String>,
+    accent: Color, busy: Boolean, error: String, senderName: String?, receiverName: String?, providers: List<JSONObject>
 ) {
-    val accent = blue.copy(alpha = .8f)
     Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -570,35 +591,37 @@ private fun AyaanOfflineForm(
             OfflineStep("3", "Iibso", false, blue)
         }
         Spacer(Modifier.height(24.dp))
-        StorefrontImage(logo, Modifier.size(104.dp).clip(RoundedCornerShape(20.dp)), fallback = "tenant-login-logo.png", crop = true)
+        StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", crop = true)
         Spacer(Modifier.height(16.dp))
         Text("Iibso Internet adigoo Offline ah!", Modifier.widthIn(max = 384.dp), color = blue,
             textAlign = TextAlign.Center, fontSize = 30.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(15.dp))
+        Spacer(Modifier.height(16.dp))
         val noticeShape = RoundedCornerShape(12.dp)
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth().clip(noticeShape).background(blue.copy(alpha = .05f))
             .border(1.dp, blue.copy(alpha = .15f), noticeShape).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (kaafiye) "Geli ZAAD (63) iyo Somtel (65). Markii ugu horreysa dooro xirmada oo internet ku diiwaangeli." else "Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah.",
+            Text("Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah.",
                 textAlign = TextAlign.Center, color = AyaanInk, fontSize = 14.sp, lineHeight = 21.sp)
             Text("🎉 Mahadsanid!", fontSize = 17.sp, color = AyaanInk)
         }
         Spacer(Modifier.height(22.dp))
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue)
+            OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue, senderName, providers, true)
             OfflinePrefixError(sender,senderPrefixes)
-            OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue)
+            OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue, receiverName, providers, false)
             OfflinePrefixError(receiver,receiverPrefixes)
-            val ready = validOfflinePhone(sender,senderPrefixes) && validOfflinePhone(receiver,receiverPrefixes)
+            if (receiverName != null) Text("●  Provider: $receiverName", color=blue, fontSize=14.sp)
+            if (error.isNotBlank()) Text(error,color=Color(0xFFB91C1C),fontSize=14.sp)
+            val ready = !busy && validOfflinePhone(sender,senderPrefixes) && validOfflinePhone(receiver,receiverPrefixes)
             val buttonShape = RoundedCornerShape(12.dp)
             Button(onClick = onContinue, enabled = ready, shape = buttonShape,
                 modifier = Modifier.fillMaxWidth().height(50.dp).clip(buttonShape)
                     .background(Brush.horizontalGradient(listOf(blue, accent)), alpha = if (ready) 1f else .65f),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White,
                     disabledContainerColor = Color.Transparent, disabledContentColor = Color.White)) {
-                Text("Sii wad →", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(if (busy) "Sugayso..." else "Sii wad →", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             }
-            TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            OutlinedButton(onClick = onSkip, enabled = !busy, shape=buttonShape, modifier = Modifier.fillMaxWidth().height(46.dp)) {
                 Text("Skip →", color = blue)
             }
         }
@@ -617,7 +640,7 @@ private fun OfflineStep(number: String, title: String, active: Boolean, blue: Co
 }
 
 @Composable
-private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit, example: String, blue: Color) {
+private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit, example: String, blue: Color, network: String?, providers: List<JSONObject>, next: Boolean) {
     val shape = RoundedCornerShape(12.dp)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -630,7 +653,8 @@ private fun OfflinePhoneField(label: String, value: String, onChange: (String) -
                     Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(AyaanBorder))
                 }
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            trailingIcon = { if (network != null) StorefrontImage(providers.firstOrNull { it.optString("provider_name").equals(network,true) }?.optString("provider_logo").orEmpty(), Modifier.size(32.dp), providerLogo(network)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = if(next) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = AyaanBorder))
     }
 }

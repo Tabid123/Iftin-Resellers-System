@@ -53,23 +53,6 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null, Modifier.then(Modifier.size(220.dp)))
                     }
                     val catalogReady = catalog != null
-                    LaunchedEffect(catalogReady) {
-                        if (!catalogReady) return@LaunchedEffect
-                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            while (isActive) {
-                                val tenant = catalog?.optJSONObject("tenant")?.optString("id").orEmpty()
-                                if (tenant.isNotEmpty() && connectedNow(this@MainActivity)) withContext(Dispatchers.IO) {
-                                    try {
-                                        syncNativeOffline(this@MainActivity, tenant)
-                                    } catch (_: IOException) {
-                                        // Keep the saved order for the next reconnect attempt.
-                                    }
-                                }
-                                delay(15_000)
-                            }
-                        }
-                    }
-
                     LaunchedEffect(catalogReady, activeProvider) {
                         if (!catalogReady) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -154,6 +137,7 @@ class MainActivity : ComponentActivity() {
         if (!saved.has("featuredPackages")) {
             packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
         }
+        packaged?.optJSONObject("tenant")?.optString("delivery_mode")?.let { saved.optJSONObject("tenant")?.put("delivery_mode",it) }
         val market = packaged?.optJSONObject("tenant")?.optString("market").orEmpty()
         if (market.isNotEmpty()) saved.optJSONObject("tenant")?.put("market", market)
         packaged?.optJSONObject("tenant")?.optString("play_package_id")?.let {

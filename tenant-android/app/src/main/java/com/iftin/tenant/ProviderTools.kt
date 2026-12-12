@@ -145,3 +145,27 @@ internal fun AssistantBox(tenant: JSONObject, online: Boolean, close: () -> Unit
         }) { Text(if(busy) "Sug…" else "Dir") }
     })
 }
+
+internal fun registerOfflineNumbers(context: Context,tenant: JSONObject,provider: JSONObject,sender:String,receiver:String) {
+    val name = provider.getString("provider_name")
+    if (tenant.optString("delivery_mode") == "api_partner") {
+        val conn = URL("https://iftinagents.com/api/public/offline-register").openConnection() as HttpURLConnection
+        try {
+            conn.instanceFollowRedirects=false
+            conn.connectTimeout=6000
+            conn.readTimeout=15000
+            conn.requestMethod="POST"
+            conn.setRequestProperty("Content-Type","application/json")
+            conn.doOutput=true
+            val payload=JSONObject().put("action","register").put("tenant_id",tenant.getString("id"))
+                .put("sender_phone",sender).put("receiver_phone",receiver).put("provider_name",name)
+            conn.outputStream.use { it.write(payload.toString().toByteArray()) }
+            if (conn.responseCode !in 200..299 || !JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optBoolean("ok"))
+                throw IOException("Lama diiwaangelin.")
+        } finally { conn.disconnect() }
+    } else {
+        postTenant(context,tenant,"/rest/v1/rpc/storefront_save_offline_registration",
+            JSONObject().put("p_sender",sender).put("p_receiver",receiver)
+                .put("p_provider_id",provider.getString("id")).put("p_provider_name",name))
+    }
+}
