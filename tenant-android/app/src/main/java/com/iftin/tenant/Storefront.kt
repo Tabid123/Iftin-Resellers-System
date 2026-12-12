@@ -3,6 +3,7 @@ package com.iftin.tenant
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
@@ -392,6 +393,11 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         }
                     }
                 } else {
+                    if (packages.isEmpty()) item {
+                        Box(Modifier.fillMaxWidth().padding(if (grid) 16.dp else 0.dp)) {
+                            TenantFeedback(Icons.Outlined.ShoppingBag, "Weli xirmo lama heli karo", "Qaybtan hadda xirmo kuma jirto.", primary, "Dib u noqo", ::back)
+                        }
+                    }
                     val promotion = "$name ka iibso Internet adigoona qof wicin, waqti kasta, xitaa offline!"
                     if (grid) {
                         item { Text(promotion, Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(14.dp),
@@ -464,7 +470,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, 
                 val tint = if (active) primary else Color(0xFF45464D)
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { onSelect(index) }.padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(62.dp, 32.dp).background(if (active) Color(0xFFF1E5FF) else Color.Transparent,
+                    Box(Modifier.size(62.dp, 32.dp).background(if (active) primary.copy(alpha = .10f) else Color.Transparent,
                         RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
                         Icon(if (active && index == 0) Icons.Filled.Home else icon, null, Modifier.size(23.dp), tint = tint)
                     }
@@ -525,8 +531,8 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("XAQIIJIN IIBSI", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     PackageCard(pack, brand, usesShillings, checkoutSummary = true)
-                    CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand)
-                    CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand)
+                    CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand, payment = method)
+                    CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
                     val amount = pack.optDouble("selling_price")
                     val displayPrice = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                         else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
@@ -731,8 +737,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             fontSize = if (review) 20.sp else 16.sp)
                         if (review) {
                             PackageCard(pack, brand, usesShillings, checkoutSummary = true)
-                            CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand)
-                            CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand)
+                            CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand, payment = selected)
+                            CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
                             val amount = pack.optDouble("selling_price")
                             val price = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                                 else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
@@ -754,7 +760,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         } else {
                             CheckoutPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
                                 { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
-                                KeyboardActions(onNext = { receiverFocus.requestFocus() }))
+                                KeyboardActions(onNext = { receiverFocus.requestFocus() }), primary = themeColor(tenant.optString("primary_color"), brand))
                             if (sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
                                 Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
@@ -762,7 +768,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
-                                Modifier.focusRequester(receiverFocus))
+                                Modifier.focusRequester(receiverFocus), primary = themeColor(tenant.optString("primary_color"), brand))
                             if (wrongNetwork && !isHargeisa) {
                                 Text("Hubi horgalaha shirkadda xirmada.", color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
@@ -793,7 +799,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
 
 @Composable
 private fun CheckoutPhoneField(label: String, phone: String, example: String, onChange: (String) -> Unit,
-    imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier) {
+    imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier, primary: Color) {
+    var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -803,9 +810,9 @@ private fun CheckoutPhoneField(label: String, phone: String, example: String, on
                 StorefrontImage("", Modifier.size(21.dp, 14.dp), fallback = "somalia-flag-hq.png")
                 Text("+252", fontSize = 14.sp)
             }
-            androidx.compose.foundation.text.BasicTextField(phone, onChange, modifier = Modifier.weight(1f).then(modifier)
-                .height(46.dp).shadow(2.dp, shape).background(Color.White, shape).border(1.dp, Color(0xFFE5E2E8), shape).padding(horizontal = 12.dp),
-                singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Color(0xFF332A3F)),
+            androidx.compose.foundation.text.BasicTextField(phone, onChange, modifier = Modifier.weight(1f).then(modifier).onFocusChanged { focused = it.isFocused }
+                .heightIn(min = 48.dp).clip(shape).background(Color.White).border(if (focused) 2.dp else 1.dp, if (focused) primary else Color(0xFFE5E2E8), shape).padding(horizontal = 12.dp, vertical = 12.dp),
+                singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(primary), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Color(0xFF332A3F)),
                 decorationBox = { field -> Box(contentAlignment = Alignment.CenterStart) {
                     if (phone.isEmpty()) Text(example, fontSize = 13.sp, color = Color.Gray)
                     field()
@@ -817,7 +824,7 @@ keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction =
 }
 
 @Composable
-private fun CheckoutNumber(label: String, phone: String, primary: Color) {
+private fun CheckoutNumber(label: String, phone: String, primary: Color, payment: JSONObject? = null, receiverProvider: JSONObject? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, color = Color(0xFF625E6B), fontSize = 12.sp)
         val network = when (phone.take(2)) {
@@ -832,9 +839,16 @@ private fun CheckoutNumber(label: String, phone: String, primary: Color) {
         val shape = RoundedCornerShape(8.dp)
         Row(Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
             .padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StorefrontImage("", Modifier.size(40.dp), fallback = if (network == "Zaad") paymentLogo(network) else providerLogo(network),
+            val paymentName = payment?.optString("provider_name").orEmpty()
+            val providerName = receiverProvider?.optString("provider_name").orEmpty().ifBlank { network }
+            StorefrontImage(payment?.optString("provider_logo") ?: receiverProvider?.optString("provider_logo").orEmpty(), Modifier.size(40.dp),
+                fallback = if (payment != null) paymentLogo(paymentName) else providerLogo(providerName),
                 emptyIcon = Icons.Outlined.Smartphone, iconTint = primary)
-            Text("+252-$phone", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Column(Modifier.weight(1f)) {
+                Text("+252-$phone", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                val caption = if (payment != null) paymentName else providerName
+                if (caption.isNotBlank()) Text(caption, color = Color(0xFF64748B), fontSize = 12.sp)
+            }
         }
     }
 }
@@ -931,7 +945,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     Box(modifier, contentAlignment = Alignment.Center) {
         val image = bitmap
         if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
-        else if (emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = iconTint, modifier = Modifier.size(28.dp))
+        else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) Color(0xFF94A3B8) else iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
@@ -1259,13 +1273,13 @@ private fun KaafiyeOffer(pack: JSONObject, purple: Color, buy: () -> Unit) {
             if (old > price) Text("${Math.round((old-price)*100/old)}% OFF",
                 Modifier.padding(8.dp).background(purple, RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
                 color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
-            Text(pack.optString("package_name").trim(), Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                color = purple, fontWeight = FontWeight.Black, fontSize = 15.sp, maxLines = 1)
+            Text(pack.optString("package_name").trim(), Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+                color = purple, fontWeight = FontWeight.Black, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                if (old > price) Text(sh(old), fontSize = 10.sp, color = Color.DarkGray,
+                Text(sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
+                if (old > price) Text(sh(old), fontSize = 10.sp, color = Color.DarkGray, maxLines = 1,
                     textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             }
             Text("Valid: " + pack.optString("validity_days").trim(), Modifier.fillMaxWidth().padding(vertical = 7.dp),
