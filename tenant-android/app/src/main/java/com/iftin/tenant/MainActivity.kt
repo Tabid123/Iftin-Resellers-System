@@ -156,6 +156,19 @@ class MainActivity : ComponentActivity() {
         val previousPackages = current.getJSONObject("packages")
         val previousCategories = current.optJSONArray("categories").rows()
         val updated = JSONObject(current.toString())
+        // Keep the last successful tenant snapshot, including an empty response after deactivation.
+        try {
+            val payments = rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject())
+            val previous = current.optJSONArray("paymentProviders").rows().associateBy { it.optString("id") }
+            val snapshot = JSONArray()
+            for (method in payments.rows()) {
+                val oldLogo = previous[method.getString("id")]?.optString("provider_logo").orEmpty()
+                if (oldLogo.startsWith("/offline-assets/")) method.put("provider_logo", oldLogo)
+                snapshot.put(method)
+            }
+            updated.put("paymentProviders",snapshot)
+        } catch (_: IOException) { /* Use cached methods until the next refresh. */ }
+          catch (_: org.json.JSONException) { /* Never replace the cache with a partial response. */ }
 
         if (activeProvider == null) {
             val tid = tenant.getString("id")

@@ -172,7 +172,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             offline = false
         }
     }
-    val allowedSenders = if (isHargeisa) listOf("63","65") else listOf("61","77","68")
+    val allowedSenders = catalog.optJSONArray("paymentProviders").rows()
+        .filterNot { it.optBoolean("is_waafipay") }
+        .flatMap { paymentSenderPrefixes(it) }.distinct()
     val destinations = remember(catalog, isHargeisa) {
         listOf("61","77","62","68","71","64","65").mapNotNull { prefix ->
             val network = offlineReceiverNetwork(prefix + "0000000",isHargeisa) ?: return@mapNotNull null
@@ -199,7 +201,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         offlineSetup = false
     }
     if (offlineSetup) {
-        OfflineNumbers(tenant, providers, primary, headerContent, isHargeisa) {
+        OfflineNumbers(tenant, providers, primary, headerContent, isHargeisa, allowedSenders) {
             context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
                 .edit().remove("$tenantId:offline-onboarding").apply()
             selectTab(0)
@@ -470,12 +472,12 @@ private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, 
 private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean, signedInPhone: String, usesShillings: Boolean) {
     val tenant = catalog.getJSONObject("tenant")
     val isHargeisa = usesHargeisaMarket(tenant)
-    val kaafiye = tenant.optString("slug") == "kaafiye-market"
     var methods by remember(tenant, offline) { mutableStateOf(emptyList<JSONObject>()) }
     var loading by remember(tenant, offline) { mutableStateOf(true) }
     var failed by remember(tenant, offline) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tenant.getString("id"), offline, retry) {
+    val cachedPayments = catalog.optJSONArray("paymentProviders")
+    LaunchedEffect(tenant.getString("id"), offline, retry, if (offline) cachedPayments?.toString() else null) {
         loading = true
         failed = false
         try {
@@ -496,7 +498,6 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     val selected = methods.firstOrNull { it.optString("id") == methodId && (!offline || !it.optBoolean("is_waafipay")) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loading) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
-        if (kaafiye && offline) Text("ZAAD wuxuu u baahan yahay xirmo hore loo diiwaangeliyey. eDahab wuxuu u baahan yahay internet.", fontSize=13.sp)
         if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
         if (!loading && !failed) methods.forEach { method ->
             val id = method.optString("id")
@@ -516,14 +517,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         if (message.isNotBlank()) Text(message)
     }
     if (selected != null) {
-        var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "sender") else if (kaafiye) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
-        var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (kaafiye) "65" else "") }
+        var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "sender") else if (isHargeisa) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
+        var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) "65" else "") }
         var review by rememberSaveable(methodId) { mutableStateOf(false) }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
         val validSender = sender.length == 9 && (!offline || senderPrefixes.isNotEmpty()) && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
-            (!kaafiye || sender.startsWith("6"))
+            (!isHargeisa || sender.startsWith("6"))
         val offlineNetwork = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
         val wrongNetwork = offline && !isAdsl && receiver.length >= 2 &&
             offlineReceiverNetwork(receiver.take(2) + "0000000",isHargeisa)?.equals(offlineNetwork,true) != true
@@ -531,11 +532,6 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             else if (offline) receiver.length == 9 && !wrongNetwork
             else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
         val canContinue = validSender && validReceiver 
-                val savedPair = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
-                val localKey = offlineKey(tenant,sender)
-                val pair = receiver + ":" + pack.getString("id")
-                var registered by remember(pair,localKey) { mutableStateOf(savedPair.getString(localKey,null)==pair) }
-                val offlineKaafiye = offline && kaafiye && selected.optString("provider_name").trim().equals("Zaad",true)
         val receiverFocus = remember { FocusRequester() }
         val close: () -> Unit = {
             if (!busy) {
@@ -551,23 +547,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     message = ""
                     scope.launch {
                         try {
-                            if (isHargeisa && !kaafiye) throw java.io.IOException("Habka lacag-bixinta tenant-kan weli lama xaqiijin.")
-                            val receipt = if (kaafiye) {
-                                val dial = withContext(Dispatchers.IO) {
-                                        if (offlineKaafiye) {
-                                            if (!registered || savedPair.getString(localKey,null)!=pair) throw java.io.IOException("Hubi diiwaangelinta Offline Mode.")
-                                            val amount=pack.optString("selling_price").toBigDecimalOrNull()?.stripTrailingZeros()
-                                            if (amount == null || amount.signum() <= 0 || amount.scale()>0) throw java.io.IOException("Qiimaha xirmada hubi.")
-                                            val code=buildNativeDial(selected,amount)
-                                            if (!Regex("""\*220\*[0-9]{4,12}\*[0-9]+#""").matches(code)) throw java.io.IOException("Koodhka ZAAD lama helin.")
-                                            code
-                                        }
-                                    else if (offline && !connectedNow(context)) throw java.io.IOException("Internet-ka ku xir si aad eDahab u isticmaasho.")
-                                        else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver, signedInPhone)
-                                }
-                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
-                                "Lacagta ka xaqiiji dialer-ka."
-                            } else if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
+                            val receipt = if (selected.optBoolean("is_waafipay")) withContext(Dispatchers.IO) {
                                 submitWaafi(context, catalog.getJSONObject("tenant").getString("id"), pack, selected.getString("id"), sender, receiver, providerId)
                             }
                             else {
@@ -575,23 +555,25 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                     if (offline) {
                                         if (sender != offlineNumber(context,tenant.getString("id"),"sender") ||
                                             receiver != offlineNumber(context,tenant.getString("id"),"receiver"))
-                                            throw java.io.IOException("Isticmaal lambarradii aad diiwaangelisay.")
+                                            throw java.io.IOException("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka.")
                                         val price = pack.optString("selling_price").toBigDecimalOrNull()
                                             ?.takeIf { it.signum() > 0 } ?: throw java.io.IOException("Hubi qiimaha xirmada.")
+                                        if (isHargeisa && price.stripTrailingZeros().scale() > 0)
+                                            throw java.io.IOException("Qiimaha xirmada hubi.")
                                         buildNativeDial(selected,price)
                                     }
-                                    else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver)
+                                    else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver, if (isHargeisa) signedInPhone else null)
                                 }
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
                                 if (offline) "Lacagta ka xaqiiji dialer-ka." else "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
                             }
-                            if (!kaafiye && !offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
+                            if (!isHargeisa && !offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
                             message = receipt
                             methodId = null
                         } catch (_: android.content.ActivityNotFoundException) {
                             message = "Dialer-ka telefoonka lama helin."
                         } catch (e: java.io.IOException) {
-                                message = if (!kaafiye) e.message ?: "Xaaladda lacagta lama xaqiijin."
+                                message = if (!isHargeisa) e.message ?: "Xaaladda lacagta lama xaqiijin."
                                     else when (e) {
                                         is java.net.SocketTimeoutException -> "Adeeggu wuu daahay. Hubi xaaladda lacagta."
                                         is java.net.UnknownHostException -> "Hubi internet-kaaga."
@@ -658,25 +640,6 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Text("Fadlan geli lambar ku bilaabma 65", color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                         } 
-                        if (offlineKaafiye && review && !registered) {
-                            Text("Marka hore internet ku diiwaangeli xirmadan iyo labada lambar. Waxay beddelaysaa diiwaangelintii hore ee lambarka lacagta diraya. Lacag lagama jarayo.", fontSize=13.sp)
-                            Button(enabled=!busy,onClick={
-                                if (!connectedNow(context)) {
-                                    message="Internet ku xir si aad u diiwaangeliso marka ugu horreysa."
-                                } else {
-                                    busy=true
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { registerOffline(context,tenant,providerId,pack,sender,receiver) }
-                                            registered=true
-                                            message="Waa la diiwaangeliyey. Hadda waad iibsan kartaa."
-                                        } catch (_: java.io.IOException) { message="Diiwaangelintu ma guuleysan. Mar kale isku day." }
-                                        catch (_: org.json.JSONException) { message="Xogta xirmada hubi." }
-                                        finally { busy=false }
-                                    }
-                                }
-                            }) { Text("Diiwaangeli Offline") }
-                        }
                         if (message.isNotBlank()) Text(message, fontSize = 14.sp)
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (review) 12.dp else 8.dp)) {
@@ -684,7 +647,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp)) {
                                 Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
                             }
-                            Button(onClick = proceed, enabled = canContinue && !busy && (!review || !offlineKaafiye || registered), shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
+                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else themeColor(tenant.optString("primary_color"), brand),
                                     disabledContainerColor = themeColor(tenant.optString("primary_color"), brand), disabledContentColor = Color.White, contentColor = Color.White)) {
                                 Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",

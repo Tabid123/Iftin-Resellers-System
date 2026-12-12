@@ -13,7 +13,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9
         minSdk = 23
         targetSdk = 34
-        versionName = "0.9.10"
+        versionName = "0.9.11"
     }
 
     sourceSets["main"].assets.srcDir(project.layout.buildDirectory.dir("storefront-assets"))

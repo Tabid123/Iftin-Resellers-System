@@ -10,7 +10,7 @@ import java.net.URL
 import java.math.RoundingMode
 
 internal fun prepareUssd(context: Context, tenant: String, provider: String, pack: JSONObject,
-                         payment: JSONObject, sender: String, receiver: String, kaafiyeCustomer: String? = null): String {
+                         payment: JSONObject, sender: String, receiver: String, hargeisaCustomer: String? = null): String {
     val config = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
     fun request(path: String, body: Any? = null): String {
         val conn = URL(config.getString("url").trimEnd('/') + "/rest/v1/" + path).openConnection() as HttpURLConnection
@@ -27,7 +27,7 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
                 conn.doOutput = true
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
-            if (kaafiyeCustomer != null && conn.responseCode !in 200..299) {
+            if (hargeisaCustomer != null && conn.responseCode !in 200..299) {
                 val reason = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 throw IOException(when {
                     "Qiimaha xirmadu" in reason -> "Qiimaha xirmadu wuu is beddelay. Dib u fur xirmada."
@@ -39,21 +39,17 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
         } finally { conn.disconnect() }
     }
     val id = pack.getString("id")
-    if (kaafiyeCustomer != null) {
+    if (hargeisaCustomer != null) {
         val price = pack.optString("selling_price").toBigDecimalOrNull()
             ?.let { runCatching { it.longValueExact() }.getOrNull() }?.takeIf { it > 0 }
             ?: throw IOException("Qiimaha xirmada lama helin.")
         val body = JSONObject().put("p_package", id).put("p_payment", payment.getString("id"))
             .put("p_sender", sender).put("p_receiver", receiver)
-            .put("p_customer", kaafiyeCustomer).put("p_price", price)
-        val (rpc, code) = when (payment.getString("provider_name").trim().lowercase()) {
-            "edahab" -> "start_kaafiye_edahab_checkout" to "770"
-            "zaad" -> "start_kaafiye_zaad_checkout" to "220"
-            else -> throw IOException("Habka lacag-bixinta lama helin.")
-        }
-        val dial = org.json.JSONTokener(request("rpc/$rpc", body)).nextValue()
-        if (dial !is String || !Regex("""\*$code\*[0-9]{4,12}\*$price#""").matches(dial)) {
-            throw IOException("Koodhka lacag-bixinta lama helin.")
+            .put("p_customer", hargeisaCustomer).put("p_price", price)
+        val expected = buildNativeDial(payment, price.toBigDecimal())
+        val dial = org.json.JSONTokener(request("rpc/start_hargeisa_payment_checkout", body)).nextValue()
+        if (dial !is String || dial != expected) {
+            throw IOException("Hubi habka lacag-bixinta. Dib u fur xirmada.")
         }
         return dial
     }

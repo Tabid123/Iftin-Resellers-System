@@ -65,18 +65,6 @@ private fun postTenant(context: Context, tenant: JSONObject, route: String, payl
     } finally { conn.disconnect() }
 }
 
-internal fun offlineKey(tenant: JSONObject, sender: String) = tenant.getString("id") + ":zaad:" + sender
-
-internal fun registerOffline(context: Context, tenant: JSONObject, provider: String, pack: JSONObject, sender: String, receiver: String) {
-    val prefs = context.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
-    val key = offlineKey(tenant, sender)
-    prefs.edit().remove(key).commit()
-    postTenant(context, tenant, "/rest/v1/rpc/storefront_save_offline_registration",
-        JSONObject().put("p_sender",sender).put("p_receiver",receiver).put("p_provider_id",provider)
-            .put("p_provider_name","Somtel").put("p_package_id",pack.getString("id")).put("p_package_name",pack.getString("package_name")))
-    prefs.edit().putString(key, receiver + ":" + pack.getString("id")).apply()
-}
-
 @Composable
 internal fun HelpButton(tenant: JSONObject, primary: Color, contacts: JSONObject, expanded: Boolean, toggle: () -> Unit, callOnly: Boolean = false) {
     val context = LocalContext.current

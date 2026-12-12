@@ -202,7 +202,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 
 @Composable
 internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>, primary: Color, accent: Color,
-    kaafiye: Boolean, onExit: () -> Unit) {
+    kaafiye: Boolean, senders: List<String>, onExit: () -> Unit) {
     val tenant = tenantData.getString("id")
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
@@ -211,7 +211,7 @@ internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>,
     var receiver by rememberSaveable(tenant) { mutableStateOf(prefs.getString("$tenant:receiver", "").orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val senders = if (kaafiye) listOf("63","65") else listOf("61","77","68")
+
     val receivers = if (kaafiye) listOf("63","65") else listOf("61","77","68","62","71","64")
     fun network(number: String): String? = if (kaafiye && number.startsWith("63")) "Telesom"
         else offlineReceiverNetwork(number.take(2) + "0000000", kaafiye)
