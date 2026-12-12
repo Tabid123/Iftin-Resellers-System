@@ -13,13 +13,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 // Only a public catalog invalidation signal is subscribed to, never payment/order rows.
-internal class NativeCatalogRealtime(settings: JSONObject, tenantId: String) : AutoCloseable {
+internal class NativeCatalogRealtime(settings: JSONObject, private val tenantId: String) : AutoCloseable {
     val changes = Channel<Unit>(Channel.CONFLATED)
     private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)
         .pingInterval(20, TimeUnit.SECONDS).build()
     private val joined = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val ref = AtomicInteger(1)
+    private val generation = AtomicInteger(0)
     private val topic = "realtime:catalog-$tenantId"
     private val key = settings.getString("publicKey")
     private val endpoint = settings.getString("url").trimEnd('/')
@@ -30,10 +31,12 @@ internal class NativeCatalogRealtime(settings: JSONObject, tenantId: String) : A
 
     fun start() {
         if (closed.get()) return
+        val epoch = generation.incrementAndGet()
         socket?.cancel()
         joined.set(false)
         socket = client.newWebSocket(Request.Builder().url(endpoint).build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                if (generation.get() != epoch || closed.get()) { ws.cancel(); return }
                 val config = JSONObject().put("broadcast", JSONObject().put("ack", false).put("self", false))
                     .put("presence", JSONObject().put("key", ""))
                     .put("postgres_changes", JSONArray().put(JSONObject().put("event", "*")
@@ -44,6 +47,7 @@ internal class NativeCatalogRealtime(settings: JSONObject, tenantId: String) : A
                 ws.send(frame(topic, "phx_join", payload, "1"))
             }
             override fun onMessage(ws: WebSocket, text: String) {
+                if (generation.get() != epoch || closed.get()) return
                 val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
                 when (msg.optString("event")) {
                     "phx_reply" -> if (msg.optString("ref") == "1") {
@@ -54,8 +58,8 @@ internal class NativeCatalogRealtime(settings: JSONObject, tenantId: String) : A
                     "phx_error", "phx_close" -> { joined.set(false); ws.cancel() }
                 }
             }
-            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { joined.set(false) }
-            override fun onClosed(ws: WebSocket, code: Int, reason: String) { joined.set(false) }
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { if (generation.get() == epoch) joined.set(false) }
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) { if (generation.get() == epoch) joined.set(false) }
         })
     }
 
