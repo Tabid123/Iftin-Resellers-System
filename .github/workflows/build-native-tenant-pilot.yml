@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 232037f4252ab0ca7aba0adfed2dfc5fd13fba4a
+          ref: 0cfe1f3a7d226e519fc658c7bdc71b41d8a259c1
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -45,7 +45,7 @@ jobs:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - name: Package the tenant storefront
         env:
-          TENANT_SLUG: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}
+          TENANT_SLUG: ${{ inputs.tenant_slug || ((github.event.head_commit.message == 'Build Kaafiye Market native pilot' || github.event.head_commit.message == 'Build Kaafiye V4 preview') && 'kaafiye-market') || 'ayaan' }}
           PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
           PILOT_PLAY_PACKAGE_ID: ${{ inputs.play_package_id }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -56,6 +56,11 @@ jobs:
             sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
           fi
           node tenant-android/prepare-pilot-assets.mjs
+      - name: Separate V4 test install
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Build Kaafiye V4 preview'
+        run: |
+          echo 'PILOT_APP_ID=com.iftin.tenant.kaafiye_market.preview4' >> "$GITHUB_ENV"
+          echo 'PILOT_APP_NAME=Kaafiye V4' >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -64,11 +69,11 @@ jobs:
         run: bash android-app/gradlew -p tenant-android :app:assembleRelease :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}-native-pilot
+          name: ${{ inputs.tenant_slug || ((github.event.head_commit.message == 'Build Kaafiye Market native pilot' || github.event.head_commit.message == 'Build Kaafiye V4 preview') && 'kaafiye-market') || 'ayaan' }}-native-pilot
           path: tenant-android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug || (github.event.head_commit.message == 'Build Kaafiye Market native pilot' && 'kaafiye-market') || 'ayaan' }}-native-pilot-aab
+          name: ${{ inputs.tenant_slug || ((github.event.head_commit.message == 'Build Kaafiye Market native pilot' || github.event.head_commit.message == 'Build Kaafiye V4 preview') && 'kaafiye-market') || 'ayaan' }}-native-pilot-aab
           path: tenant-android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
