@@ -9,8 +9,8 @@ on:
         default: ayaan
         type: string
       splash_color:
-        description: 'Splash background hex color (e.g. #4A148C)'
-        default: '#FFFFFF'
+        description: 'Splash background (blank uses tenant primary) (e.g. #4A148C)'
+        default: ''
         type: string
       play_package_id:
         description: 'Optional Play Store package ID for Qiimey App'
@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 34eaea0564cd3582ef8c003b2da5fc1f6def87fe
+          ref: e5ab8b904dc1b57b343b77d587012fb1125aa6a5
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
