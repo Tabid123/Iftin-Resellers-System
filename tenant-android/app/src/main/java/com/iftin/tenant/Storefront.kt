@@ -78,6 +78,7 @@ import java.util.Locale
 @Composable
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject) {
     val tenant = catalog.getJSONObject("tenant")
+    val preview4 = androidx.compose.ui.platform.LocalContext.current.packageName == "com.iftin.tenant.kaafiye_market.preview4"
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val headerContent = themeColor(tenant.optString("accent_color"), tenantBarContentColor(primary))
     val name = tenant.getString("name")
@@ -165,12 +166,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     offline = true
                 }
             }
-            StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
+            StorefrontNavigation(tab, primary, headerContent, preview4 || tenant.optString("slug") == "kaafiye-market", ::selectTab)
         }
         return
     }
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
-    val titleTint = if (grid || (tenant.optString("slug") == "kaafiye-market" && tab == 0 && purchase == null && !offline && !offlineSetup)) Color.White else headerContent
+    val titleTint = if (preview4 || grid || (tenant.optString("slug") == "kaafiye-market" && tab == 0 && purchase == null && !offline && !offlineSetup)) Color.White else headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
@@ -194,7 +195,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         showPackages -> category?.optString("category_name") ?: providerName
                         provider != null -> "$name - $providerName"
                         offline || offlineSetup -> "Offline Mode"
-                        else -> name
+                        else -> if (preview4) "$name  •  V4" else name
                     },
                     color = titleTint,
                     fontSize = if (tab in 1..3) 18.sp else if (providerId == null) 20.sp else 16.sp,
@@ -346,7 +347,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, preview4 || tenant.optString("slug") == "kaafiye-market", ::selectTab)
     }
 }
 
