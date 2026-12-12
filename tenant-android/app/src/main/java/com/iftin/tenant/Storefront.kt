@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -78,11 +79,24 @@ import java.util.Locale
 @Composable
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject) {
     val tenant = catalog.getJSONObject("tenant")
-    val preview4 = androidx.compose.ui.platform.LocalContext.current.packageName == "com.iftin.tenant.kaafiye_market.preview4"
+
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
     val headerContent = themeColor(tenant.optString("accent_color"), tenantBarContentColor(primary))
     val name = tenant.getString("name")
     val context = LocalContext.current
+    var online by remember { mutableStateOf(connectedNow(context)) }
+    LaunchedEffect(context) {
+        while (true) {
+            online = connectedNow(context)
+            delay(1500)
+        }
+    }
+    val tenantId = tenant.getString("id")
+    val contacts by produceState(JSONObject(), tenantId, online) {
+        value = withContext(Dispatchers.IO) { runCatching { loadSupportContacts(tenantId) }.getOrDefault(JSONObject()) }
+    }
+    var assistant by remember { mutableStateOf(false) }
+    var support by remember { mutableStateOf(false) }
     val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = isHargeisa
@@ -166,12 +180,16 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     offline = true
                 }
             }
-            StorefrontNavigation(tab, primary, headerContent, preview4 || tenant.optString("slug") == "kaafiye-market", ::selectTab)
+            StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
         }
         return
     }
+    val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
+    if (home && assistant) AssistantBox(tenant,online) { assistant=false }
+    LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
+    BackHandler(home && support) { support=false }
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
-    val titleTint = if (preview4 || grid || (tenant.optString("slug") == "kaafiye-market" && tab == 0 && purchase == null && !offline && !offlineSetup)) Color.White else headerContent
+    val titleTint = if (grid || tenant.optString("slug") == "kaafiye-market") Color.White else headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
@@ -195,7 +213,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         showPackages -> category?.optString("category_name") ?: providerName
                         provider != null -> "$name - $providerName"
                         offline || offlineSetup -> "Offline Mode"
-                        else -> if (preview4) "$name  •  V4" else name
+                        else -> name
                     },
                     color = titleTint,
                     fontSize = if (tab in 1..3) 18.sp else if (providerId == null) 20.sp else 16.sp,
@@ -204,8 +222,16 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 if (tab == 3) Text("Verified Account", color = headerContent.copy(alpha = .70f), fontSize = 14.sp)
                 if (showPackages && category != null) Text(providerName, color = titleTint.copy(alpha = .8f), fontSize = 14.sp)
             }
-            if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp))
+            if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp)) 
+                if (home) {
+                    HelpButton(tenant,primary,contacts,false,{},callOnly=true)
+                    Spacer(Modifier.width(10.dp))
+                    IconButton(onClick = { assistant=true },modifier=Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.SmartToy,"Kaaliyaha AI",tint=Color.White)
+                    }
+                }
         }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         screenStates.SaveableStateProvider(screenKey) {
             val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
             val featuredIndex = packages.indexOfFirst { it.optString("id") == featuredId }
@@ -216,8 +242,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(if (grid) 0.dp else 16.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(if (grid) 0.dp else 16.dp).let { if (home) PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=90.dp) else it },
                 verticalArrangement = Arrangement.spacedBy(if (grid) 10.dp else 16.dp)
             ) {
                 if (purchase != null) {
@@ -247,10 +273,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                     val shape = RoundedCornerShape(if (provider == null) 16.dp else 8.dp)
                                     val color = if (provider == null) providerColor(label, border = true) else brand
                                     Column(
-                                        Modifier.weight(1f).height(if (provider == null) 100.dp else 112.dp)
+                                        Modifier.weight(1f).offlineEffect(home && !online && item != null, home && !online && item == null).height(if (provider == null) 100.dp else 112.dp)
                                             .clip(shape).background(if (item == null) primary else Color.White)
                                             .border(if (provider == null) 2.dp else 1.dp, if (item == null) primary else color, shape)
-                                            .clickable {
+                                            .clickable(enabled = !home || online || item == null) {
                                                 when {
                                                     item == null -> offlineSetup = true
                                                     provider == null -> selectProvider(item.getString("id"))
@@ -288,7 +314,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         }
                     }
                     if (provider == null && !offline) {
-                        item {
+                        if (online && catalog.optBoolean("shopEnabled",false)) item {
                             HomeLink(Icons.Outlined.ShoppingBag, "Dukaanka", "Alaab tayo leh ka iibso halkan", "Booqo →", primary) {
                                 val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/shop")
                                 shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
@@ -301,7 +327,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                 Text(if (useAvailablePackages) "Xirmooyinka la heli karo" else "Xirmooyinka ugu Caansan", fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.height(12.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.offlineEffect(!online,false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (popular.isEmpty()) {
                                     Surface(shape = RoundedCornerShape(12.dp), color = Color.White,
                                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE7E2EC))) {
@@ -310,6 +336,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                 }
                                 popular.forEach { featured ->
                                     PopularPackageRow(featured, providers, primary, usesShillings) {
+                                    if (!online) return@PopularPackageRow
                                         featuredId = featured.optString("package_id")
                                         categoryId = null
                                         selectProvider(featured.optString("provider_id"))
@@ -346,8 +373,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     }
                 }
             }
+        } 
+            if (home) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                HelpButton(tenant,primary,contacts,support,{support=!support})
+            }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, preview4 || tenant.optString("slug") == "kaafiye-market", ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
     }
 }
 
@@ -411,7 +442,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         loading = true
         failed = false
         try {
-            methods = withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
+            methods = if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") && (!kaafiye || it.optString("provider_name").trim().equals("Zaad",true)) } else withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
         } catch (_: java.io.IOException) {
             if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
         } catch (_: org.json.JSONException) {
@@ -428,6 +459,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     val selected = methods.firstOrNull { it.optString("id") == methodId && (!offline || !it.optBoolean("is_waafipay")) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loading) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
+        if (kaafiye && offline) Text("Offline Mode • ZAAD oo keliya. Xirmada iyo lambarrada waa in horay loo diiwaangeliyey.", fontSize=13.sp)
         if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
         if (!loading && !failed) methods.forEach { method ->
             val id = method.optString("id")
@@ -457,7 +489,12 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             (!kaafiye || sender.startsWith("6"))
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
             else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
-        val canContinue = validSender && validReceiver
+        val canContinue = validSender && validReceiver 
+                val savedPair = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
+                val localKey = offlineKey(tenant,sender)
+                val pair = receiver + ":" + pack.getString("id")
+                var registered by remember(pair,localKey) { mutableStateOf(savedPair.getString(localKey,null)==pair) }
+                val offlineKaafiye = offline && kaafiye
         val receiverFocus = remember { FocusRequester() }
         val close: () -> Unit = {
             if (!busy) {
@@ -476,7 +513,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             if (isHargeisa && !kaafiye) throw java.io.IOException("Habka lacag-bixinta tenant-kan weli lama xaqiijin.")
                             val receipt = if (kaafiye) {
                                 val dial = withContext(Dispatchers.IO) {
-                                    if (offline) throw java.io.IOException("Internet-ka ku xir si aad dalabka u bilowdo.")
+                                        if (offline) {
+                                            if (!registered || savedPair.getString(localKey,null)!=pair) throw java.io.IOException("Hubi diiwaangelinta Offline Mode.")
+                                            val amount=pack.optString("selling_price").toBigDecimalOrNull()?.stripTrailingZeros()
+                                            if (amount == null || amount.signum() <= 0 || amount.scale()>0) throw java.io.IOException("Qiimaha xirmada hubi.")
+                                            val code=buildNativeDial(selected,amount)
+                                            if (!Regex("""\*220\*[0-9]{4,12}\*[0-9]+#""").matches(code)) throw java.io.IOException("Koodhka ZAAD lama helin.")
+                                            code
+                                        }
                                     else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver, signedInPhone)
                                 }
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
@@ -561,6 +605,25 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             if (isHargeisa && receiver.length >= 2 && !receiver.startsWith("65")) {
                                 Text("Fadlan geli lambar ku bilaabma 65", color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
+                        } 
+                        if (offlineKaafiye && review && !registered) {
+                            Text("Marka hore internet ku diiwaangeli xirmadan iyo labada lambar. Waxay beddelaysaa diiwaangelintii hore ee lambarka lacagta diraya. Lacag lagama jarayo.", fontSize=13.sp)
+                            Button(enabled=!busy,onClick={
+                                if (!connectedNow(context)) {
+                                    message="Internet ku xir si aad u diiwaangeliso marka ugu horreysa."
+                                } else {
+                                    busy=true
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) { registerOffline(context,tenant,providerId,pack,sender,receiver) }
+                                            registered=true
+                                            message="Waa la diiwaangeliyey. Hadda waad iibsan kartaa."
+                                        } catch (_: java.io.IOException) { message="Diiwaangelintu ma guuleysan. Mar kale isku day." }
+                                        catch (_: org.json.JSONException) { message="Xogta xirmada hubi." }
+                                        finally { busy=false }
+                                    }
+                                }
+                            }) { Text("Diiwaangeli Offline") }
                         }
                         if (message.isNotBlank()) Text(message, fontSize = 14.sp)
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 10.dp),
@@ -569,7 +632,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp)) {
                                 Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
                             }
-                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
+                            Button(onClick = proceed, enabled = canContinue && !busy && (!review || !offlineKaafiye || registered), shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else themeColor(tenant.optString("primary_color"), brand),
                                     disabledContainerColor = themeColor(tenant.optString("primary_color"), brand), disabledContentColor = Color.White, contentColor = Color.White)) {
                                 Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",

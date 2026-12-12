@@ -13,7 +13,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9
         minSdk = 23
         targetSdk = 34
-        versionName = if (applicationId == "com.iftin.tenant.kaafiye_market.preview4") "0.9.4" else "0.9"
+        versionName = "0.9.5"
     }
 
     sourceSets["main"].assets.srcDir(project.layout.buildDirectory.dir("storefront-assets"))

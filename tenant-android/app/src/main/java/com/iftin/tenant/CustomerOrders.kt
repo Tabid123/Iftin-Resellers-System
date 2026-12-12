@@ -93,7 +93,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             val ids = orders.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
                 runCatching { UUID.fromString(row.optString("id")).toString() }.getOrNull()
             }.take(50)
-            if (ids.isNotEmpty()) {
+            if (ids.isNotEmpty() && connectedNow(context)) {
                 val fresh = withContext(Dispatchers.IO) {
                     try { fetchNativeOrderStatuses(context, tenant, sender, ids) }
                     catch (_: java.io.IOException) { emptyMap() }
@@ -574,7 +574,7 @@ private fun AyaanOfflineForm(
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth().clip(noticeShape).background(blue.copy(alpha = .05f))
             .border(1.dp, blue.copy(alpha = .15f), noticeShape).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah.",
+            Text(if (kaafiye) "Geli ZAAD (63) iyo Somtel (65). Markii ugu horreysa dooro xirmada oo internet ku diiwaangeli." else "Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah.",
                 textAlign = TextAlign.Center, color = AyaanInk, fontSize = 14.sp, lineHeight = 21.sp)
             Text("🎉 Mahadsanid!", fontSize = 17.sp, color = AyaanInk)
         }
@@ -582,7 +582,7 @@ private fun AyaanOfflineForm(
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue)
             OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue)
-            val ready = validPilotPhone(sender, kaafiye) && validPilotPhone(receiver, kaafiye)
+            val ready = validPilotPhone(sender, kaafiye) && validPilotPhone(receiver, kaafiye) && (!kaafiye || (sender.startsWith("63") && receiver.startsWith("65")))
             val buttonShape = RoundedCornerShape(12.dp)
             Button(onClick = onContinue, enabled = ready, shape = buttonShape,
                 modifier = Modifier.fillMaxWidth().height(50.dp).clip(buttonShape)

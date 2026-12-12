@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             while (isActive) {
                                 val tenant = catalog?.optJSONObject("tenant")?.optString("id").orEmpty()
-                                if (tenant.isNotEmpty()) withContext(Dispatchers.IO) {
+                                if (tenant.isNotEmpty() && connectedNow(this@MainActivity)) withContext(Dispatchers.IO) {
                                     try {
                                         syncNativeOffline(this@MainActivity, tenant)
                                     } catch (_: IOException) {
@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             while (isActive) {
                                 val current = catalog ?: break
+                                if (!connectedNow(this@MainActivity)) { delay(2000); continue }
                                 val updated = withContext(Dispatchers.IO) {
                                     try {
                                         refresh(current, activeProvider)
@@ -173,6 +174,12 @@ class MainActivity : ComponentActivity() {
         val updated = JSONObject(current.toString())
 
         if (activeProvider == null) {
+            val tid = tenant.getString("id")
+            val shop = runCatching {
+                loadTenantRows(tid, "shop", "tenant_shop_features?select=enabled&tenant_id=eq.$tid&limit=1")
+                    .optJSONObject(0)?.optBoolean("enabled") == true
+            }.getOrDefault(false)
+            updated.put("shopEnabled", shop)
             run {
                 val featured = try {
                     rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
@@ -235,6 +242,7 @@ class MainActivity : ComponentActivity() {
     private fun loadTenantRows(tenantId: String, resource: String, path: String): JSONArray {
         val cache = getPreferences(MODE_PRIVATE)
         val key = "$resource:$tenantId"
+        if (!connectedNow(this)) return JSONArray(cache.getString(key,"[]") ?: "[]")
         val endpoint = apiSettings.getString("url").trimEnd('/')
         val connection = URL("$endpoint/rest/v1/$path")
             .openConnection() as HttpURLConnection
@@ -251,6 +259,7 @@ class MainActivity : ComponentActivity() {
             cache.edit().putString(key, rows.toString()).apply()
             return rows
         } catch (error: IOException) {
+            if (resource == "shop") throw error
             return JSONArray(cache.getString(key, null) ?: throw error)
         } finally {
             connection.disconnect()
