@@ -211,6 +211,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         purchaseId = null
         offlinePurchaseId = null
         offline = true
+        NativeVoicePrompts.play(context, "offline")
         selectProvider(id)
         offlineSetup = false
     }
@@ -223,7 +224,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         return
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
-    if (home && assistant) AssistantBox(tenant,online) { assistant=false }
+    if (home && assistant) AssistantBox(tenant, online, primary, contacts) { assistant=false }
     LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
     BackHandler(home && support) { support=false }
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
