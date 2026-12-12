@@ -101,3 +101,19 @@ await writeFile(resourceValues + '/tenant_splash.xml',
 // Android 12 masks the system splash icon. Fit the logo inside its safe area.
 execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center',
   '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
+
+const edahab = snapshot.paymentProviders.find(p => p.provider_name.trim().toLowerCase() === 'edahab');
+if (edahab && slug === 'kaafiye-market') {
+  const dest = output + '/payment-logos/edahab-native.png';
+  const src = edahab.provider_logo || '';
+  if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
+    await cp('public' + src, dest);
+  } else {
+    const remote = new URL(src);
+    if (remote.origin !== new URL(url).origin || !remote.pathname.startsWith('/storage/v1/object/public/provider-logos/')) throw Error('Invalid payment logo');
+    const response = await fetch(remote, { redirect: 'error' });
+    if (!response.ok) throw Error('Missing eDahab image');
+    await writeFile(dest, new Uint8Array(await response.arrayBuffer()));
+  }
+  execFileSync('identify', [dest]);
+}

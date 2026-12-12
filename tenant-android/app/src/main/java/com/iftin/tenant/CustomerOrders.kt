@@ -327,11 +327,18 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
         val screenHeight = maxHeight
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = screenHeight)
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = 20.dp, vertical = if (compact) 6.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            if (!compact) {
+            if (compact) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StorefrontImage(logo, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), fallback = "tenant-login-logo.png", crop = true)
+                    Text(name.uppercase(Locale.ROOT), color = blue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("Internet aad ku kalsoon tahay", color = ink, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+            } else {
                 val logoShape = RoundedCornerShape(30.dp)
                 Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
                     StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", crop = true)
@@ -348,8 +355,8 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                 Spacer(Modifier.height(22.dp))
             }
             content()
-            if (!compact) {
-                Spacer(Modifier.height(28.dp))
+            run {
+                Spacer(Modifier.height(if (compact) 4.dp else 28.dp))
                 TextButton(onClick = { openLink("https://iftindigital.com") }) {
                     Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
                 }

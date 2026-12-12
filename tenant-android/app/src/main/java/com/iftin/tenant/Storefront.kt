@@ -435,7 +435,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             if (isHargeisa && !kaafiye) throw java.io.IOException("Habka lacag-bixinta tenant-kan weli lama xaqiijin.")
                             val receipt = if (kaafiye) {
                                 val dial = withContext(Dispatchers.IO) {
-                                    if (offline) throw java.io.IOException("Internet-ka ku xir si aad dalabka ZAAD u bilowdo.")
+                                    if (offline) throw java.io.IOException("Internet-ka ku xir si aad dalabka u bilowdo.")
                                     else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver, signedInPhone)
                                 }
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
@@ -457,7 +457,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         } catch (_: android.content.ActivityNotFoundException) {
                             message = "Dialer-ka telefoonka lama helin."
                         } catch (e: java.io.IOException) {
-                            message = e.message ?: "Xaaladda lacagta lama xaqiijin."
+                            message = if (kaafiye) "Lacag-bixinta lama bilaabin. Hubi internet-ka, lambarrada iyo qiimaha xirmada." else e.message ?: "Xaaladda lacagta lama xaqiijin."
                         } catch (_: org.json.JSONException) {
                             message = "Xaaladda lacagta lama xaqiijin."
                         } finally { busy = false }
@@ -503,14 +503,17 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             CheckoutPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
                                 { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
                                 KeyboardActions(onNext = { receiverFocus.requestFocus() }))
+                            if (sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
+                                Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
+                            }
                             val receiverExample = if (isAdsl) "1XXXXXX" else if (isHargeisa) "65XXXXXXX" else "XXXXXXXXX"
                             CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus))
-                        }
-                        if (!review && sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
-                            Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
+                            if (isHargeisa && receiver.length >= 2 && !receiver.startsWith("65")) {
+                                Text("Fadlan geli lambar ku bilaabma 65", color = Color(0xFFDC2626), fontSize = 12.sp)
+                            }
                         }
                         if (message.isNotBlank()) Text(message, fontSize = 14.sp)
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 16.dp),
@@ -576,6 +579,7 @@ private fun CheckoutNumber(label: String, phone: String, primary: Color) {
 }
 
 private fun paymentLogo(name: String): String? = when {
+    name.trim().equals("eDahab", true) -> "payment-logos/edahab-native.png"
     name.contains("EVC", ignoreCase = true) -> "payment-logos/evc.png"
     name.contains("Jeeb", ignoreCase = true) -> "payment-logos/jeeb.jpg"
     name.contains("Zaad", ignoreCase = true) -> "payment-logos/zaad.webp"

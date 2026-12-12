@@ -37,9 +37,14 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
         val body = JSONObject().put("p_package", id).put("p_payment", payment.getString("id"))
             .put("p_sender", sender).put("p_receiver", receiver)
             .put("p_customer", kaafiyeCustomer).put("p_price", price)
-        val dial = org.json.JSONTokener(request("rpc/start_kaafiye_zaad_checkout", body)).nextValue()
-        if (dial !is String || !Regex("""\*220\*[0-9]+\*[0-9]+#""").matches(dial)) {
-            throw IOException("Koodhka ZAAD lama helin.")
+        val (rpc, code) = when (payment.getString("provider_name").trim().lowercase()) {
+            "edahab" -> "start_kaafiye_edahab_checkout" to "770"
+            "zaad" -> "start_kaafiye_zaad_checkout" to "220"
+            else -> throw IOException("Habka lacag-bixinta lama helin.")
+        }
+        val dial = org.json.JSONTokener(request("rpc/$rpc", body)).nextValue()
+        if (dial !is String || !Regex("""\*$code\*[0-9]{4,12}\*$price#""").matches(dial)) {
+            throw IOException("Koodhka lacag-bixinta lama helin.")
         }
         return dial
     }
