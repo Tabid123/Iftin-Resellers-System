@@ -124,6 +124,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var purchaseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var offlinePurchaseId by remember { mutableStateOf<String?>(null) }
     val provider = providers.firstOrNull { it.optString("id") == providerId }
     val providerName = provider?.optString("provider_name").orEmpty()
     val brand = providerColor(providerName)
@@ -144,10 +145,21 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     LaunchedEffect(featuredPackage) {
         if (featuredPackage != null) categoryId = featuredPackage.optString("category_id").takeUnless { it.isBlank() || featuredPackage.isNull("category_id") }
     }
-    val purchase = packages.firstOrNull { it.optString("id") == purchaseId }
+    val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId }
+    val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId } else null
+    fun choosePackage(pack: JSONObject) {
+        if (offline) {
+            purchaseId = null
+            offlinePurchaseId = pack.getString("id")
+        } else {
+            offlinePurchaseId = null
+            purchaseId = pack.getString("id")
+        }
+    }
 
     fun back() {
         when {
+            offlinePurchaseId != null -> offlinePurchaseId = null
             purchaseId != null -> purchaseId = null
             offlineSetup -> offlineSetup = false
             tab != 0 -> tab = 0
@@ -161,8 +173,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
     }
 
-    BackHandler(purchaseId != null || providerId != null || offline || offlineSetup || tab != 0) { back() }
+    BackHandler(offlinePurchaseId != null || purchaseId != null || providerId != null || offline || offlineSetup || tab != 0) { back() }
     fun selectTab(next: Int) {
+        offlinePurchaseId = null
         tab = next
         offlineSetup = false
         if (next == 0) {
@@ -196,6 +209,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         featuredId = null
         categoryId = null
         purchaseId = null
+        offlinePurchaseId = null
         offline = true
         selectProvider(id)
         offlineSetup = false
@@ -215,7 +229,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
     val titleTint = if (grid || tenant.optString("slug") == "kaafiye-market") Color.White else headerContent
     val screenStates = rememberSaveableStateHolder()
-    val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
+    val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
+    if (offlinePurchase != null) {
+        key(offlinePurchaseId) {
+            OfflinePurchaseDialog(catalog, offlinePurchase, providerId.orEmpty(), brand, usesShillings) { offlinePurchaseId = null }
+        }
+    }
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
         Row(
             Modifier.fillMaxWidth().background(if (grid) Color(0xFFFFCC33) else primary)
@@ -271,7 +290,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 verticalArrangement = Arrangement.spacedBy(if (grid) 10.dp else 16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, offline, signedInPhone, usesShillings) { purchaseId = null } } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, false, signedInPhone, usesShillings) { purchaseId = null } } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
@@ -378,7 +397,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary) { purchaseId = pack.getString("id") } }
+                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -392,7 +411,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
                     items(packages, key = { it.getString("id") }) { pack -> Box(Modifier.then(if (pack.optString("id") == featuredId) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
-                            PackageCard(pack, brand, usesShillings) { purchaseId = pack.getString("id") }
+                            PackageCard(pack, brand, usesShillings) { choosePackage(pack) }
                         } }
                     }
                 }
@@ -463,6 +482,89 @@ private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, 
             ) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                 Text(label, color = tint, fontSize = 11.sp, fontWeight = if (index == tab) FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, usesShillings: Boolean, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val tenant = catalog.getJSONObject("tenant")
+    val tenantId = tenant.getString("id")
+    val isHargeisa = usesHargeisaMarket(tenant)
+    val sender = offlineNumber(context, tenantId, "sender")
+    val receiver = offlineNumber(context, tenantId, "receiver")
+    val method = catalog.optJSONArray("paymentProviders").rows().firstOrNull {
+        !it.optBoolean("is_waafipay") && paymentSenderPrefixes(it).any { prefix -> sender.startsWith(prefix) }
+    }
+    val network = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
+    val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
+    val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1") else
+        receiver.length == 9 && receiver.all { it in '0'..'9' } && offlineReceiverNetwork(receiver,isHargeisa)?.equals(network,true) == true
+    val price = pack.optString("selling_price").toBigDecimalOrNull()
+    val error = when {
+        sender.length != 9 || sender.any { it !in '0'..'9' } || !validReceiver -> "Hubi lambarrada kaydsan. Isticmaal Badal Lambarka."
+        method == null -> "Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka."
+        price == null || price.signum() <= 0 || (isHargeisa && price.stripTrailingZeros().scale() > 0) -> "Hubi qiimaha xirmada."
+        else -> null
+    }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val close: () -> Unit = { if (!busy) onClose() }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
+                shape = RoundedCornerShape(16.dp), color = Color.White
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("XAQIIJIN IIBSI", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    PackageCard(pack, brand, usesShillings, checkoutSummary = true)
+                    CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand)
+                    CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand)
+                    val amount = pack.optDouble("selling_price")
+                    val displayPrice = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
+                        else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
+                    Text("Ma hubtaa inaad $displayPrice ka dirtid $sender?",
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFDC2626)).padding(12.dp),
+                        color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (error != null) Text(error, color = Color(0xFFDC2626), fontSize = 14.sp)
+                    if (message.isNotBlank()) Text(message, color = Color(0xFFDC2626), fontSize = 14.sp)
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val shape = RoundedCornerShape(6.dp)
+                        OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(42.dp)) {
+                            Text("MAYA", fontWeight = FontWeight.Bold)
+                        }
+                        Button(enabled = error == null && !busy, shape = shape, contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
+                            onClick = {
+                                if (!busy && method != null && price != null && error == null) {
+                                    busy = true
+                                    message = ""
+                                    scope.launch {
+                                        try {
+                                            if (sender != offlineNumber(context, tenantId, "sender") || receiver != offlineNumber(context, tenantId, "receiver"))
+                                                throw java.io.IOException("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka.")
+                                            val dial = buildNativeDial(method, price)
+                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
+                                            onClose()
+                                        } catch (_: android.content.ActivityNotFoundException) {
+                                            message = "Dialer-ka telefoonka lama helin."
+                                        } catch (e: java.io.IOException) {
+                                            message = e.message ?: "Habka lacag-bixinta lama helin."
+                                        } catch (_: org.json.JSONException) {
+                                            message = "Hubi xogta lacag-bixinta."
+                                        } finally { busy = false }
+                                    }
+                                }
+                            }) {
+                            Text(if (busy) "Sug…" else "HAA IIBSO", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }
