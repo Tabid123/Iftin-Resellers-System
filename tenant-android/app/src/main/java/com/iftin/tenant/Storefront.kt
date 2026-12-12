@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.History
@@ -164,7 +165,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     offline = true
                 }
             }
-            StorefrontNavigation(tab, primary, headerContent, ::selectTab)
+            StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
         }
         return
     }
@@ -345,7 +346,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
     }
 }
 
@@ -360,7 +361,27 @@ private fun tenantBarContentColor(primary: Color): Color =
     if (primary.luminance() > .179f) Color.Black else Color.White
 
 @Composable
-private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, onSelect: (Int) -> Unit) {
+private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, whiteBar: Boolean, onSelect: (Int) -> Unit) {
+    if (whiteBar) {
+        val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+        Row(Modifier.fillMaxWidth().shadow(10.dp, shape).background(Color.White, shape)
+            .padding(horizontal = 4.dp, vertical = 6.dp)) {
+            StorefrontTabs.forEachIndexed { index, (label, icon) ->
+                val active = tab == index
+                val tint = if (active) primary else Color(0xFF45464D)
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { onSelect(index) }.padding(vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(62.dp, 32.dp).background(if (active) Color(0xFFF1E5FF) else Color.Transparent,
+                        RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+                        Icon(if (active && index == 0) Icons.Filled.Home else icon, null, Modifier.size(23.dp), tint = tint)
+                    }
+                    Text(label, color = tint, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
+                }
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().background(primary).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
         StorefrontTabs.forEachIndexed { index, (label, icon) ->
             val tint = contentColor

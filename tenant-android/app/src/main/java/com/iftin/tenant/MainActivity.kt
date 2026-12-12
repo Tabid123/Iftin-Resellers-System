@@ -100,11 +100,12 @@ class MainActivity : ComponentActivity() {
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
                         SideEffect {
                             window.statusBarColor = barColor.toArgb()
-                            window.navigationBarColor = barColor.toArgb()
+                            val whiteNavigation = tenant.optString("slug") == "kaafiye-market"
+                                window.navigationBarColor = if (whiteNavigation) Color.White.toArgb() else barColor.toArgb()
                             val darkIcons = barColor.luminance() > .179f
                             WindowCompat.getInsetsController(window, window.decorView).apply {
                                 isAppearanceLightStatusBars = darkIcons
-                                isAppearanceLightNavigationBars = darkIcons
+                                isAppearanceLightNavigationBars = whiteNavigation || darkIcons
                             }
                         }
                         val tenantId = tenant.getString("id")
