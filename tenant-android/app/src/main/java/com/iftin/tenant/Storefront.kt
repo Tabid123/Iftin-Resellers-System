@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
@@ -531,8 +533,8 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                     Text("Ma hubtaa inaad $displayPrice ka dirtid $sender?",
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFDC2626)).padding(12.dp),
                         color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    if (error != null) Text(error, color = Color(0xFFDC2626), fontSize = 14.sp)
-                    if (message.isNotBlank()) Text(message, color = Color(0xFFDC2626), fontSize = 14.sp)
+                    if (error != null) TenantNotice(error, Color(0xFFB91C1C))
+                    if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val shape = RoundedCornerShape(6.dp)
                         OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(42.dp)) {
@@ -615,23 +617,26 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     }
     if (!offline) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loading) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
-        if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
+        if (failed) TenantFeedback(Icons.Outlined.WifiOff, "Hababka lacag-bixinta lama helin", "Hubi internet-kaaga oo mar kale isku day.", brand, "Dib u isku day") { retry++ }
         if (!loading && !failed) methods.forEach { method ->
             val id = method.optString("id")
             val name = method.optString("provider_name")
             val shape = RoundedCornerShape(16.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(Color.White)
+                    .border(1.dp, if (id == methodId) brand else Color(0xFFE5E7EB), shape)
                     .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { message = ""; methodId = id }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
                 Text(name, Modifier.weight(1f).padding(horizontal = 16.dp), fontWeight = FontWeight.SemiBold)
-                Box(Modifier.size(32.dp).border(2.dp, if (id == methodId) brand else Color.Gray, CircleShape))
+                Box(Modifier.size(24.dp).border(2.dp, if (id == methodId) brand else Color(0xFFD1D5DB), CircleShape), contentAlignment = Alignment.Center) {
+                    if (id == methodId) Box(Modifier.size(12.dp).background(brand, CircleShape))
+                }
             }
         }
-        if (!loading && !failed && methods.isEmpty()) Text("Tenant-kan hab lacag-bixin oo shidan ma leh.")
-        if (message.isNotBlank()) Text(message)
+        if (!loading && !failed && methods.isEmpty()) TenantFeedback(Icons.Outlined.Smartphone, "Hab lacag-bixin lama heli karo", "Weli tenant-kan hab lacag-bixin oo shidan ma leh.", brand, "Ku laabo xirmooyinka", onClose)
+        if (message.isNotBlank()) TenantNotice(message, brand)
     }
     if (offline && selected == null) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -765,7 +770,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Text("Fadlan geli lambar ku bilaabma 65", color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                         } 
-                        if (message.isNotBlank()) Text(message, fontSize = 14.sp)
+                        if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (review) 12.dp else 8.dp)) {
                             val shape = RoundedCornerShape(if (review) 6.dp else 9.dp)
@@ -977,6 +982,37 @@ internal fun themeColor(value: String, fallback: Color): Color {
 }
 
 @Composable
+internal fun TenantNotice(message: String, color: Color) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(color.copy(alpha = .07f))
+        .border(1.dp, color.copy(alpha = .18f), shape).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = color)
+        Text(message, Modifier.weight(1f), color = color, fontSize = 13.sp, lineHeight = 20.sp)
+    }
+}
+
+@Composable
+internal fun TenantFeedback(icon: ImageVector, title: String, description: String, primary: Color,
+    actionLabel: String? = null, action: (() -> Unit)? = null) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(56.dp).background(primary.copy(alpha = .10f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(28.dp), tint = primary)
+            }
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(description, fontSize = 13.sp, lineHeight = 20.sp, color = Color(0xFF64748B), textAlign = TextAlign.Center)
+            if (actionLabel != null && action != null) Button(onClick = action, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
+                Text(actionLabel, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -> org.json.JSONArray) {
     var rows by remember(tenantId) { mutableStateOf<List<JSONObject>?>(null) }
     var failed by remember(tenantId) { mutableStateOf(false) }
@@ -994,7 +1030,7 @@ private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val notifications = rows
         when {
-            failed -> TextButton(onClick = { attempt++ }) { Text("Dib u isku day") }
+            failed -> TenantFeedback(Icons.Outlined.WifiOff, "Fariimaha lama soo qaadi karin", "Hubi internet-kaaga oo mar kale isku day.", primary, "Dib u isku day") { attempt++ }
             notifications == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 48.dp).size(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             notifications.isEmpty() -> Column(
                 Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
@@ -1117,22 +1153,32 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
             StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
                 .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
                 fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 220)
-        if (error) Text("Ficilka lama furi karin.")
+        if (error) TenantNotice("Ficilka lama furi karin. Mar kale isku day.", Color(0xFFB91C1C))
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Ma hubtaa in aad tirtirayso account-ka?") },
-        text = { Text("Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?") },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        confirmButton = { TextButton(onClick = {
-            val offline = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
-            val edit = offline.edit()
-            offline.all.keys.filter { it.startsWith("$tenantId:") }.forEach { edit.remove(it) }
-            edit.apply()
-            confirmDelete = false
-            logout()
-        }) { Text("Delete Account") } }
-    )
+    if (confirmDelete) Dialog(onDismissRequest = { confirmDelete = false }) {
+        Surface(Modifier.fillMaxWidth().widthIn(max = 384.dp), shape = RoundedCornerShape(24.dp), color = Color.White) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Ma hubtaa in aad tirtirayso account-ka?", fontSize = 20.sp, lineHeight = 27.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = Color(0xFF202124))
+                Text("Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?", fontSize = 14.sp,
+                    lineHeight = 21.sp, textAlign = TextAlign.Center, color = Color(0xFF64748B))
+                Button(onClick = {
+                    val offline = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
+                    val edit = offline.edit()
+                    offline.all.keys.filter { it.startsWith("$tenantId:") }.forEach { edit.remove(it) }
+                    edit.apply()
+                    confirmDelete = false
+                    logout()
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White)) {
+                    Text("Delete Account", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = { confirmDelete = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
+            }
+        }
+    }
 }
 
 @Composable
