@@ -169,7 +169,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         return
     }
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
-    val titleTint = if (grid) Color.White else headerContent
+    val titleTint = if (grid || (tenant.optString("slug") == "kaafiye-market" && tab == 0 && purchase == null && !offline && !offlineSetup)) Color.White else headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchaseId != null).joinToString("|")
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
@@ -405,7 +405,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     var message by rememberSaveable { mutableStateOf("") }
     val selected = methods.firstOrNull { it.optString("id") == methodId && (!offline || !it.optBoolean("is_waafipay")) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (loading) CircularProgressIndicator()
+        if (loading) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
         if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
         if (!loading && !failed) methods.forEach { method ->
             val id = method.optString("id")
@@ -489,15 +489,15 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     }
                 }
         }
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(if (review) 16.dp else 12.dp), contentAlignment = Alignment.Center) {
-                val maxDialogHeight = maxHeight * .9f
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(if (review) 16.dp else 12.dp), contentAlignment = Alignment.Center) {
+                val maxDialogHeight = if (review) maxHeight * .9f else maxHeight
                 Surface(
                     modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
                     shape = RoundedCornerShape(16.dp), color = Color.White
                 ) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(if (review) 24.dp else 21.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = if (review) 24.dp else 21.dp, vertical = if (review || maxDialogHeight >= 380.dp) 24.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (review) 16.dp else if (maxDialogHeight < 380.dp) 12.dp else 20.dp)) {
                         Text(if (review) "XAQIIJIN IIBSI" else selected.optString("provider_name"),
                             Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                             fontWeight = if (review) FontWeight.Bold else FontWeight.SemiBold,
@@ -544,10 +544,10 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (review) 12.dp else 8.dp)) {
                             val shape = RoundedCornerShape(if (review) 6.dp else 9.dp)
-                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 34.dp)) {
+                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp)) {
                                 Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
                             }
-                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 34.dp),
+                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else themeColor(tenant.optString("primary_color"), brand),
                                     disabledContainerColor = themeColor(tenant.optString("primary_color"), brand), disabledContentColor = Color.White, contentColor = Color.White)) {
                                 Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",
@@ -564,18 +564,18 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
 @Composable
 private fun CheckoutPhoneField(label: String, phone: String, example: String, onChange: (String) -> Unit,
     imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val shape = RoundedCornerShape(8.dp)
-            Row(Modifier.height(34.dp).clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
+            Row(Modifier.height(46.dp).clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
                 .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StorefrontImage("", Modifier.size(21.dp, 14.dp), fallback = "somalia-flag-hq.png")
-                Text("+252", fontSize = 12.sp)
+                Text("+252", fontSize = 14.sp)
             }
             androidx.compose.foundation.text.BasicTextField(phone, onChange, modifier = Modifier.weight(1f).then(modifier)
-                .height(34.dp).shadow(2.dp, shape).background(Color.White, shape).border(1.dp, Color(0xFFE5E2E8), shape).padding(horizontal = 12.dp),
-                singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = Color(0xFF332A3F)),
+                .height(46.dp).shadow(2.dp, shape).background(Color.White, shape).border(1.dp, Color(0xFFE5E2E8), shape).padding(horizontal = 12.dp),
+                singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Color(0xFF332A3F)),
                 decorationBox = { field -> Box(contentAlignment = Alignment.CenterStart) {
                     if (phone.isEmpty()) Text(example, fontSize = 13.sp, color = Color.Gray)
                     field()
@@ -1006,6 +1006,27 @@ private fun KaafiyeOffer(pack: JSONObject, purple: Color, buy: () -> Unit) {
                 Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(10.dp), tint = purple)
                 Text(" 0 SMS", color = purple, fontSize = 10.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun PaymentSkeleton(count: Int) {
+    val pulse = remember { androidx.compose.animation.core.Animatable(.45f) }
+    LaunchedEffect(pulse) {
+        pulse.animateTo(1f, androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween<Float>(750),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse))
+    }
+    val fill = Color(0xFFE3DFEA).copy(alpha = pulse.value)
+    repeat(count) {
+        Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(64.dp, 48.dp).background(fill, RoundedCornerShape(9.dp)))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.size(if (it % 2 == 0) 78.dp else 54.dp, 15.dp).background(fill, RoundedCornerShape(6.dp)))
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(24.dp).border(2.dp, fill, androidx.compose.foundation.shape.CircleShape))
         }
     }
 }
