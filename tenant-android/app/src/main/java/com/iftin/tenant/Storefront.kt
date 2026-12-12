@@ -271,7 +271,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 verticalArrangement = Arrangement.spacedBy(if (grid) 10.dp else 16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, offline, signedInPhone, usesShillings) } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, offline, signedInPhone, usesShillings) { purchaseId = null } } }
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications) }
                 } else if (tab == 3) {
@@ -469,34 +469,48 @@ private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, 
 }
 
 @Composable
-private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean, signedInPhone: String, usesShillings: Boolean) {
+private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: String, brand: Color, loadPayments: (JSONObject) -> org.json.JSONArray, offline: Boolean, signedInPhone: String, usesShillings: Boolean, onClose: () -> Unit) {
     val tenant = catalog.getJSONObject("tenant")
     val isHargeisa = usesHargeisaMarket(tenant)
-    var methods by remember(tenant, offline) { mutableStateOf(emptyList<JSONObject>()) }
-    var loading by remember(tenant, offline) { mutableStateOf(true) }
+    val context = LocalContext.current
+    val cachedPayments = catalog.optJSONArray("paymentProviders")
+    val offlineSender = if (offline) offlineNumber(context, tenant.getString("id"), "sender") else ""
+    val cachedOfflineMethods = remember(cachedPayments?.toString(), offline) {
+        if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") } else emptyList()
+    }
+    var methods by remember(tenant, offline, cachedPayments?.toString()) { mutableStateOf(cachedOfflineMethods) }
+    var loading by remember(tenant, offline) { mutableStateOf(!offline) }
     var failed by remember(tenant, offline) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    val cachedPayments = catalog.optJSONArray("paymentProviders")
     LaunchedEffect(tenant.getString("id"), offline, retry, if (offline) cachedPayments?.toString() else null) {
+        if (offline) {
+            methods = cachedOfflineMethods
+            loading = false
+            failed = false
+            return@LaunchedEffect
+        }
         loading = true
         failed = false
         try {
-            methods = if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") } else withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
+            methods = withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
         } catch (_: java.io.IOException) {
-            if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
+            failed = true
         } catch (_: org.json.JSONException) {
-            if (offline) methods = catalog.optJSONArray("paymentProviders").rows() else failed = true
+            failed = true
         } finally {
             loading = false
         }
     }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
-    val selected = methods.firstOrNull { it.optString("id") == methodId && (!offline || !it.optBoolean("is_waafipay")) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val selected = if (offline) {
+        methods.firstOrNull { method -> paymentSenderPrefixes(method).any { prefix -> offlineSender.startsWith(prefix) } }
+    } else {
+        methods.firstOrNull { it.optString("id") == methodId }
+    }
+    if (!offline) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (loading) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
         if (failed) TextButton(onClick = { retry++ }) { Text("Dib u soo qaado hababka lacag-bixinta") }
         if (!loading && !failed) methods.forEach { method ->
@@ -516,10 +530,16 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         if (!loading && !failed && methods.isEmpty()) Text("Tenant-kan hab lacag-bixin oo shidan ma leh.")
         if (message.isNotBlank()) Text(message)
     }
+    if (offline && selected == null) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka.", color = Color(0xFFDC2626), fontSize = 14.sp)
+            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Ku laabo xirmooyinka") }
+        }
+    }
     if (selected != null) {
-        var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "sender") else if (isHargeisa) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
+        var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineSender else if (isHargeisa) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
         var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) "65" else "") }
-        var review by rememberSaveable(methodId) { mutableStateOf(false) }
+        var review by rememberSaveable(methodId, offline) { mutableStateOf(offline) }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
@@ -536,7 +556,9 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val close: () -> Unit = {
             if (!busy) {
                 message = ""
-                if (review) review = false else methodId = null
+                if (offline) onClose()
+                else if (review) review = false
+                else methodId = null
             }
         }
         val proceed: () -> Unit = {
@@ -569,7 +591,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             }
                             if (!isHargeisa && !offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
                             message = receipt
-                            methodId = null
+                            if (offline) onClose() else methodId = null
                         } catch (_: android.content.ActivityNotFoundException) {
                             message = "Dialer-ka telefoonka lama helin."
                         } catch (e: java.io.IOException) {
