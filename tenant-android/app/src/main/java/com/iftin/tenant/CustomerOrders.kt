@@ -28,6 +28,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.FileProvider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -359,6 +363,58 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
         "failed" -> Color(0xFFB91C1C)
         else -> Color(0xFF854D0E)
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportBusy by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf("") }
+    val invoiceRows = listOf(
+        "Xirmada" to value("package_name"), "Shirkadda" to network,
+        "Lambarka lacagta laga diray" to value("sender_phone"),
+        "Habka lacag bixinta" to value("payment_provider"),
+        "Lambarka xirmada loo rabay" to value("receiver_phone"),
+        "Qiimaha xirmada" to displayPrice, "Tariikhda dalabka" to value("created_at").replace('T', ' ').take(19),
+        "Nooca dalabka" to nativeOrderSource(value("source")), "Xaaladda dalabka" to statusText
+    ).filter { it.second.isNotBlank() }
+    val saveInvoice = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null && !exportBusy) {
+            exportBusy = true
+            exportMessage = ""
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Unable to save")
+                        output.use { writeNativeInvoice(context, it, invoiceRows, primary.toArgb()) }
+                    }
+                    exportMessage = "Faahfaahinta dalabka waa la kaydiyey."
+                } catch (_: Exception) { exportMessage = "Sawirka dalabka lama kaydin. Mar kale isku day." }
+                finally { exportBusy = false }
+            }
+        }
+    }
+    fun shareInvoice() {
+        if (exportBusy) return
+        exportBusy = true
+        exportMessage = ""
+        scope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    val folder = java.io.File(context.cacheDir, "invoices")
+                    folder.mkdirs()
+                    val file = java.io.File.createTempFile("dalab-", ".png", folder)
+                    file.outputStream().use { writeNativeInvoice(context, it, invoiceRows, primary.toArgb()) }
+                    FileProvider.getUriForFile(context, context.packageName + ".invoices", file)
+                }
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newRawUri("Faahfaahinta Dalabka", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "Lawadaag"))
+            } catch (_: Exception) { exportMessage = "Sawirka dalabka lama wadaagi karin. Mar kale isku day." }
+            finally { exportBusy = false }
+        }
+    }
     Dialog(onDismissRequest = onClose) {
         Surface(Modifier.fillMaxWidth().widthIn(max = 448.dp), color = Color.White, shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
@@ -389,6 +445,18 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                     }
                 }
                 if (status.isNullOrBlank() && value("note").isNotBlank()) TenantNotice(value("note"), primary)
+                if (exportMessage.isNotBlank()) TenantNotice(exportMessage, primary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { saveInvoice.launch("Faahfaahinta-Dalabka.png") }, enabled = !exportBusy,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
+                        Text("Download")
+                    }
+                    OutlinedButton(onClick = ::shareInvoice, enabled = !exportBusy,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
+                        Text("Share")
+                    }
+                }
                 OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
                     Text("Xir", fontWeight = FontWeight.SemiBold)
                 }
@@ -513,7 +581,7 @@ private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: St
                         isError = showPhoneError
                     )
                 }
-                if (showPhoneError) Text(if (kaafiye) "Geli 9 tiro oo ku bilaabma 63 ama 65." else "Geli lambar 9-god ah.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (showPhoneError) TenantNotice(if (kaafiye) "Geli 9 tiro oo ku bilaabma 63 ama 65." else "Geli lambar 9-god ah.", Color(0xFFB91C1C))
                 Button(
                     onClick = { if (validPilotPhone(phone, kaafiye)) onLogin() else showPhoneError = true },
                     modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp),
@@ -584,7 +652,7 @@ private fun AyaanVerification(
                         }
                     },
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.Transparent, fontSize = 1.sp))
-                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (error.isNotEmpty()) TenantNotice(error, Color(0xFFB91C1C))
                 TextButton(onClick = newCode, modifier = Modifier.align(Alignment.End)) { Text("Code cusub", color = blue) }
                 Button(onClick = verify, enabled = input.length == 4, modifier = Modifier.fillMaxWidth().height(44.dp),
                     shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = blue,
