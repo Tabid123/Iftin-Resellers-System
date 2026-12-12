@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
                                 val realtime = NativeCatalogRealtime(apiSettings, tenantId)
                                 var lastRevision: String? = null
                                 var force = true
+                                var lastFullRefresh = 0L
                                 val heart = launch {
                                     while (isActive) { delay(20_000); realtime.heartbeat() }
                                 }
@@ -78,7 +79,9 @@ class MainActivity : ComponentActivity() {
                                         }
                                         if (force) {
                                             val current = catalog ?: break
-                                            val next = withContext(Dispatchers.IO) { refresh(current, activeProvider) }
+                                            val selectedProvider = activeProvider
+                                            val next = withContext(Dispatchers.IO) { refresh(current, selectedProvider) }
+                                            lastFullRefresh = android.os.SystemClock.elapsedRealtime()
                                             if (next != null) {
                                                 catalog = next
                                                 withContext(Dispatchers.IO) {
@@ -103,7 +106,7 @@ class MainActivity : ComponentActivity() {
                                                         .optJSONObject(0)?.optString("revision")
                                                 }.getOrNull()
                                             }
-                                            if (revision == null || lastRevision != revision) force = true
+                                            if (revision == null || lastRevision != revision || android.os.SystemClock.elapsedRealtime() - lastFullRefresh >= 300_000L) force = true
                                             lastRevision = revision
                                             if (!realtime.connected) realtime.start()
                                         }
@@ -295,7 +298,7 @@ class MainActivity : ComponentActivity() {
             cache.edit().putString(key, rows.toString()).apply()
             return rows
         } catch (error: IOException) {
-            if (resource == "shop") throw error
+            if (resource == "shop" || resource == "catalog-revision") throw error
             return JSONArray(cache.getString(key, null) ?: throw error)
         } finally {
             connection.disconnect()
