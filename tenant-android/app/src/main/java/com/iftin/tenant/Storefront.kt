@@ -148,7 +148,14 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             offlineSetup -> offlineSetup = false
             tab != 0 -> tab = 0
             categoryId != null -> { featuredId = null; categoryId = null }
-            providerId != null -> { featuredId = null; selectProvider(null) }
+            providerId != null -> {
+                featuredId = null
+                selectProvider(null)
+                if (offline) {
+                    offline = false
+                    offlineSetup = true
+                }
+            }
             else -> offline = false
         }
     }
@@ -176,8 +183,24 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             Box(Modifier.weight(1f)) {
                 OfflineNumbers(tenant.getString("id"), tenant.optString("logo_url"), { offlineSetup = false }, ayaan = true, kaafiye = isHargeisa,
                     primary = primary) {
-                    offlineSetup = false
-                    offline = true
+                    val receiver = offlineNumber(context, tenantId, "receiver")
+                    val network = offlineReceiverNetwork(receiver, isHargeisa)
+                    val target = providers.firstOrNull { network != null &&
+                        it.optString("provider_name").trim().equals(network, ignoreCase = true) }
+                    val id = target?.optString("id").orEmpty()
+                    if (id.isBlank()) {
+                        android.widget.Toast.makeText(context,
+                            if (network == null) "Hubi lambarka xirmada loo dirayo."
+                            else "$network hadda kama furna $name.", android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        tab = 0
+                        featuredId = null
+                        categoryId = null
+                        purchaseId = null
+                        offline = true
+                        selectProvider(id)
+                        offlineSetup = false
+                    }
                 }
             }
             StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
@@ -1113,5 +1136,19 @@ private fun PaymentSkeleton(count: Int) {
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(24.dp).border(2.dp, fill, androidx.compose.foundation.shape.CircleShape))
         }
+    }
+}
+
+internal fun offlineReceiverNetwork(receiver: String, hargeisa: Boolean): String? {
+    if (receiver.length != 9 || receiver.any { it !in '0'..'9' }) return null
+    val prefix = receiver.take(2)
+    if (hargeisa) return if (prefix == "65") "Somtel" else null
+    return when (prefix) {
+        "61", "77" -> "Hormuud"
+        "68" -> "Somnet"
+        "62" -> "Somtel"
+        "71" -> "Amtel"
+        "64" -> "Somlink"
+        else -> null
     }
 }
