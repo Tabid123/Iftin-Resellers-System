@@ -4,8 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       tenant_slug:
-        description: Tenant slug
+        description: Tenant slug (e.g. kaafiye-market)
         required: true
+        type: string
+      app_name:
+        description: App name (blank uses tenant name)
+        required: false
         type: string
       app_id:
         description: Exact Android package ID (existing Play app or new app)
@@ -14,23 +18,31 @@ on:
       version_name:
         description: Release version name
         required: true
+        default: '1.0.0'
         type: string
       version_code:
         description: Version code greater than existing Play release
         required: true
+        default: '1'
         type: string
       splash_color:
         description: Splash background hex color
-        default: '#FFFFFF'
+        default: ''
         type: string
       signing_profile:
         description: Existing upload key profile
         type: choice
         required: true
+        default: default
         options: [default, faanoole_play, sharfaan_play]
-      expected_upload_sha256:
-        description: Expected upload certificate SHA-256 fingerprint
+      new_app:
+        description: First Play release of Kaafiye Market (use default upload key)
         required: true
+        default: false
+        type: boolean
+      expected_upload_sha256:
+        description: Existing upload certificate SHA-256 (required for updates)
+        required: false
         type: string
 
 permissions:
@@ -42,6 +54,8 @@ jobs:
     env:
       TENANT_SLUG: ${{ inputs.tenant_slug }}
       NATIVE_APP_ID: ${{ inputs.app_id }}
+      NATIVE_APP_NAME: ${{ inputs.app_name }}
+      NEW_APP: ${{ inputs.new_app }}
       NATIVE_VERSION_NAME: ${{ inputs.version_name }}
       NATIVE_VERSION_CODE: ${{ inputs.version_code }}
       NATIVE_PRODUCTION_SIGNING: 'true'
@@ -51,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 48ca35f0733b384a370fa08554cc455049b3e961
+          ref: d79780c2d3dff963cf83ce8defc9651bf56808dd
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -75,6 +89,11 @@ jobs:
           [[ "$NATIVE_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
           (( NATIVE_VERSION_CODE <= 2100000000 ))
           [[ "$NATIVE_VERSION_NAME" =~ ^[A-Za-z0-9._-]+$ ]]
+          if [[ "$NEW_APP" == true ]]; then
+            [[ "$TENANT_SLUG" == kaafiye-market && "$SIGNING_PROFILE" == default && "$NATIVE_VERSION_CODE" == 1 ]] || { echo "::error::New-app mode is only for the initial Kaafiye release with the default signing profile"; exit 1; }
+          else
+            [[ -n "$EXPECTED_UPLOAD_SHA256" ]] || { echo "::error::Enter the existing upload certificate SHA-256 fingerprint"; exit 1; }
+          fi
           case "$SIGNING_PROFILE" in
             faanoole_play) [[ "$TENANT_SLUG" == faanoole && "$NATIVE_APP_ID" == com.faanoole.app ]];;
             sharfaan_play) [[ "$TENANT_SLUG" == sharfaan && "$NATIVE_APP_ID" == com.sharfandata.app ]];;
@@ -132,9 +151,12 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
           unset KEYSTORE_BASE64
           expected="$(printf '%s' "$EXPECTED_UPLOAD_SHA256" | tr -d '[:space:]:' | tr '[:lower:]' '[:upper:]')"
-          [[ "$expected" =~ ^[0-9A-F]{64}$ ]]
           actual="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')"
-          [[ "$actual" == "$expected" ]] || { echo "::error::Upload certificate does not match the expected fingerprint"; exit 1; }
+          [[ "$actual" =~ ^[0-9A-F]{64}$ ]]
+          if [[ "$NEW_APP" == true && -z "$expected" ]]; then expected="$actual"; fi
+          [[ "$expected" =~ ^[0-9A-F]{64}$ && "$actual" == "$expected" ]] || { echo "::error::Upload certificate does not match the expected fingerprint"; exit 1; }
+          echo "Upload certificate SHA-256: $actual"
+          echo "Upload certificate SHA-256: $actual" >> "$GITHUB_STEP_SUMMARY"
           gradle -p tenant-android :app:assembleRelease :app:bundleRelease --no-daemon
           apk=tenant-android/app/build/outputs/apk/release/app-release.apk
           aab=tenant-android/app/build/outputs/bundle/release/app-release.aab
