@@ -205,7 +205,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 
 @Composable
 internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>, primary: Color, accent: Color,
-    kaafiye: Boolean, senders: List<String>, onExit: () -> Unit) {
+    kaafiye: Boolean, senders: List<String>, receiverRoutes: Map<String, String>, onExit: () -> Unit) {
     val tenant = tenantData.getString("id")
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("offline-numbers", Context.MODE_PRIVATE)
@@ -216,9 +216,8 @@ internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>,
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
-    val receivers = if (kaafiye) listOf("63","65") else listOf("61","77","68","62","71","64")
-    fun network(number: String): String? = if (kaafiye && number.startsWith("63")) "Telesom"
-        else offlineReceiverNetwork(number.take(2) + "0000000", kaafiye)
+    val receivers = receiverRoutes.filterValues { name -> providers.any { it.optString("provider_name").trim().equals(name,true) } }.keys.toList()
+    fun network(number: String): String? = receiverRoutes[number.take(2)]
     fun saveNumbers() {
         if (busy || !validOfflinePhone(sender,senders) || !validOfflinePhone(receiver,receivers)) return
         if (!connectedNow(context)) {
