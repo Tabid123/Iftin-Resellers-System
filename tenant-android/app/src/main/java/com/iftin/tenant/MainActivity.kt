@@ -156,17 +156,52 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize().background(barColor)) {
                             if (whiteNavigation) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(Color.White))
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        if (signedInPhone == null) {
+                        val config = data.optJSONObject("nativeConfig") ?: JSONObject()
+                        val installedVersion = remember {
+                            val info = packageManager.getPackageInfo(packageName, 0)
+                            @Suppress("DEPRECATION")
+                            if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                        }
+                        val minimumVersion = config.optLong("min_version_code", 0)
+                        val latestVersion = config.optLong("latest_version_code", 0)
+                        val maintenance = config.optBoolean("maintenance", false)
+                        fun openStore() {
+                            val link = android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + packageName)
+                            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
+                        }
+                        if (maintenance || (minimumVersion > installedVersion)) {
+                            androidx.compose.foundation.layout.Column(
+                                Modifier.fillMaxSize().background(Color.White).padding(24.dp),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                androidx.compose.material3.Text(if (maintenance) "Adeegga waa la dayactirayaa" else "Update cusub ayaa loo baahan yahay",
+                                    style = MaterialTheme.typography.titleLarge)
+                                androidx.compose.material3.Text(if (maintenance) "Fadlan mar kale isku day." else "Fadlan app-ka cusboonaysii.")
+                                if (!maintenance) androidx.compose.material3.Button(onClick = ::openStore) { androidx.compose.material3.Text("Update") }
+                            }
+                        } else if (signedInPhone == null) {
                             val isHargeisa = usesHargeisaMarket(tenant)
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CustomerOrders(tenantId, tenant.getString("name"), tenant.optString("logo_url"), primary = barColor, ayaanLogin = true, kaafiye = isHargeisa,
                                     phoneExample = if (usesHargeisaMarket(tenant)) "65 xxx xxxx" else "61 xxx xxxx",
-                                    supportPhone = tenant.optString("support_phone").takeUnless { tenant.isNull("support_phone") }.orEmpty())
+                                    supportPhone = tenant.optString("support_phone").takeUnless { tenant.isNull("support_phone") }.orEmpty(),
+                                    privacyUrl = config.optString("privacy_url").takeUnless { it == "null" }.orEmpty())
                             }
                         } else {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
                                 { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
                                 signedInPhone, { id -> loadSupportContacts(id, tenant) }, catalogRevision)
+                        }
+                        var dismissedVersion by remember { mutableLongStateOf(0L) }
+                        if (!maintenance && minimumVersion <= installedVersion && latestVersion > installedVersion && dismissedVersion != latestVersion) {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { dismissedVersion = latestVersion },
+                                title = { androidx.compose.material3.Text("Update cusub") },
+                                text = { androidx.compose.material3.Text("Version cusub ayaa diyaar ah.") },
+                                confirmButton = { androidx.compose.material3.TextButton(onClick = { dismissedVersion = latestVersion; openStore() }) { androidx.compose.material3.Text("Update") } },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { dismissedVersion = latestVersion }) { androidx.compose.material3.Text("Mar dambe") } }
+                            )
                         }
                             }
                         }
