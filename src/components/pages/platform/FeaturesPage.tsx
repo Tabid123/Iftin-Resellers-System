@@ -164,6 +164,7 @@ export default function FeaturesPage() {
           <p className="mt-1 text-sm text-slate-500">Super Admin oo keliya ayaa feature tenant u furi kara ama ka xiri kara.</p>
         </div>
 
+        <NativeRemoteConfig tenants={tenants} initialTenant={tenantParam} />
         <div className="grid gap-3 sm:grid-cols-3">
           <Card className="rounded-2xl border-slate-200 bg-white shadow-sm"><CardContent className="flex items-center gap-4 p-5"><span className="rounded-xl bg-blue-50 p-3 text-blue-600"><Users className="h-5 w-5" /></span>
             <div><p className="text-xs text-slate-500">Tenants</p><strong className="text-2xl">{tenants.length}</strong></div>
@@ -316,4 +317,87 @@ export default function FeaturesPage() {
       </div>
     </div>
   )
+}
+
+type NativeFeatureDefinition = { feature_key: string; label: string; default_enabled: boolean }
+type NativeAppSettings = { promotion_text: string | null; privacy_url: string | null; maintenance: boolean; min_version_code: number; latest_version_code: number }
+const emptyNativeSettings: NativeAppSettings = { promotion_text: null, privacy_url: null, maintenance: false, min_version_code: 0, latest_version_code: 0 }
+
+function NativeRemoteConfig({tenants, initialTenant}: {tenants: Tenant[]; initialTenant: string}) {
+  const [expanded, setExpanded] = useState(false)
+  const [tenantId, setTenantId] = useState(initialTenant)
+  const [catalog, setCatalog] = useState<NativeFeatureDefinition[]>([])
+  const [flags, setFlags] = useState<Record<string, boolean>>({})
+  const [settings, setSettings] = useState<NativeAppSettings>(emptyNativeSettings)
+  const [loadedTenant, setLoadedTenant] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const client = supabase as any
+  const tenant = tenants.find(t => t.id === tenantId)
+  useEffect(() => {
+    if (!expanded || !tenantId) return
+    let live = true
+    setLoadedTenant('')
+    setFailure('')
+    Promise.all([
+      client.from('native_app_feature_catalog').select('feature_key,label,default_enabled').order('label'),
+      client.from('tenant_native_app_features').select('feature_key,enabled').eq('tenant_id',tenantId),
+      client.from('tenant_native_app_config').select('promotion_text,privacy_url,maintenance,min_version_code,latest_version_code').eq('tenant_id',tenantId).maybeSingle(),
+    ]).then(([c,f,s]) => {
+      if (!live) return
+      if (c.error || f.error || s.error) {setFailure(c.error?.message || f.error?.message || s.error?.message);return}
+      setCatalog(c.data ?? [])
+      setFlags(Object.fromEntries((f.data ?? []).map((r: {feature_key: string; enabled: boolean}) => [r.feature_key,r.enabled])))
+      setSettings(s.data ?? emptyNativeSettings)
+      setLoadedTenant(tenantId)
+    }).catch(() => {if(live)setFailure('Xogta lama soo akhrin karo')})
+    return () => {live = false}
+  },[expanded,tenantId])
+  async function toggle(def: NativeFeatureDefinition) {
+    if(busy || !tenant || loadedTenant !== tenantId) return
+    const enabled = !(flags[def.feature_key] ?? def.default_enabled)
+    if(!window.confirm(def.label + ' ' + (enabled?'ON':'OFF') + ' — ' + tenant.name + '?'))return
+    setBusy(true)
+    try {
+      const {data,error} = await client.from('tenant_native_app_features').upsert({tenant_id:tenantId,feature_key:def.feature_key,enabled},{onConflict:'tenant_id,feature_key'}).select('enabled').single()
+      if(error || data?.enabled !== enabled)throw new Error(error?.message || 'Lama xaqiijin')
+      setFlags(old=>({...old,[def.feature_key]:enabled}))
+      toast({title:def.label+' '+(enabled?'ON':'OFF')+' — '+tenant.name})
+    } catch(e) {toast({title:'Lama kaydin',description:e instanceof Error?e.message:undefined,variant:'destructive'})}
+    finally {setBusy(false)}
+  }
+  async function saveSettings() {
+    if(busy || !tenant || loadedTenant!==tenantId)return
+    if(!Number.isInteger(settings.min_version_code)||!Number.isInteger(settings.latest_version_code)||settings.min_version_code<0||settings.latest_version_code<settings.min_version_code||settings.latest_version_code>2100000000){toast({title:'Version codes sax ma aha',variant:'destructive'});return}
+    if((settings.min_version_code>0||settings.latest_version_code>0)&&!window.confirm('Xaqiiji in version-ka la cayimay Google Play ku jiro. Minimum version wuxuu xannibi karaa app duug ah.'))return
+    if(settings.maintenance&&!window.confirm('Maintenance wuxuu joojinayaa isticmaalka app-ka tenant-kan. Ma hubtaa?'))return
+    setBusy(true)
+    try {
+      const {error}=await client.from('tenant_native_app_config').upsert({tenant_id:tenantId,...settings,promotion_text:settings.promotion_text?.trim()||null,privacy_url:settings.privacy_url?.trim()||null},{onConflict:'tenant_id'})
+      if(error)throw new Error(error.message)
+      toast({title:'App settings la kaydiyay — '+tenant.name})
+    }catch(e){toast({title:'Lama kaydin',description:e instanceof Error?e.message:undefined,variant:'destructive'})}finally{setBusy(false)}
+  }
+  return <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+    <CardHeader><CardTitle className="flex items-center justify-between gap-2 text-base">Native App Configuration <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>setExpanded(v=>!v)}>{expanded?'Xir':'Maamul'}</Button></CardTitle></CardHeader>
+    {expanded&&<CardContent className="space-y-4">
+      <p className="text-sm text-slate-500">Feature kasta tenant gaar ah ayuu leeyahay. Features cusub waxay u baahan yihiin client taageera. eCommerce iyo Rewards ka maamul qaybaha hoose.</p>
+      <select aria-label="Native app tenant" className="w-full rounded-md border p-3" value={tenantId} disabled={busy} onChange={e=>setTenantId(e.target.value)}>
+        <option value="">Dooro tenant...</option>{tenants.map(t=><option key={t.id} value={t.id}>{t.name} — {t.slug}</option>)}
+      </select>
+      {failure&&<p role="alert" className="text-sm text-red-600">{failure}</p>}
+      {tenantId&&!failure&&loadedTenant!==tenantId&&<p className="text-sm text-slate-500">Xogta waa la soo akhrinayaa...</p>}
+      {tenantId&&loadedTenant===tenantId&&<>
+        {catalog.map(def=>{const on=flags[def.feature_key]??def.default_enabled;return <div key={def.feature_key} className="flex items-center justify-between gap-3 rounded-md border p-3"><span>{def.label}</span><Button type="button" size="sm" variant={on?'default':'outline'} disabled={busy} onClick={()=>void toggle(def)}>{on?'ON':'OFF'}</Button></div>})}
+        <label className="block text-sm">Promotion text<Input maxLength={400} value={settings.promotion_text??''} disabled={busy} onChange={e=>setSettings(s=>({...s,promotion_text:e.target.value}))}/></label>
+        <label className="block text-sm">Privacy Policy HTTPS URL<Input maxLength={500} type="url" value={settings.privacy_url??''} disabled={busy} onChange={e=>setSettings(s=>({...s,privacy_url:e.target.value}))}/></label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.maintenance} disabled={busy} onChange={e=>setSettings(s=>({...s,maintenance:e.target.checked}))}/> Maintenance mode</label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-sm">Minimum version code<Input type="number" min={0} max={2100000000} value={settings.min_version_code} disabled={busy} onChange={e=>setSettings(s=>({...s,min_version_code:Number(e.target.value)}))}/></label>
+          <label className="text-sm">Latest version code<Input type="number" min={0} max={2100000000} value={settings.latest_version_code} disabled={busy} onChange={e=>setSettings(s=>({...s,latest_version_code:Number(e.target.value)}))}/></label>
+        </div><p className="text-xs text-slate-500">0 = disabled. Isticmaal versionCode, ma aha versionName. Kaliya geli version Play Store ku jira.</p>
+        <Button type="button" disabled={busy} onClick={()=>void saveSettings()}>Save app settings</Button>
+      </>}
+    </CardContent>}
+  </Card>
 }
