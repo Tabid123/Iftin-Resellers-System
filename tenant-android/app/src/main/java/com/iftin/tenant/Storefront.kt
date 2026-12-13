@@ -131,6 +131,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
     var assistant by remember { mutableStateOf(false) }
     var support by remember { mutableStateOf(false) }
+    val flags = catalog.optJSONObject("nativeFeatures")
+    val aiEnabled = flags?.optBoolean("ai_chatbot", true) ?: true
+    val offlineEnabled = flags?.optBoolean("offline_mode", true) ?: true
+    val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = isHargeisa
@@ -241,6 +245,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }.toMap()
     }
     fun openSavedOffline() {
+        if (!offlineEnabled) return
         val sender = offlineNumber(context, tenantId, "sender")
         val receiver = offlineNumber(context, tenantId, "receiver")
         val id = destinations[receiver.take(2)]
@@ -259,7 +264,15 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         selectProvider(id)
         offlineSetup = false
     }
-    if (offlineSetup) {
+    LaunchedEffect(offlineEnabled, aiEnabled) {
+        if (!aiEnabled) assistant = false
+        if (!offlineEnabled && (offline || offlineSetup)) {
+            selectTab(0)
+            context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
+                .edit().remove("$tenantId:offline-onboarding").apply()
+        }
+    }
+    if (offlineSetup && offlineEnabled) {
         OfflineNumbers(tenant, providers, primary, headerContent, isHargeisa, allowedSenders) {
             context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
                 .edit().remove("$tenantId:offline-onboarding").apply()
@@ -268,14 +281,14 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         return
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
-    if (home && assistant) AssistantBox(tenant, online, primary, ::openSupport) { assistant=false }
+    if (home && assistant && aiEnabled) AssistantBox(tenant, online, primary, ::openSupport) { assistant=false }
     LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
     BackHandler(home && support) { support=false }
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
     val titleTint = if (grid || tenant.optString("slug") == "kaafiye-market") Color.White else headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
-    if (offlinePurchase != null) {
+    if (offlinePurchase != null && offlineEnabled) {
         key(offlinePurchaseId) {
             OfflinePurchaseDialog(catalog, offlinePurchase, providerId.orEmpty(), brand, usesShillings) { offlinePurchaseId = null }
         }
@@ -314,9 +327,11 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp)) 
                 if (home) {
                     HelpButton(tenant,primary,::openSupport,false,{},callOnly=true)
-                    Spacer(Modifier.width(10.dp))
-                    IconButton(onClick = { assistant=true },modifier=Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.SmartToy,"Kaaliyaha AI",tint=Color.White)
+                    if (aiEnabled) {
+                        Spacer(Modifier.width(10.dp))
+                        IconButton(onClick = { assistant=true },modifier=Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
+                            Icon(androidx.compose.material.icons.Icons.Outlined.SmartToy,"Kaaliyaha AI",tint=Color.White)
+                        }
                     }
                 }
         }
@@ -349,7 +364,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         Text(if (provider == null) "Dooro shirkada aa rabtid" else "Dooro Nooca Internet-ka", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     val labels = if (provider == null) providers else categories
-                    val count = labels.size + if (provider == null && !offline) 1 else 0
+                    val count = labels.size + if (provider == null && !offline && offlineEnabled) 1 else 0
                     items((count + 2) / 3) { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             repeat(3) { column ->
@@ -403,6 +418,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         }
                     }
                     if (provider == null && !offline) {
+                        if (online && catalog.optBoolean("rewardsEnabled",false)) item {
+                            HomeLink(Icons.Outlined.Star, "Points & Rewards", "Eeg abaalmarintaada", "Booqo →", primary) {
+                                val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/rewards")
+                                shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+                            }
+                        }
                         if (online && catalog.optBoolean("shopEnabled",false)) item {
                             HomeLink(Icons.Outlined.ShoppingBag, "Dukaanka", "Alaab tayo leh ka iibso halkan", "Booqo →", primary) {
                                 val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/shop")
@@ -440,7 +461,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             TenantFeedback(Icons.Outlined.ShoppingBag, "Weli xirmo lama heli karo", "Qaybtan hadda xirmo kuma jirto.", primary, "Dib u noqo", ::back)
                         }
                     }
-                    val promotion = "$name ka iibso Internet adigoona qof wicin, waqti kasta, xitaa offline!"
+                    val promotion = nativeConfig.optString("promotion_text").takeUnless { it == "null" || it.isBlank() }
+                        ?: if (offlineEnabled) "$name ka iibso Internet adigoona qof wicin, waqti kasta, xitaa offline!" else "$name ka iibso Internet adigoona qof wicin, waqti kasta!"
                     if (grid) {
                         item { Text(promotion, Modifier.fillMaxWidth().background(primary.copy(alpha = .05f)).padding(14.dp),
                             color = Color(0xFF322B39), textAlign = TextAlign.Center, fontSize = 12.sp, lineHeight = 18.sp) }
