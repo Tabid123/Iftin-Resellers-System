@@ -3181,6 +3181,18 @@ export type Database = {
           },
         ]
       }
+      tenant_app_store_tracking: {
+        Row: { tenant_id: string; stage: string }
+        Insert: { tenant_id: string; stage: string }
+        Update: { stage?: string }
+        Relationships: [{
+          foreignKeyName: "tenant_app_store_tracking_tenant_id_fkey"
+          columns: ["tenant_id"]
+          isOneToOne: true
+          referencedRelation: "tenants"
+          referencedColumns: ["id"]
+        }]
+      }
       tenants: {
         Row: {
           accent_color: string | null

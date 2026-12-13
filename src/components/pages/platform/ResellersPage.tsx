@@ -7,7 +7,16 @@ import { Input } from '@/components/ui/input'
 import { Plus, ExternalLink, Search, Users, CalendarDays, CheckCircle2, Clock3, AlertCircle, PauseCircle, LayoutGrid, List } from 'lucide-react'
 import { useRef } from 'react'
 
+const stages = {
+  unmarked: 'Unmarked',
+  paid: '$50 paid · To submit',
+  submitted: '$50 paid · Submitted',
+  published: '$50 paid · Published',
+}
+type Stage = keyof typeof stages
+
 interface Row {
+  tenant_app_store_tracking: { stage: Stage } | null
   id: string
   slug: string
   name: string
@@ -72,6 +81,46 @@ export default function ResellersPage() {
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
+  const [storeFilter, setStoreFilter] = useState('all')
+  const [saving, setSaving] = useState<Set<string>>(new Set())
+  const [saveError, setSaveError] = useState('')
+
+  async function saveStage(row: Row, stage: Stage) {
+    setSaving(prev => new Set(prev).add(row.id))
+    setSaveError('')
+    try {
+      const { error } = await supabase.from('tenant_app_store_tracking')
+        .upsert({ tenant_id: row.id, stage }).select('stage').single()
+      if (error) throw error
+      setRows(prev => prev.map(item => item.id === row.id
+        ? { ...item, tenant_app_store_tracking: { stage } } : item))
+    } catch {
+      setSaveError('Could not save App Store status for ' + row.name + '. Please try again.')
+    } finally {
+      setSaving(prev => {
+        const next = new Set(prev)
+        next.delete(row.id)
+        return next
+      })
+    }
+  }
+
+  function storeControl(row: Row) {
+    const stage = row.tenant_app_store_tracking?.stage ?? 'unmarked'
+    const tone = {
+      unmarked: 'bg-slate-50 text-slate-600',
+      paid: 'bg-amber-50 text-amber-900',
+      submitted: 'bg-blue-50 text-blue-800',
+      published: 'bg-emerald-50 text-emerald-800',
+    }[stage]
+    return <select aria-label={'App Store · ' + row.name}
+      className={'max-w-full rounded-lg border px-2 py-2 text-xs font-semibold disabled:opacity-50 ' + tone}
+      disabled={saving.has(row.id)} value={stage}
+      onChange={event => void saveStage(row, event.target.value as Stage)}>
+      {Object.entries(stages).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
+  }
+
   const [statusFilter, setStatusFilter] = useState('all')
   const [view, setView] = useState<'table' | 'grid'>('table')
   const [page, setPage] = useState(1)
@@ -98,7 +147,7 @@ export default function ResellersPage() {
         // to the response; use independent browser image requests for public logos.
         const { data, error } = await supabase
           .from('tenants')
-          .select('id, slug, name, status, current_period_end, trial_ends_at, first_year_price, renewal_yearly_price, billing_cycle, monthly_price, created_at, updated_at, subscription_plans(name)')
+          .select('id, slug, name, status, current_period_end, trial_ends_at, first_year_price, renewal_yearly_price, billing_cycle, monthly_price, created_at, updated_at, subscription_plans(name), tenant_app_store_tracking(stage)')
           .order('created_at', { ascending: false })
           .abortSignal(controller.signal)
         if (error) throw error
@@ -137,7 +186,8 @@ export default function ResellersPage() {
     ].some((value) => value.toLowerCase().includes(q))
     const status = effectiveStatus(row)
     const matchesStatus = statusFilter === 'all' || status === statusFilter
-    return matchesSearch && matchesStatus
+    const stage = row.tenant_app_store_tracking?.stage ?? 'unmarked'
+    return matchesSearch && matchesStatus && (storeFilter === 'all' || stage === storeFilter)
   })
 
   const stats = [
@@ -198,6 +248,17 @@ export default function ResellersPage() {
             </div>
 
             <div className="flex flex-1 flex-wrap items-center justify-end gap-3 pb-3">
+              {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                App Store
+                <select className="h-10 rounded-xl border border-slate-200 bg-white px-2"
+                  value={storeFilter} onChange={e => { setStoreFilter(e.target.value); setPage(1) }}>
+                  <option value="all">All apps</option>
+                  {Object.entries(stages).map(([key, label]) =>
+                    <option key={key} value={key}>{label} ({rows.filter(r =>
+                      (r.tenant_app_store_tracking?.stage ?? 'unmarked') === key).length})</option>)}
+                </select>
+              </label>
               <div className="relative w-full max-w-[320px]">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <Input
@@ -265,7 +326,7 @@ export default function ResellersPage() {
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[780px] text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500"><tr>{['Reseller', 'Slug', 'Plan', 'Billing', 'Status', 'Period end', 'Actions'].map(label => <th key={label} className="whitespace-nowrap px-4 py-4">{label}</th>)}</tr></thead>
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500"><tr>{['Reseller', 'Slug', 'Plan', 'Billing', 'Status', 'Period end', 'App Store', 'Actions'].map(label => <th key={label} className="whitespace-nowrap px-4 py-4">{label}</th>)}</tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibleRows.map(row => {
                     const status = effectiveStatus(row)
@@ -276,6 +337,7 @@ export default function ResellersPage() {
                       <td className="px-4 py-3 capitalize"><span className={row.billing_cycle === 'monthly' ? 'rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700' : 'rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-700'}>{row.billing_cycle || '—'}</span></td>
                       <td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusTone(status)}`}><span className="h-1.5 w-1.5 rounded-full bg-current" />{status}</span></td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDate(row.status === 'trial' ? row.trial_ends_at : row.current_period_end)}</td>
+                      <td className="whitespace-nowrap px-4 py-3">{storeControl(row)}</td>
                       <td className="px-4 py-3"><Button asChild variant="outline" size="sm" className="rounded-lg"><Link to={`/admin/resellers/${row.id}`}>Maamul <ExternalLink className="ml-2 h-3.5 w-3.5" /></Link></Button></td>
                     </tr>
                   })}
@@ -321,6 +383,7 @@ export default function ResellersPage() {
                           </Badge>
                         </div>
 
+                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">App Store {storeControl(r)}</div>
                         <div className="mt-3 space-y-1.5 text-[11px] text-slate-500">
                           <div className="flex items-center gap-1.5">
                             <Users className="h-3.5 w-3.5 text-slate-400" />
