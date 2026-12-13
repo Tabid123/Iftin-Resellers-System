@@ -137,7 +137,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
-    val usesShillings = isHargeisa
+    val usesShillings = nativeUsesShillings(catalog)
+    val receiverRoutes = remember(catalog) { nativeReceiverRoutes(catalog) }
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     val featured = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
     val useAvailablePackages = featured.isEmpty()
@@ -236,9 +237,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val allowedSenders = catalog.optJSONArray("paymentProviders").rows()
         .filterNot { it.optBoolean("is_waafipay") }
         .flatMap { paymentSenderPrefixes(it) }.distinct()
-    val destinations = remember(catalog, isHargeisa) {
-        listOf("61","77","62","68","71","64","65").mapNotNull { prefix ->
-            val network = offlineReceiverNetwork(prefix + "0000000",isHargeisa) ?: return@mapNotNull null
+    val destinations = remember(catalog, receiverRoutes) {
+        receiverRoutes.entries.mapNotNull { (prefix, network) ->
             val id = providers.firstOrNull { it.optString("provider_name").trim().equals(network,true) }
                 ?.optString("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             prefix to id
@@ -273,7 +273,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
     }
     if (offlineSetup && offlineEnabled) {
-        OfflineNumbers(tenant, providers, primary, headerContent, isHargeisa, allowedSenders) {
+        OfflineNumbers(tenant, providers, primary, headerContent, isHargeisa, allowedSenders, receiverRoutes) {
             context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
                 .edit().remove("$tenantId:offline-onboarding").apply()
             selectTab(0)
@@ -574,7 +574,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
     val network = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
     val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
     val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1") else
-        receiver.length == 9 && receiver.all { it in '0'..'9' } && offlineReceiverNetwork(receiver,isHargeisa)?.equals(network,true) == true
+        receiver.length == 9 && receiver.all { it in '0'..'9' } && nativeReceiverRoutes(catalog)[receiver.take(2)]?.equals(network,true) == true
     val price = pack.optString("selling_price").toBigDecimalOrNull()
     val error = when {
         sender.length != 9 || sender.any { it !in '0'..'9' } || !validReceiver -> "Hubi lambarrada kaydsan. Isticmaal Badal Lambarka."
@@ -716,19 +716,23 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     }
     if (selected != null) {
         var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineSender else if (isHargeisa) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
-        var receiver by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) "65" else "") }
+        val receiverRoutes = nativeReceiverRoutes(catalog)
+        val selectedNetwork = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
+        val allowedReceiverPrefixes = receiverRoutes.filterValues { it.equals(selectedNetwork, true) }.keys
+        val configuredReceiverRules = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes") != null
+        var receiver by rememberSaveable(methodId, providerId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) allowedReceiverPrefixes.firstOrNull().orEmpty() else "") }
         var review by rememberSaveable(methodId, offline) { mutableStateOf(offline) }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
         val validSender = sender.length == 9 && (!offline || senderPrefixes.isNotEmpty()) && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
             (!isHargeisa || sender.startsWith("6"))
-        val offlineNetwork = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
-        val wrongNetwork = offline && !isAdsl && receiver.length >= 2 &&
-            offlineReceiverNetwork(receiver.take(2) + "0000000",isHargeisa)?.equals(offlineNetwork,true) != true
+        val enforceReceiverRoutes = offline || isHargeisa || configuredReceiverRules
+        val wrongNetwork = enforceReceiverRoutes && !isAdsl && receiver.length >= 2 &&
+            receiver.take(2) !in allowedReceiverPrefixes
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
-            else if (offline) receiver.length == 9 && !wrongNetwork
-            else if (isHargeisa) receiver.length == 9 && receiver.startsWith("65") else receiver.length in 7..9
+            else if (enforceReceiverRoutes) receiver.length == 9 && !wrongNetwork && allowedReceiverPrefixes.isNotEmpty()
+            else receiver.length in 7..9
         val canContinue = validSender && validReceiver 
         val receiverFocus = remember { FocusRequester() }
         val close: () -> Unit = {
