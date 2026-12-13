@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
                                 { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
-                                signedInPhone, ::loadSupportContacts, catalogRevision)
+                                signedInPhone, { id -> loadSupportContacts(id, tenant) }, catalogRevision)
                         }
                             }
                         }
@@ -282,10 +282,23 @@ class MainActivity : ComponentActivity() {
         return if (updated.toString() == current.toString()) null else updated
     }
 
-    private fun loadSupportContacts(tenantId: String): JSONObject =
-        loadTenantRows(tenantId, "support-contacts",
-            "tenant_fab_contacts?select=support_whatsapp,support_call&tenant_id=eq.$tenantId&limit=1")
-            .optJSONObject(0) ?: JSONObject()
+    private fun loadSupportContacts(tenantId: String, tenant: JSONObject): JSONObject {
+        require(tenant.getString("id") == tenantId)
+        val contacts = try {
+            loadTenantRows(tenantId, "support-contacts",
+                "tenant_fab_contacts?select=support_whatsapp,support_call&tenant_id=eq.$tenantId&limit=1")
+                .optJSONObject(0) ?: JSONObject()
+        } catch (_: IOException) { JSONObject() }
+        val fresh = if (connectedNow(this)) {
+            try {
+                rpc(apiSettings, tenant, "get_tenant_by_slug",
+                    JSONObject().put("p_slug", tenant.getString("slug"))).optJSONObject(0)
+                    ?.takeIf { it.optString("id") == tenantId }
+            } catch (_: IOException) { null } catch (_: org.json.JSONException) { null }
+        } else null
+        val fallback = (fresh ?: tenant).optString("support_phone").takeUnless { it == "null" }.orEmpty()
+        return JSONObject(contacts.toString()).put("support_phone", fallback)
+    }
 
     private fun loadNotifications(tenantId: String): JSONArray =
         loadTenantRows(tenantId, "notifications",
