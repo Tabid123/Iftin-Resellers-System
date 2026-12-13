@@ -232,6 +232,23 @@ class MainActivity : ComponentActivity() {
             updated.put("banners", banners)
         }
         safely {
+            val flags = loadTenantRows(tid, "native-feature-flags",
+                "tenant_native_app_features?select=feature_key,enabled&tenant_id=eq.$tid")
+            updated.put("nativeFeatures", JSONObject().apply {
+                flags.rows().forEach { put(it.getString("feature_key"), it.getBoolean("enabled")) }
+            })
+        }
+        safely {
+            val config = loadTenantRows(tid, "native-app-config",
+                "tenant_native_app_config?select=promotion_text,privacy_url,maintenance,min_version_code,latest_version_code&tenant_id=eq.$tid&limit=1")
+            updated.put("nativeConfig", config.optJSONObject(0) ?: JSONObject())
+        }
+        safely {
+            val rewards = loadTenantRows(tid, "native-rewards",
+                "tenant_reward_features?select=enabled,expires_at&tenant_id=eq.$tid&limit=1")
+            updated.put("rewardsEnabled", rewards.optJSONObject(0)?.optBoolean("enabled") == true)
+        }
+        safely {
             val shop = loadTenantRows(tid, "shop", "tenant_shop_features?select=enabled&tenant_id=eq.$tid&limit=1")
                 .optJSONObject(0)?.optBoolean("enabled") == true
             updated.put("shopEnabled", shop)
