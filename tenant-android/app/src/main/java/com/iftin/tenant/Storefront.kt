@@ -470,7 +470,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary, usesShillings) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -832,16 +832,15 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             if (sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
                                 Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
-                            val receiverExample = if (isAdsl) "1XXXXXX" else if (isHargeisa) "65XXXXXXX" else "XXXXXXXXX"
+                            val receiverExample = if (isAdsl) "1XXXXXX" else if (enforceReceiverRoutes) allowedReceiverPrefixes.firstOrNull().orEmpty().padEnd(9,'X') else "XXXXXXXXX"
                             CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus), primary = themeColor(tenant.optString("primary_color"), brand))
-                            if (wrongNetwork && !isHargeisa) {
-                                Text("Hubi horgalaha shirkadda xirmada.", color = Color(0xFFDC2626), fontSize = 12.sp)
-                            }
-                            if (isHargeisa && receiver.length >= 2 && !receiver.startsWith("65")) {
-                                Text("Fadlan geli lambar ku bilaabma 65", color = Color(0xFFDC2626), fontSize = 12.sp)
+                            if (!isAdsl && enforceReceiverRoutes && allowedReceiverPrefixes.isEmpty()) {
+                                Text("Shirkaddan hadda receiver uma furna.", color = Color(0xFFDC2626), fontSize = 12.sp)
+                            } else if (wrongNetwork) {
+                                Text("Fadlan geli lambar ku bilaabma " + allowedReceiverPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                         } 
                         if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
@@ -1389,11 +1388,11 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
 }
 
 @Composable
-private fun KaafiyeOffer(pack: JSONObject, purple: Color, buy: () -> Unit) {
+private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean, buy: () -> Unit) {
     val price = pack.optDouble("selling_price", 0.0)
     val old = pack.optDouble("original_price_sh", 0.0)
     val shape = RoundedCornerShape(18.dp)
-    fun sh(n: Double) = String.format(Locale.US, "Sh%,.0f", n)
+    fun sh(n: Double) = String.format(Locale.US, if (usesShillings) "Sh%,.0f" else "$%.2f", n)
     Column(Modifier.fillMaxWidth().shadow(4.dp, shape).clip(shape).background(Color.White)
         .border(1.dp, purple.copy(alpha = .18f), shape).clickable(onClick = buy)) {
         Box(Modifier.fillMaxWidth().height(66.dp).background(purple.copy(alpha = .10f))) {
