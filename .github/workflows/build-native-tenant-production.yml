@@ -45,27 +45,33 @@ on:
         required: false
         type: string
 
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-native-tenant-production.yml'
+
 permissions:
   contents: read
 
 jobs:
   release:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market production v1.0.0' }}
     runs-on: ubuntu-latest
     env:
-      TENANT_SLUG: ${{ inputs.tenant_slug }}
-      NATIVE_APP_ID: ${{ inputs.app_id }}
-      NATIVE_APP_NAME: ${{ inputs.app_name }}
-      NEW_APP: ${{ inputs.new_app }}
-      NATIVE_VERSION_NAME: ${{ inputs.version_name }}
-      NATIVE_VERSION_CODE: ${{ inputs.version_code }}
+      TENANT_SLUG: ${{ inputs.tenant_slug || 'kaafiye-market' }}
+      NATIVE_APP_ID: ${{ inputs.app_id || 'com.iftin.kaafiyemarket' }}
+      NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Kaafiye Market' || inputs.app_name }}
+      NEW_APP: ${{ github.event_name == 'push' || inputs.new_app }}
+      NATIVE_VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
+      NATIVE_VERSION_CODE: ${{ inputs.version_code || '1' }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
-      SIGNING_PROFILE: ${{ inputs.signing_profile }}
+      SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
       EXPECTED_UPLOAD_SHA256: ${{ inputs.expected_upload_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d79780c2d3dff963cf83ce8defc9651bf56808dd
+          ref: 3edb57ff7340fcd72a6b8eaf28647b5d447c206b
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -168,7 +174,7 @@ jobs:
           [[ "$aab_cert" == "$expected" ]]
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug }}-native-production-${{ inputs.version_code }}
+          name: ${{ inputs.tenant_slug || 'kaafiye-market' }}-native-production-${{ inputs.version_code || '1' }}
           path: |
             tenant-android/app/build/outputs/apk/release/app-release.apk
             tenant-android/app/build/outputs/bundle/release/app-release.aab
