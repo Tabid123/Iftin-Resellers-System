@@ -66,7 +66,7 @@ import java.util.UUID
 
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
-    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false) {
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false, privacyUrl: String = "") {
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
@@ -125,7 +125,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         val authColor = primary
         val authLogo = logo
         if (showPrivacy) {
-            TenantPrivacyPolicy(tenantName.orEmpty(), supportPhone, primary) { showPrivacy = false }
+            TenantPrivacyPolicy(tenantName.orEmpty(), supportPhone, primary, privacyUrl) { showPrivacy = false }
             return
         }
         if (challenge.isEmpty()) {
@@ -668,7 +668,9 @@ private fun AyaanVerification(
 }
 
 @Composable
-private fun TenantPrivacyPolicy(brand: String, supportPhone: String, primary: Color, onBack: () -> Unit) {
+private fun TenantPrivacyPolicy(brand: String, supportPhone: String, primary: Color, privacyUrl: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val remotePolicy = privacyUrl.takeIf { it.startsWith("https://") }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -705,6 +707,9 @@ private fun TenantPrivacyPolicy(brand: String, supportPhone: String, primary: Co
                     Text("Privacy questions, access requests, corrections, and deletion requests", textAlign = TextAlign.Center)
                     if (supportPhone.isNotBlank()) Text("Support: $supportPhone")
                     Text("Website: iftinagents.com")
+                    if (remotePolicy != null) androidx.compose.material3.TextButton(onClick = {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(remotePolicy))) }
+                    }) { Text("Privacy Policy — Website") }
                     Text("Last updated: October 4, 2026", fontSize = 12.sp)
                 }
             }
