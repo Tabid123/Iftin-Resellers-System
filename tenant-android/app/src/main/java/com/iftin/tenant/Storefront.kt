@@ -1120,12 +1120,14 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
         }
     }
     val image = bitmap
-    // Use the artwork's real aspect ratio: full available width, no crop or letterboxing.
-    val ratio = image?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 2.0f
-    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp))
-        .background(primary.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
-        if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
+    // Match the tenant storefront RotatingBanner: fixed 2.5:1, max height 320dp, object-cover.
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val bannerHeight = (maxWidth / 2.5f).coerceAtMost(320.dp)
+        Box(Modifier.fillMaxWidth().height(bannerHeight).clip(RoundedCornerShape(12.dp))
+            .background(primary.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
+            if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
+        }
     }
 }
 
