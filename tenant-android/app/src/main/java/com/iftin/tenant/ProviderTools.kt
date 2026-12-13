@@ -71,7 +71,7 @@ internal fun HelpButton(tenant: JSONObject, primary: Color, openSupport: (Boolea
     val context = LocalContext.current
     fun contact(wa: Boolean) = openSupport(wa)
     if (callOnly) {
-        IconButton(onClick = { contact(false) }, modifier = Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
+        IconButton(onClick = { contact(false) }, modifier = Modifier.size(48.dp).background(Color.White.copy(.16f),CircleShape)) {
             Icon(Icons.Outlined.Call,"Wac",tint=Color.White)
         }
         return
