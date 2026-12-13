@@ -275,8 +275,14 @@ class MainActivity : ComponentActivity() {
         }
         safely {
             val config = loadTenantRows(tid, "native-app-config",
-                "tenant_native_app_config?select=promotion_text,privacy_url,maintenance,min_version_code,latest_version_code&tenant_id=eq.$tid&limit=1")
+                "tenant_native_app_config?select=promotion_text,privacy_url,maintenance,min_version_code,latest_version_code,currency_code,receiver_prefixes&tenant_id=eq.$tid&limit=1")
             updated.put("nativeConfig", config.optJSONObject(0) ?: JSONObject())
+        }
+        safely {
+            val market = if (usesHargeisaMarket(tenant)) "hargeisa" else "muqdisho"
+            val profile = loadTenantRows(tid, "native-payment-profile-$market",
+                "native_market_payment_profiles?select=currency_code,receiver_routes&market=eq.$market&limit=1").optJSONObject(0)
+            if (profile != null) updated.put("nativePaymentProfile", profile)
         }
         safely {
             val rewards = loadTenantRows(tid, "native-rewards",
@@ -416,4 +422,32 @@ internal fun usesHargeisaMarket(tenant: JSONObject): Boolean {
     val market = tenant.optString("market").trim()
     return if (market.isBlank() || market == "null") tenant.optString("slug") == "kaafiye-market"
     else market.equals("hargeisa", ignoreCase = true)
+}
+
+
+// Currency is a presentation of the verified market payment contract, never an exchange-rate conversion.
+internal fun nativeUsesShillings(catalog: JSONObject): Boolean {
+    val marketUsesShillings = usesHargeisaMarket(catalog.getJSONObject("tenant"))
+    val expected = if (marketUsesShillings) "SHS" else "USD"
+    val profile = catalog.optJSONObject("nativePaymentProfile")?.optString("currency_code")
+    val configured = catalog.optJSONObject("nativeConfig")?.optString("currency_code")
+    // Ignore incompatible or stale configuration rather than reinterpret an amount.
+    val currency = configured?.takeIf { it == expected && it == profile }
+        ?: profile?.takeIf { it == expected } ?: expected
+    return currency == "SHS"
+}
+
+internal fun nativeReceiverRoutes(catalog: JSONObject): Map<String, String> {
+    val hargeisa = usesHargeisaMarket(catalog.getJSONObject("tenant"))
+    val defaults = if (hargeisa) mapOf("65" to "Somtel")
+        else mapOf("61" to "Hormuud", "77" to "Hormuud", "62" to "Somtel", "68" to "Somnet", "71" to "Amtel", "64" to "Somlink")
+    val profile = catalog.optJSONObject("nativePaymentProfile")
+    val remote = profile?.takeIf { it.optString("currency_code") == if (hargeisa) "SHS" else "USD" }?.optJSONObject("receiver_routes")
+    val routes = remote?.keys()?.asSequence()?.mapNotNull { key ->
+        val name = remote.optString(key).trim()
+        if (key.matches(Regex("[0-9]{2}")) && name.isNotBlank() && name != "null") key to name else null
+    }?.toMap() ?: defaults
+    val selected = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes")
+    val allowed = selected?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.toSet() }
+    return if (allowed == null) routes else routes.filterKeys { it in allowed }
 }
