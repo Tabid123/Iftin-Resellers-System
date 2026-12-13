@@ -55,15 +55,15 @@ permissions:
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market production v1.0.1' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market production v1.0.2' }}
     runs-on: ubuntu-latest
     env:
       TENANT_SLUG: ${{ inputs.tenant_slug || 'kaafiye-market' }}
       NATIVE_APP_ID: ${{ inputs.app_id || 'com.iftin.kaafiyemarket' }}
       NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Kaafiye Market' || inputs.app_name }}
       NEW_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.new_app }}
-      NATIVE_VERSION_NAME: ${{ inputs.version_name || '1.0.1' }}
-      NATIVE_VERSION_CODE: ${{ inputs.version_code || '2' }}
+      NATIVE_VERSION_NAME: ${{ inputs.version_name || '1.0.2' }}
+      NATIVE_VERSION_CODE: ${{ inputs.version_code || '3' }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
       SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 820df1364ef569a7104ac86e0bdd6650b12a8695
+          ref: 46dca7a09e4d71e86f48667c70658c2181343fee
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -174,7 +174,7 @@ jobs:
           [[ "$aab_cert" == "$expected" ]]
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug || 'kaafiye-market' }}-native-production-${{ inputs.version_code || '2' }}
+          name: ${{ inputs.tenant_slug || 'kaafiye-market' }}-native-production-${{ inputs.version_code || '3' }}
           path: |
             tenant-android/app/build/outputs/apk/release/app-release.apk
             tenant-android/app/build/outputs/bundle/release/app-release.aab
