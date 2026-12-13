@@ -61,6 +61,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -96,36 +97,49 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
     }
     val tenantId = tenant.getString("id")
-    val contacts by produceState(JSONObject(), tenantId, online, catalogRevision) {
-        value = withContext(Dispatchers.IO) { runCatching { loadSupportContacts(tenantId) }.getOrDefault(JSONObject()) }
+    var contacts by remember(tenantId) { mutableStateOf(JSONObject()) }
+    LaunchedEffect(tenantId, online, catalogRevision) {
+        val refreshed = withContext(Dispatchers.IO) {
+            try { loadSupportContacts(tenantId) }
+            catch (_: java.io.IOException) { null }
+            catch (_: org.json.JSONException) { null }
+        }
+        if (refreshed != null) contacts = refreshed
     }
     val supportScope = rememberCoroutineScope()
     var supportBusy by remember { mutableStateOf(false) }
+    fun supportDigits(data: JSONObject, whatsapp: Boolean): String? {
+        val key = if (whatsapp) "support_whatsapp" else "support_call"
+        return listOf(data.optString(key), data.optString("support_phone"), tenant.optString("support_phone"))
+            .map { it.filter(Char::isDigit).removePrefix("252").removePrefix("0") }
+            .firstOrNull { it.length in 7..10 }
+    }
+    fun launchSupport(digits: String, whatsapp: Boolean) {
+        val intent = if (whatsapp) android.content.Intent(android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse("https://wa.me/252" + digits))
+        else android.content.Intent(android.content.Intent.ACTION_DIAL,
+            android.net.Uri.fromParts("tel", "+252" + digits, null))
+        if (!openExternal(context, intent)) {
+            android.widget.Toast.makeText(context, "Adeegga lama furi karo. +252$digits", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     fun openSupport(whatsapp: Boolean) {
+        // Never make a working support button wait for a network request.
+        supportDigits(contacts, whatsapp)?.let { launchSupport(it, whatsapp); return }
         if (supportBusy) return
         supportBusy = true
+        android.widget.Toast.makeText(context, "Lambarka taageerada waa la soo raadinayaa.", android.widget.Toast.LENGTH_SHORT).show()
         supportScope.launch {
             try {
                 val latest = withContext(Dispatchers.IO) {
                     try { loadSupportContacts(tenantId) }
-                    catch (_: java.io.IOException) { contacts }
-                    catch (_: org.json.JSONException) { contacts }
+                    catch (_: java.io.IOException) { null }
+                    catch (_: org.json.JSONException) { null }
                 }
-                val key = if (whatsapp) "support_whatsapp" else "support_call"
-                val digits = listOf(latest.optString(key), latest.optString("support_phone"),
-                    tenant.optString("support_phone"))
-                    .map { it.filter(Char::isDigit).removePrefix("252").removePrefix("0") }
-                    .firstOrNull { it.length in 7..10 }
-                if (digits == null) {
-                    android.widget.Toast.makeText(context, "Lambarka taageerada lama helin.", android.widget.Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val intent = if (whatsapp) android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    android.net.Uri.parse("https://wa.me/252" + digits))
-                else android.content.Intent(android.content.Intent.ACTION_DIAL,
-                    android.net.Uri.fromParts("tel", "+252" + digits, null))
-                if (!openExternal(context, intent))
-                    android.widget.Toast.makeText(context, "Adeegga lama furi karo.", android.widget.Toast.LENGTH_SHORT).show()
+                if (latest != null) contacts = latest
+                val digits = supportDigits(contacts, whatsapp)
+                if (digits != null) launchSupport(digits, whatsapp)
+                else android.widget.Toast.makeText(context, "Lambarka taageerada lama helin.", android.widget.Toast.LENGTH_SHORT).show()
             } finally { supportBusy = false }
         }
     }
@@ -490,7 +504,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         } 
-            if (home) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+            if (home) Box(Modifier.align(Alignment.BottomEnd).zIndex(10f).padding(16.dp)) {
                 HelpButton(tenant,primary,::openSupport,support,{support=!support})
             }
         }
@@ -1002,7 +1016,7 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
                     setVideoURI(android.net.Uri.parse(path))
                 }
             }, modifier = modifier.background(Color.Black))
-        } else StorefrontImage(path, modifier, crop = false, decodeWidthDp = 480, emptyIcon = Icons.Outlined.Info, iconTint = primary)
+        } else NativeBannerImage(catalog, path, online, primary)
         if (banners.size > 1) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             banners.indices.forEach { dot ->
                 Box(Modifier.width(if (dot == index) 24.dp else 8.dp).height(6.dp)
@@ -1041,14 +1055,88 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     }
 }
 
+// Match live artwork to the exact asset bundled at build time, not merely its position.
+private fun bannerSourceKey(path: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(path.trim().toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+private fun bundledBannerPath(catalog: JSONObject, path: String): String? {
+    if (path.startsWith("/offline-assets/tenant-bootstrap/")) return path
+    val key = bannerSourceKey(path)
+    return catalog.optJSONArray("bundledBanners").rows().firstOrNull { it.optString("source_key") == key }
+        ?.optString("banner_image")?.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }
+}
+
+private val bannerBitmaps = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+private fun bannerCacheKey(path: String, bundled: String?, limit: Int): String =
+    bannerSourceKey(path) + ":" + bundled.orEmpty() + ":" + limit
+
+private fun loadBannerBitmap(context: android.content.Context, path: String, bundled: String?, limit: Int, network: Boolean): ImageBitmap? {
+    val key = bannerCacheKey(path, bundled, limit)
+    bannerBitmaps.get(key)?.let { return it }
+    val bitmap = bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
+        ?: when {
+            path.startsWith("https://") -> decodeRemoteImage(context, path, limit, network)
+            path.startsWith("/storage/") -> decodeRemoteImage(context, "https://iftinagents.com" + path, limit, network)
+            path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64") && path.length <= 6 * 1024 * 1024 -> runCatching {
+                val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit * 2 && sample < 1024) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            }.getOrNull()
+            else -> null
+        }
+    if (bitmap != null) bannerBitmaps.put(key, bitmap)
+    return bitmap
+}
+
+internal fun warmStorefrontBanner(context: android.content.Context, catalog: JSONObject) {
+    val first = catalog.optJSONArray("banners").rows().firstOrNull {
+        !it.optString("media_type").equals("video", true) && it.optString("banner_image").isNotBlank()
+    } ?: return
+    val path = first.optString("banner_image")
+    val limit = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    loadBannerBitmap(context, path, bundledBannerPath(catalog, path), limit, false)
+}
+
+@Composable
+private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean, primary: Color) {
+    val context = LocalContext.current
+    val limit = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+    val bundled = remember(catalog, path) { bundledBannerPath(catalog, path) }
+    val cacheKey = remember(path, bundled, limit) { bannerCacheKey(path, bundled, limit) }
+    var bitmap by remember(cacheKey) { mutableStateOf(bannerBitmaps.get(cacheKey)) }
+    LaunchedEffect(cacheKey, online) {
+        if (bitmap == null) {
+            repeat(if (online) 3 else 1) { attempt ->
+                if (bitmap != null) return@LaunchedEffect
+                if (attempt > 0) delay(1500L * attempt)
+                bitmap = withContext(Dispatchers.IO) { loadBannerBitmap(context, path, bundled, limit, online) }
+            }
+        }
+    }
+    val image = bitmap
+    // Use the artwork's real aspect ratio: full available width, no crop or letterboxing.
+    val ratio = image?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 2.0f
+    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp))
+        .background(primary.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
+        if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
+    }
+}
+
 // Public image assets are cached by URL with a bounded on-device cache.
-private fun decodeRemoteImage(context: android.content.Context, url: String, limit: Int): ImageBitmap? = runCatching {
+private fun decodeRemoteImage(context: android.content.Context, url: String, limit: Int, allowNetwork: Boolean = true): ImageBitmap? = runCatching {
     val parsed = android.net.Uri.parse(url)
     if (parsed.scheme != "https" || parsed.host.isNullOrBlank() || parsed.userInfo != null) return@runCatching null
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
     val folder = java.io.File(context.cacheDir, "storefront-media").apply { mkdirs() }
     val file = java.io.File(folder, digest)
-    if (!file.exists() && connectedNow(context)) {
+    if (!file.exists() && allowNetwork && connectedNow(context)) {
         val temp = java.io.File.createTempFile("asset-", ".tmp", folder)
         val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         try {
@@ -1226,6 +1314,8 @@ private fun openExternal(context: android.content.Context, intent: android.conte
     context.startActivity(intent)
     true
 } catch (_: android.content.ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
     false
 }
 
