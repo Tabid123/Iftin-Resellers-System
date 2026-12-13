@@ -162,6 +162,12 @@ const snapshot = {
   banners: Array.isArray(banners) ? banners : [],
 };
 
+// Preserve the source identity so native refresh can reuse the matching bundled artwork.
+if (process.env.NATIVE_PRODUCTION_SIGNING === 'true') {
+  for (const banner of snapshot.banners) {
+    if (banner?.media_type !== 'video') banner.native_source_image = banner.banner_image;
+  }
+}
 const assetsDir = path.resolve('public/offline-assets/tenant-bootstrap');
 await fs.rm(assetsDir, { recursive: true, force: true });
 await fs.mkdir(assetsDir, { recursive: true });
