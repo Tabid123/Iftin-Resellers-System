@@ -99,6 +99,36 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val contacts by produceState(JSONObject(), tenantId, online, catalogRevision) {
         value = withContext(Dispatchers.IO) { runCatching { loadSupportContacts(tenantId) }.getOrDefault(JSONObject()) }
     }
+    val supportScope = rememberCoroutineScope()
+    var supportBusy by remember { mutableStateOf(false) }
+    fun openSupport(whatsapp: Boolean) {
+        if (supportBusy) return
+        supportBusy = true
+        supportScope.launch {
+            try {
+                val latest = withContext(Dispatchers.IO) {
+                    try { loadSupportContacts(tenantId) }
+                    catch (_: java.io.IOException) { contacts }
+                    catch (_: org.json.JSONException) { contacts }
+                }
+                val key = if (whatsapp) "support_whatsapp" else "support_call"
+                val digits = listOf(latest.optString(key), latest.optString("support_phone"),
+                    tenant.optString("support_phone"))
+                    .map { it.filter(Char::isDigit).removePrefix("252").removePrefix("0") }
+                    .firstOrNull { it.length in 7..10 }
+                if (digits == null) {
+                    android.widget.Toast.makeText(context, "Lambarka taageerada lama helin.", android.widget.Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val intent = if (whatsapp) android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://wa.me/252" + digits))
+                else android.content.Intent(android.content.Intent.ACTION_DIAL,
+                    android.net.Uri.fromParts("tel", "+252" + digits, null))
+                if (!openExternal(context, intent))
+                    android.widget.Toast.makeText(context, "Adeegga lama furi karo.", android.widget.Toast.LENGTH_SHORT).show()
+            } finally { supportBusy = false }
+        }
+    }
     var assistant by remember { mutableStateOf(false) }
     var support by remember { mutableStateOf(false) }
     val isHargeisa = usesHargeisaMarket(tenant)
@@ -238,7 +268,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         return
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
-    if (home && assistant) AssistantBox(tenant, online, primary, contacts) { assistant=false }
+    if (home && assistant) AssistantBox(tenant, online, primary, ::openSupport) { assistant=false }
     LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
     BackHandler(home && support) { support=false }
     val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
@@ -283,7 +313,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             }
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp)) 
                 if (home) {
-                    HelpButton(tenant,primary,contacts,false,{},callOnly=true)
+                    HelpButton(tenant,primary,::openSupport,false,{},callOnly=true)
                     Spacer(Modifier.width(10.dp))
                     IconButton(onClick = { assistant=true },modifier=Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
                         Icon(androidx.compose.material.icons.Icons.Outlined.SmartToy,"Kaaliyaha AI",tint=Color.White)
@@ -310,7 +340,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tab == 2) {
                     item { NotificationsPage(tenant.getString("id"), primary, loadNotifications, catalogRevision) }
                 } else if (tab == 3) {
-                    item { TenantProfile(tenant, primary, loadSupportContacts, catalogRevision) }
+                    item { TenantProfile(tenant, primary, ::openSupport) }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (!showPackages) {
@@ -439,7 +469,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             }
         } 
             if (home) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                HelpButton(tenant,primary,contacts,support,{support=!support})
+                HelpButton(tenant,primary,::openSupport,support,{support=!support})
             }
         }
         if (offline && tab == 0 && provider != null && category == null && purchase == null) {
@@ -1190,22 +1220,10 @@ private fun HomeLink(icon: ImageVector, title: String, subtitle: String, trailin
 }
 
 @Composable
-private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContacts: (String) -> JSONObject, revision: Int) {
+private fun TenantProfile(tenant: JSONObject, primary: Color, openSupport: (Boolean) -> Unit) {
     val context = LocalContext.current
     val name = tenant.optString("name")
     val tenantId = tenant.getString("id")
-    val contacts by produceState(JSONObject(), tenantId, revision) {
-        value = withContext(Dispatchers.IO) {
-            try { loadSupportContacts(tenantId) }
-            catch (_: java.io.IOException) { JSONObject() }
-            catch (_: org.json.JSONException) { JSONObject() }
-        }
-    }
-    fun supportNumber(key: String): String {
-        val configured = contacts.optString(key).filter { it in '0'..'9' }.removePrefix("252").removePrefix("0")
-        val fallback = tenant.optString("support_phone").filter { it in '0'..'9' }.removePrefix("252").removePrefix("0")
-        return "252" + configured.takeIf { it.length >= 7 }.orEmpty().ifBlank { fallback.ifBlank { "619535029" } }
-    }
     var error by remember { mutableStateOf(false) }
     fun launch(intent: android.content.Intent) {
         try {
@@ -1224,10 +1242,10 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, loadSupportContact
     }
     Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ProfileOption("Chat on Whatsapp", Icons.Outlined.ChatBubbleOutline, primary) {
-            launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + supportNumber("support_whatsapp"))))
+            openSupport(true)
         }
         ProfileOption("Customer support call", Icons.Outlined.Call, primary) {
-            launch(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", "+" + supportNumber("support_call"), null)))
+            openSupport(false)
         }
 
         ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
