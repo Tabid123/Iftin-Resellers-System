@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
                     LaunchedEffect(Unit) {
-                        catalog = withContext(Dispatchers.IO) { readCatalog() }
+                        catalog = withContext(Dispatchers.IO) { readCatalog()?.also { warmStorefrontBanner(this@MainActivity, it) } }
                     }
 
                     if (catalog == null) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
@@ -220,7 +220,10 @@ class MainActivity : ComponentActivity() {
         }
         val saved = cached?.let {
             try { JSONObject(it) } catch (_: org.json.JSONException) { null }
-        } ?: return packaged
+        } ?: return packaged?.apply { put("bundledBanners", optJSONArray("banners") ?: JSONArray()) }
+        // Keep bundled artwork separately from the live banner list; never restore a deleted live banner.
+        packaged?.optJSONArray("banners")?.let { saved.put("bundledBanners", it) }
+        if (!saved.has("banners")) packaged?.optJSONArray("banners")?.let { saved.put("banners", it) }
         if (!saved.has("featuredPackages")) {
             packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
         }
