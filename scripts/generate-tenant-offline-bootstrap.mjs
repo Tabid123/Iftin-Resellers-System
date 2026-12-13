@@ -165,7 +165,7 @@ const snapshot = {
 // Preserve the source identity so native refresh can reuse the matching bundled artwork.
 if (process.env.NATIVE_PRODUCTION_SIGNING === 'true') {
   for (const banner of snapshot.banners) {
-    if (banner?.media_type !== 'video') banner.native_source_image = banner.banner_image;
+    if (banner?.media_type !== 'video') banner.native_source_key = crypto.createHash('sha256').update(String(banner.banner_image || '').trim()).digest('hex');
   }
 }
 const assetsDir = path.resolve('public/offline-assets/tenant-bootstrap');
