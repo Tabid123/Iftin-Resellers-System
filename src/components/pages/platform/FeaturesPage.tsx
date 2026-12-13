@@ -9,7 +9,7 @@ import { toast } from '@/hooks/use-toast'
 import { Gift, ShoppingBag, Store, Users } from 'lucide-react'
 
 type Tenant = {
-  id: string; name: string; slug: string; status: string
+  id: string; name: string; slug: string; status: string; market?: string | null
   plan_id: string | null; billing_cycle: string | null
   current_period_end: string | null; trial_ends_at: string | null
   support_phone: string | null; delivery_mode: string | null
@@ -52,7 +52,7 @@ export default function FeaturesPage() {
     ;(async () => {
       const [t, p, f, rewards] = await Promise.all([
         supabase.from('tenants')
-          .select('id,name,slug,status,plan_id,billing_cycle,current_period_end,trial_ends_at,support_phone,delivery_mode')
+          .select('id,name,slug,status,plan_id,billing_cycle,current_period_end,trial_ends_at,support_phone,delivery_mode,market')
           .order('name'),
         supabase.from('subscription_plans').select('id,name,is_active').order('display_order'),
         (supabase as any).from('tenant_shop_features').select(termFields),
@@ -320,20 +320,25 @@ export default function FeaturesPage() {
 }
 
 type NativeFeatureDefinition = { feature_key: string; label: string; default_enabled: boolean }
-type NativeAppSettings = { promotion_text: string | null; privacy_url: string | null; maintenance: boolean; min_version_code: number; latest_version_code: number }
-const emptyNativeSettings: NativeAppSettings = { promotion_text: null, privacy_url: null, maintenance: false, min_version_code: 0, latest_version_code: 0 }
+type NativeAppSettings = { promotion_text: string | null; privacy_url: string | null; maintenance: boolean; min_version_code: number; latest_version_code: number; currency_code: string | null; receiver_prefixes: string[] | null }
+type NativePaymentProfile = { market: string; currency_code: string; receiver_routes: Record<string,string> }
+const emptyNativeSettings: NativeAppSettings = { promotion_text: null, privacy_url: null, maintenance: false, min_version_code: 0, latest_version_code: 0, currency_code: null, receiver_prefixes: null }
 
 function NativeRemoteConfig({tenants, initialTenant}: {tenants: Tenant[]; initialTenant: string}) {
   const [expanded, setExpanded] = useState(false)
   const [tenantId, setTenantId] = useState(initialTenant)
   const [catalog, setCatalog] = useState<NativeFeatureDefinition[]>([])
   const [flags, setFlags] = useState<Record<string, boolean>>({})
+  const [profiles,setProfiles] = useState<NativePaymentProfile[]>([])
   const [settings, setSettings] = useState<NativeAppSettings>(emptyNativeSettings)
   const [loadedTenant, setLoadedTenant] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const client = supabase as any
   const tenant = tenants.find(t => t.id === tenantId)
+  const market = tenant?.market?.trim().toLowerCase() || (tenant?.slug === 'kaafiye-market' ? 'hargeisa' : 'muqdisho')
+  const paymentProfile = profiles.find(p=>p.market===market)
+  const routes = Object.entries(paymentProfile?.receiver_routes ?? {})
   useEffect(() => {
     if (!expanded || !tenantId) return
     let live = true
@@ -342,10 +347,12 @@ function NativeRemoteConfig({tenants, initialTenant}: {tenants: Tenant[]; initia
     Promise.all([
       client.from('native_app_feature_catalog').select('feature_key,label,default_enabled').order('label'),
       client.from('tenant_native_app_features').select('feature_key,enabled').eq('tenant_id',tenantId),
-      client.from('tenant_native_app_config').select('promotion_text,privacy_url,maintenance,min_version_code,latest_version_code').eq('tenant_id',tenantId).maybeSingle(),
-    ]).then(([c,f,s]) => {
+      client.from('tenant_native_app_config').select('promotion_text,privacy_url,maintenance,min_version_code,latest_version_code,currency_code,receiver_prefixes').eq('tenant_id',tenantId).maybeSingle(),
+      client.from('native_market_payment_profiles').select('market,currency_code,receiver_routes'),
+    ]).then(([c,f,s,p]) => {
       if (!live) return
-      if (c.error || f.error || s.error) {setFailure(c.error?.message || f.error?.message || s.error?.message);return}
+      if (c.error || f.error || s.error || p.error) {setFailure(c.error?.message || f.error?.message || s.error?.message || p.error?.message);return}
+      setProfiles(p.data ?? [])
       setCatalog(c.data ?? [])
       setFlags(Object.fromEntries((f.data ?? []).map((r: {feature_key: string; enabled: boolean}) => [r.feature_key,r.enabled])))
       setSettings(s.data ?? emptyNativeSettings)
@@ -369,6 +376,7 @@ function NativeRemoteConfig({tenants, initialTenant}: {tenants: Tenant[]; initia
   async function saveSettings() {
     if(busy || !tenant || loadedTenant!==tenantId)return
     if(!Number.isInteger(settings.min_version_code)||!Number.isInteger(settings.latest_version_code)||settings.min_version_code<0||settings.latest_version_code<settings.min_version_code||settings.latest_version_code>2100000000){toast({title:'Version codes sax ma aha',variant:'destructive'});return}
+    if((settings.currency_code && settings.currency_code!==paymentProfile?.currency_code) || (settings.receiver_prefixes!==null && (!settings.receiver_prefixes.length || settings.receiver_prefixes.some(p=>!paymentProfile?.receiver_routes[p])))){toast({title:'Currency ama receiver prefixes kuma jiraan payment profile-ka la xaqiijiyay',variant:'destructive'});return}
     if((settings.min_version_code>0||settings.latest_version_code>0)&&!window.confirm('Xaqiiji in version-ka la cayimay Google Play ku jiro. Minimum version wuxuu xannibi karaa app duug ah.'))return
     if(settings.maintenance&&!window.confirm('Maintenance wuxuu joojinayaa isticmaalka app-ka tenant-kan. Ma hubtaa?'))return
     setBusy(true)
@@ -389,6 +397,20 @@ function NativeRemoteConfig({tenants, initialTenant}: {tenants: Tenant[]; initia
       {tenantId&&!failure&&loadedTenant!==tenantId&&<p className="text-sm text-slate-500">Xogta waa la soo akhrinayaa...</p>}
       {tenantId&&loadedTenant===tenantId&&<>
         {catalog.map(def=>{const on=flags[def.feature_key]??def.default_enabled;return <div key={def.feature_key} className="flex items-center justify-between gap-3 rounded-md border p-3"><span>{def.label}</span><Button type="button" size="sm" variant={on?'default':'outline'} disabled={busy} onClick={()=>void toggle(def)}>{on?'ON':'OFF'}</Button></div>})}
+        <div className="space-y-3 rounded-md border p-3">
+          <p className="font-medium text-sm">Currency &amp; Receiver Prefixes</p>
+          <p className="text-xs text-slate-500">Market: {market}. Qiimaha, USSD iyo delivery lama beddelayo. Currency-ga iyo prefixes-ka waa inay waafaqaan backend-ka la xaqiijiyay.</p>
+          <label className="block text-sm">Currency
+            <select className="w-full rounded-md border p-2" disabled={busy||!paymentProfile} value={settings.currency_code??''} onChange={e=>setSettings(s=>({...s,currency_code:e.target.value||null}))}>
+              <option value="">Automatic ({paymentProfile?.currency_code??'—'})</option>
+              {paymentProfile&&<option value={paymentProfile.currency_code}>{paymentProfile.currency_code}</option>}
+            </select>
+          </label>
+          <p className="text-sm font-medium">Receiver prefixes</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy||!paymentProfile} checked={settings.receiver_prefixes===null} onChange={e=>setSettings(s=>({...s,receiver_prefixes:e.target.checked?null:routes.map(([p])=>p)}))}/> Automatic (verified routes)</label>
+          {routes.map(([prefix,network])=><label key={prefix} className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={busy||settings.receiver_prefixes===null} checked={settings.receiver_prefixes===null||settings.receiver_prefixes.includes(prefix)} onChange={e=>setSettings(s=>({...s,receiver_prefixes:e.target.checked?[...(s.receiver_prefixes??[]),prefix]:(s.receiver_prefixes??[]).filter(p=>p!==prefix)}))}/>{prefix} — {network}</label>)}
+          {!paymentProfile&&<p className="text-xs text-amber-700">Payment profile lama xaqiijin. Automatic ha ahaado.</p>}
+        </div>
         <label className="block text-sm">Promotion text<Input maxLength={400} value={settings.promotion_text??''} disabled={busy} onChange={e=>setSettings(s=>({...s,promotion_text:e.target.value}))}/></label>
         <label className="block text-sm">Privacy Policy HTTPS URL<Input maxLength={500} type="url" value={settings.privacy_url??''} disabled={busy} onChange={e=>setSettings(s=>({...s,privacy_url:e.target.value}))}/></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.maintenance} disabled={busy} onChange={e=>setSettings(s=>({...s,maintenance:e.target.checked}))}/> Maintenance mode</label>
