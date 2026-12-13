@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { ArrowLeft, Bell, Loader2, Upload, X, KeyRound, Copy, Check, UserCog, Trash2 } from 'lucide-react'
+import { ArrowLeft, Bell, Loader2, Upload, X, KeyRound, Copy, Check, UserCog, Printer, Trash2 } from 'lucide-react'
 import ThemePreview from '@/components/platform/ThemePreview'
 import PartnerApiTab from '@/components/platform/PartnerApiTab'
 import WaafiPayIntegrationSettings from '@/components/admin/WaafiPayIntegrationSettings'
@@ -15,6 +15,29 @@ import SomlinkIntegrationSettings from '@/components/admin/SomlinkIntegrationSet
 import AmtelIntegrationSettings from '@/components/admin/AmtelIntegrationSettings'
 import CachedImage from '@/components/CachedImage'
 
+
+const mogadishu = 'Africa/Mogadishu'
+function localDate(value?: string | null, time = false) {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'Lama cayimin'
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: mogadishu, day: '2-digit', month: 'short', year: 'numeric',
+    ...(time ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' as const } : {}),
+  }).format(new Date(value))
+}
+
+function periodSummary(t: { status: string; current_period_end?: string | null; trial_ends_at?: string | null }, now: number) {
+  const end = t.status === 'active' ? t.current_period_end : t.trial_ends_at ?? t.current_period_end
+  const remaining = Date.parse(end ?? '') - now
+  const stopped = t.status === 'suspended' || t.status === 'cancelled'
+  const status = !stopped && remaining <= 0 ? 'expired' : t.status
+  const days = Math.ceil(remaining / 86400000)
+  const note = stopped ? 'App-ku hadda wuu xiran yahay'
+    : status === 'expired' ? 'Muddadu way dhammaatay'
+    : !Number.isFinite(days) ? 'Waqtiga xiritaanka lama cayimin'
+    : remaining < 86400000 ? 'Wax ka yar 24 saac ayaa haray'
+    : days + (days === 1 ? ' maalin ayaa hartay' : ' maalmood ayaa haray')
+  return { end, status, note, stopped, urgent: stopped || days <= 7 }
+}
 
 const toDateInput = (v: string | null | undefined) => (v ? new Date(v).toISOString().slice(0, 10) : '')
 
@@ -34,6 +57,12 @@ export default function ResellerDetailPage() {
   const [trialEnds, setTrialEnds] = useState('')
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const [storeStage, setStoreStage] = useState<string | null>(null)
   const [tenant, setTenant] = useState<any>(null)
   const [plans, setPlans] = useState<any[]>([])
   const [payments, setPayments] = useState<any[]>([])
@@ -255,13 +284,16 @@ export default function ResellerDetailPage() {
   }
 
   const load = async () => {
-    const [{ data: t }, { data: pl }, { data: ps }] = await Promise.all([
+    const [{ data: t }, { data: pl }, { data: ps, error: paymentError }, store] = await Promise.all([
       supabase.from('tenants').select('*').eq('id', id).single(),
       supabase.from('subscription_plans').select('*').eq('is_active', true),
       supabase.from('tenant_subscriptions').select('*')
         .eq('tenant_id', id).order('paid_at', { ascending: false }).limit(20),
+      supabase.from('tenant_app_store_tracking').select('stage').eq('tenant_id', id).maybeSingle(),
     ])
-    setTenant(t); setPlans(pl ?? []); setPayments(ps ?? []); setLoading(false)
+    setNow(Date.now())
+    setStoreStage(store.error ? null : store.data?.stage ?? 'unmarked')
+    setTenant(t); setPlans(pl ?? []); setPayments(paymentError ? [] : ps ?? []); setLoading(false)
     if (t) {
       setName(t.name ?? '')
       setPrimary(t.primary_color ?? '')
@@ -374,12 +406,24 @@ export default function ResellerDetailPage() {
     return <div className="p-8 flex items-center gap-2"><Loader2 className="h-5 w-5 animate-spin" /> Loading…</div>
   }
 
-  const effectiveTenantStatus =
-    tenant.status === 'active' &&
-    tenant.current_period_end &&
-    new Date(tenant.current_period_end).getTime() <= Date.now()
-      ? 'expired'
-      : tenant.status
+  const period = periodSummary(tenant, now)
+  const effectiveTenantStatus = period.status
+  const monthly = tenant.billing_cycle === 'monthly'
+  const price = monthly ? tenant.monthly_price : tenant.renewal_yearly_price
+  const latest = payments.find(p => p.paid_at)
+  const storeLabels: Record<string, string> = {
+    unmarked: 'Lama calaamadin', paid: '$50 · Sugaya gelinta',
+    submitted: '$50 · Apple loo gudbiyay', published: '$50 · La daabacay',
+  }
+  const details: string[][] = [
+    ['Qorshaha', tenant.status === 'trial' ? 'Tijaabo' : monthly ? 'Bille' : 'Sannadle'],
+    [monthly ? 'Qiimaha bishii' : 'Cusboonaysiinta sannadka', price == null ? 'Lama cayimin' : '$' + Number(price)],
+    ['Lacagtii ugu dambaysay ee rukumashada', latest ? '$' + latest.amount + ' · ' + localDate(latest.paid_at) : 'Xog lama hayo'],
+    ['Taariikhda la sameeyay', localDate(tenant.created_at)],
+    ['Telefoonka taageerada', tenant.support_phone || 'Lama cayimin'],
+    ['App Store', storeLabels[storeStage ?? ''] ?? 'Xog lama hayo'],
+    ...(period.stopped ? [['La hakiyay', localDate(tenant.suspended_at, true)], ['Sababta', tenant.suspension_reason || 'Lama cayimin']] : []),
+  ]
 
   const brandingDirty =
     name !== (tenant.name ?? '') ||
@@ -491,6 +535,42 @@ export default function ResellerDetailPage() {
 
         <Badge variant={effectiveTenantStatus === 'active' ? 'default' : 'destructive'}>{effectiveTenantStatus}</Badge>
       </div>
+
+      <section id="reseller-sheet" className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-sm">
+        <style>{`
+          @media print {
+            body:has(#reseller-sheet) *:not(:has(#reseller-sheet)):not(#reseller-sheet):not(#reseller-sheet *) { display:none !important }
+            body:has(#reseller-sheet), body *:has(#reseller-sheet) { display:block !important; position:static !important; margin:0 !important; padding:0 !important; height:auto !important; overflow:visible !important }
+            #reseller-sheet { break-inside:avoid; box-shadow:none; print-color-adjust:exact; -webkit-print-color-adjust:exact }
+            #reseller-sheet button { display:none !important }
+          }
+        `}</style>
+        <header className="flex flex-wrap items-center justify-between gap-3 bg-[#122848] px-5 py-4 text-white">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-blue-200">Iftin Digital Solutions · Xogta app-ka</p>
+            <h2 className="mt-1 break-words text-xl font-bold">{tenant.name} <span className="text-sm font-normal text-blue-100">/{tenant.slug}</span></h2>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => window.print()}>
+            <Printer className="mr-2 h-4 w-4" /> Daabac
+          </Button>
+        </header>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-slate-50 px-5 py-4">
+          <div>
+            <p className="text-xs font-medium text-slate-600">{period.stopped ? 'Dhammaadka muddada' : tenant.status === 'trial' ? 'Dhammaadka tijaabada' : 'Waqtiga xiritaanka'} · Muqdisho</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">{localDate(period.end, true)}</p>
+          </div>
+          <div className={period.urgent ? 'text-rose-700' : 'text-blue-800'}>
+            <p className="text-xs font-bold uppercase">{period.status}</p>
+            <p className="text-sm font-semibold">{period.note}</p>
+          </div>
+        </div>
+        <dl className="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3">
+          {details.map(([label, value]) => <div key={label} className="min-w-0">
+            <dt className="text-xs text-slate-500">{label}</dt>
+            <dd className="mt-1 break-words text-sm font-semibold">{value}</dd>
+          </div>)}
+        </dl>
+      </section>
 
       <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
         <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
