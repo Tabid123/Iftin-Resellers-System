@@ -2,6 +2,12 @@ package com.iftin.tenant
 
 import android.os.Bundle
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -37,6 +43,8 @@ import java.net.URL
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val splash = getColor(R.color.tenant_splash_background)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(splash))
         window.statusBarColor = splash
@@ -52,7 +60,7 @@ class MainActivity : ComponentActivity() {
                         catalog = withContext(Dispatchers.IO) { readCatalog() }
                     }
 
-                    if (catalog == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (catalog == null) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
                         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null, Modifier.then(Modifier.size(220.dp)))
                     }
                     val catalogReady = catalog != null
@@ -121,10 +129,10 @@ class MainActivity : ComponentActivity() {
                     catalog?.let { data ->
                         val tenant = data.getJSONObject("tenant")
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
+                        val whiteNavigation = tenant.optString("slug") == "kaafiye-market"
                         SideEffect {
                             window.statusBarColor = barColor.toArgb()
-                            val whiteNavigation = tenant.optString("slug") == "kaafiye-market"
-                                window.navigationBarColor = if (whiteNavigation) Color.White.toArgb() else barColor.toArgb()
+                            window.navigationBarColor = if (whiteNavigation) Color.White.toArgb() else barColor.toArgb()
                             val darkIcons = barColor.luminance() > .179f
                             WindowCompat.getInsetsController(window, window.decorView).apply {
                                 isAppearanceLightStatusBars = darkIcons
@@ -145,6 +153,9 @@ class MainActivity : ComponentActivity() {
                             onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
                         }
                         val signedInPhone = phone
+                        Box(Modifier.fillMaxSize().background(barColor)) {
+                            if (whiteNavigation) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(Color.White))
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         if (signedInPhone == null) {
                             val isHargeisa = usesHargeisaMarket(tenant)
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -156,6 +167,8 @@ class MainActivity : ComponentActivity() {
                             Storefront(data, activeProvider, { id -> activeProvider = id }, ::loadNotifications,
                                 { workspace -> rpc(apiSettings, workspace, "get_active_payment_providers", JSONObject()) },
                                 signedInPhone, ::loadSupportContacts, catalogRevision)
+                        }
+                            }
                         }
                     }
                 }
