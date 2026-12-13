@@ -67,16 +67,9 @@ private fun postTenant(context: Context, tenant: JSONObject, route: String, payl
 }
 
 @Composable
-internal fun HelpButton(tenant: JSONObject, primary: Color, contacts: JSONObject, expanded: Boolean, toggle: () -> Unit, callOnly: Boolean = false) {
+internal fun HelpButton(tenant: JSONObject, primary: Color, openSupport: (Boolean) -> Unit, expanded: Boolean, toggle: () -> Unit, callOnly: Boolean = false) {
     val context = LocalContext.current
-    fun contact(wa: Boolean) {
-        val digits = listOf(contacts.optString(if (wa) "support_whatsapp" else "support_call"),tenant.optString("support_phone"),"619535029")
-            .map { it.filter(Char::isDigit).removePrefix("252").removePrefix("0") }.first { it.length in 7..10 }
-        val intent = if (wa) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/252" + digits))
-            else Intent(Intent.ACTION_DIAL, Uri.fromParts("tel","+252" + digits,null))
-        if (runCatching { context.startActivity(intent) }.isFailure)
-            android.widget.Toast.makeText(context,"Adeegga lama furi karo.",android.widget.Toast.LENGTH_SHORT).show()
-    }
+    fun contact(wa: Boolean) = openSupport(wa)
     if (callOnly) {
         IconButton(onClick = { contact(false) }, modifier = Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
             Icon(Icons.Outlined.Call,"Wac",tint=Color.White)
@@ -133,7 +126,7 @@ internal object NativeVoicePrompts {
 }
 
 @Composable
-internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, contacts: JSONObject, close: () -> Unit) {
+internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, openSupport: (Boolean) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val tenantName = tenant.optString("name", "App-ka")
     var input by remember { mutableStateOf("") }
@@ -171,15 +164,7 @@ internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, c
             }
         }
     }
-    fun support(whatsapp: Boolean) {
-        val digits = listOf(contacts.optString(if (whatsapp) "support_whatsapp" else "support_call"),
-            tenant.optString("support_phone")).map { it.filter(Char::isDigit).removePrefix("252").removePrefix("0") }
-            .firstOrNull { it.length in 7..10 } ?: return
-        val intent = if (whatsapp) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/252" + digits))
-            else Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "+252" + digits, null))
-        if (runCatching { context.startActivity(intent) }.isFailure)
-            android.widget.Toast.makeText(context, "Adeegga lama furi karo.", android.widget.Toast.LENGTH_SHORT).show()
-    }
+    fun support(whatsapp: Boolean) = openSupport(whatsapp)
     LaunchedEffect(messages.size, busy) { scroll.animateScrollTo(scroll.maxValue) }
     androidx.compose.ui.window.Dialog(onDismissRequest = close,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
