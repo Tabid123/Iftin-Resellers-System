@@ -1,3 +1,4 @@
+import { sendFcm, FcmError } from "../_shared/fcm.ts";
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -98,6 +99,29 @@ serve(async (req) => {
   if (insertError || !notification) {
     console.error('notification insert failed', insertError);
     return json({ error: 'notification_create_failed' }, 500);
+  }
+
+  // Only public admin announcements go to FCM topics. Never send personal
+  // orders or account data this way. Explicitly enable tenants after testing.
+  const { data: fcmConfig, error: fcmConfigError } = await admin
+    .from('native_firebase_configs').select('public_push_enabled').eq('tenant_id', tenantId).maybeSingle();
+  if (fcmConfigError) console.error('FCM configuration lookup failed', { code: fcmConfigError.code });
+  if (fcmConfig?.public_push_enabled === true) {
+    try {
+      await sendFcm({
+        topic: 'public_announcements_' + tenantId.toLowerCase(),
+        notification: { title, body: message },
+        data: { kind: 'public_announcement', tenant_id: tenantId.toLowerCase(), notification_id: notification.id, path: '/notifications' },
+        android: { notification: { channel_id: 'tenant_service_updates', icon: 'ic_tenant_notification' } },
+      }, false);
+      return json({ success: true, notification, push_configured: true, push_sent: true,
+        push_scope: 'fcm_public_tenant', push_accepted: true, recipients: null });
+    } catch (error) {
+      console.error('FCM public announcement failed', { stage: error instanceof FcmError ? error.stage : 'internal_error',
+        status: error instanceof FcmError ? error.status : null });
+      return json({ success: true, notification, push_configured: true, push_sent: false,
+        push_scope: 'fcm_public_tenant', push_error: 'provider_rejected' });
+    }
   }
 
   const { data: tenantPushRows, error: tenantPushError } = await admin.rpc(
