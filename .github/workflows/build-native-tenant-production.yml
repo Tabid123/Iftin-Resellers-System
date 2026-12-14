@@ -1,4 +1,5 @@
 name: Build native tenant production
+run-name: Native • ${{ inputs.tenant_slug }} • ${{ inputs.version_name }} (${{ inputs.version_code }})
 
 on:
   workflow_dispatch:
@@ -36,42 +37,36 @@ on:
         default: default
         options: [default, faanoole_play, sharfaan_play]
       new_app:
-        description: First Play release of Kaafiye Market (use default upload key)
+        description: New app only (version code 1; never select for an existing Play app)
         required: true
         default: false
         type: boolean
       expected_upload_sha256:
-        description: Existing upload certificate SHA-256 (required for updates)
+        description: Play Console upload key SHA-256 (required for existing apps)
         required: false
         type: string
-
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-native-tenant-production.yml'
 
 permissions:
   contents: read
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market production v1.0.3' }}
     runs-on: ubuntu-latest
     env:
-      TENANT_SLUG: ${{ inputs.tenant_slug || 'kaafiye-market' }}
-      NATIVE_APP_ID: ${{ inputs.app_id || 'com.iftin.kaafiyemarket' }}
-      NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Kaafiye Market' || inputs.app_name }}
-      NEW_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.new_app }}
-      NATIVE_VERSION_NAME: ${{ inputs.version_name || '1.0.3' }}
-      NATIVE_VERSION_CODE: ${{ inputs.version_code || '4' }}
+      TENANT_SLUG: ${{ inputs.tenant_slug }}
+      NATIVE_APP_ID: ${{ inputs.app_id }}
+      NATIVE_APP_NAME: ${{ inputs.app_name }}
+      NEW_APP: ${{ inputs.new_app }}
+      NATIVE_VERSION_NAME: ${{ inputs.version_name }}
+      NATIVE_VERSION_CODE: ${{ inputs.version_code }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
       SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
-      EXPECTED_UPLOAD_SHA256: ${{ github.event_name == 'push' && '297ADCC464B70A4C167D67FC3875BC0B206CC4491305E921979E015FBC2F69FC' || inputs.expected_upload_sha256 }}
+      EXPECTED_UPLOAD_SHA256: ${{ inputs.expected_upload_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d424e61a97fe9d6bc72a18cd0befe2006a1fbd9c
+          ref: 99b0ebcf0d00a5e9850993c5c1daac7259852198
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -96,10 +91,15 @@ jobs:
           (( NATIVE_VERSION_CODE <= 2100000000 ))
           [[ "$NATIVE_VERSION_NAME" =~ ^[A-Za-z0-9._-]+$ ]]
           if [[ "$NEW_APP" == true ]]; then
-            [[ "$TENANT_SLUG" == kaafiye-market && "$SIGNING_PROFILE" == default && "$NATIVE_VERSION_CODE" == 1 ]] || { echo "::error::New-app mode is only for the initial Kaafiye release with the default signing profile"; exit 1; }
+            [[ "$SIGNING_PROFILE" == default && "$NATIVE_VERSION_CODE" == 1 ]] || { echo "::error::New app mode requires the default key and version code 1"; exit 1; }
+            [[ "$TENANT_SLUG" != kaafiye-market && "$TENANT_SLUG" != ayaan ]] || { echo "::error::Existing Play app: turn off new_app and enter your upload certificate SHA-256"; exit 1; }
           else
             [[ -n "$EXPECTED_UPLOAD_SHA256" ]] || { echo "::error::Enter the existing upload certificate SHA-256 fingerprint"; exit 1; }
           fi
+          case "$TENANT_SLUG" in
+            kaafiye-market) [[ "$NATIVE_APP_ID" == com.iftin.kaafiyemarket ]];;
+            ayaan) [[ "$NATIVE_APP_ID" == com.iftin.ayaan ]];;
+          esac
           case "$SIGNING_PROFILE" in
             faanoole_play) [[ "$TENANT_SLUG" == faanoole && "$NATIVE_APP_ID" == com.faanoole.app ]];;
             sharfaan_play) [[ "$TENANT_SLUG" == sharfaan && "$NATIVE_APP_ID" == com.sharfandata.app ]];;
@@ -172,10 +172,13 @@ jobs:
           [[ "$apk_cert" == "$expected" ]]
           aab_cert="$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           [[ "$aab_cert" == "$expected" ]]
+          mkdir -p release-artifacts
+          stem="${TENANT_SLUG}-v${NATIVE_VERSION_NAME}-${NATIVE_VERSION_CODE}"
+          cp "$apk" "release-artifacts/$stem.apk"
+          cp "$aab" "release-artifacts/$stem.aab"
+          printf '### Signed release\n\n- Tenant: `%s`\n- Package: `%s`\n- Version: `%s` (%s)\n- SDK: minimum 24 / target 36\n- Download the APK and AAB under Artifacts.\n' "$TENANT_SLUG" "$NATIVE_APP_ID" "$NATIVE_VERSION_NAME" "$NATIVE_VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug || 'kaafiye-market' }}-native-production-${{ inputs.version_code || '4' }}
-          path: |
-            tenant-android/app/build/outputs/apk/release/app-release.apk
-            tenant-android/app/build/outputs/bundle/release/app-release.aab
+          name: ${{ inputs.tenant_slug }}-v${{ inputs.version_name }}-${{ inputs.version_code }}-signed
+          path: release-artifacts/
           if-no-files-found: error
