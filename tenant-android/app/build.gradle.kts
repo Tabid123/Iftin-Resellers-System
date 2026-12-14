@@ -16,9 +16,8 @@ android {
         applicationId = if (production) releaseEnv("NATIVE_APP_ID") else System.getenv("PILOT_APP_ID") ?: "com.iftin.tenant.ayaan.pilot"
         manifestPlaceholders["pilotAppName"] = System.getenv("PILOT_APP_NAME") ?: "Ayaan Data Pilot"
         versionCode = if (production) releaseEnv("NATIVE_VERSION_CODE").toInt() else (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9)
-        // Kaafiye production requires API 24 for Google Play automatic protection.
-        // Preserve existing compatibility for other tenants and pilot builds.
-        minSdk = if (production && System.getenv("TENANT_SLUG") == "kaafiye-market") 24 else 23
+        // Use API 24 for all Play production builds; leave pilot builds unchanged.
+        minSdk = if (production) 24 else 23
         targetSdk = 36
         versionName = if (production) releaseEnv("NATIVE_VERSION_NAME") else "0.9.17"
     }
