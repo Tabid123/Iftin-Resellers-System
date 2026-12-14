@@ -43,6 +43,16 @@ import java.net.URL
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (com.google.firebase.FirebaseApp.getApps(this).isNotEmpty()) {
+            ensureTenantPushChannel(this)
+            val prefs = getSharedPreferences("tenant-push-permissions", MODE_PRIVATE)
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                !prefs.getBoolean("requested", false)) {
+                prefs.edit().putBoolean("requested", true).apply()
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 723)
+            }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val splash = getColor(R.color.tenant_splash_background)
