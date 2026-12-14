@@ -47,7 +47,19 @@ internal fun prepareUssd(context: Context, tenant: String, provider: String, pac
             .put("p_sender", sender).put("p_receiver", receiver)
             .put("p_customer", hargeisaCustomer).put("p_price", price)
         val expected = buildNativeDial(payment, price.toBigDecimal())
-        val dial = org.json.JSONTokener(request("rpc/start_hargeisa_payment_checkout", body)).nextValue()
+        // Bind only this new checkout to its initiating installation; never register by phone.
+        val pushToken = runCatching {
+            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) null
+            else com.google.android.gms.tasks.Tasks.await(
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().token,
+                2, java.util.concurrent.TimeUnit.SECONDS
+            )
+        }.getOrNull()
+        val rpcName = if (!pushToken.isNullOrBlank()) {
+            body.put("p_push_token", pushToken)
+            "rpc/start_native_hargeisa_checkout"
+        } else "rpc/start_hargeisa_payment_checkout"
+        val dial = org.json.JSONTokener(request(rpcName, body)).nextValue()
         if (dial !is String || dial != expected) {
             throw IOException("Hubi habka lacag-bixinta. Dib u fur xirmada.")
         }
