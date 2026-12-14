@@ -103,9 +103,10 @@ serve(async (req) => {
 
   // Only public admin announcements go to FCM topics. Never send personal
   // orders or account data this way. Explicitly enable tenants after testing.
-  const fcmEnabledTenants = (Deno.env.get('FCM_PUBLIC_TENANT_IDS') || '')
-    .split(',').map(id => id.trim().toLowerCase()).filter(isUuid);
-  if (fcmEnabledTenants.includes(tenantId.toLowerCase())) {
+  const { data: fcmConfig, error: fcmConfigError } = await admin
+    .from('native_firebase_configs').select('public_push_enabled').eq('tenant_id', tenantId).maybeSingle();
+  if (fcmConfigError) console.error('FCM configuration lookup failed', { code: fcmConfigError.code });
+  if (fcmConfig?.public_push_enabled === true) {
     try {
       await sendFcm({
         topic: 'public_announcements_' + tenantId.toLowerCase(),
