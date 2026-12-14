@@ -1,5 +1,5 @@
 name: Build native tenant production
-run-name: Native • ${{ inputs.tenant_slug }} • ${{ inputs.version_name }} (${{ inputs.version_code }})
+run-name: Native • ${{ github.event_name == 'push' && 'kaafiye-market' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.4' || inputs.version_name }} (${{ github.event_name == 'push' && '5' || inputs.version_code }})
 
 on:
   workflow_dispatch:
@@ -46,27 +46,32 @@ on:
         required: false
         type: string
 
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-native-tenant-production.yml']
+
 permissions:
   contents: read
 
 jobs:
   release:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market FCM test v1.0.4' }}
     runs-on: ubuntu-latest
     env:
       TENANT_SLUG: ${{ inputs.tenant_slug }}
-      NATIVE_APP_ID: ${{ inputs.app_id }}
-      NATIVE_APP_NAME: ${{ inputs.app_name }}
-      NEW_APP: ${{ inputs.new_app }}
+      NATIVE_APP_ID: ${{ github.event_name == 'push' && 'com.iftin.kaafiyemarket' || inputs.app_id }}
+      NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Kaafiye Market' || inputs.app_name }}
+      NEW_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.new_app }}
       NATIVE_VERSION_NAME: ${{ inputs.version_name }}
       NATIVE_VERSION_CODE: ${{ inputs.version_code }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
       SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
-      EXPECTED_UPLOAD_SHA256: ${{ inputs.expected_upload_sha256 }}
+      EXPECTED_UPLOAD_SHA256: ${{ github.event_name == 'push' && '297ADCC464B70A4C167D67FC3875BC0B206CC4491305E921979E015FBC2F69FC' || inputs.expected_upload_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 99b0ebcf0d00a5e9850993c5c1daac7259852198
+          ref: f9850eaee1b335ae9390483300c3a603a845eace
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -117,6 +122,14 @@ jobs:
             sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
           fi
           node tenant-android/prepare-pilot-assets.mjs
+          TENANT_ID="$(node -e 'process.stdout.write(require("./public/tenant-bootstrap.json").tenant.id)')"
+          CONFIG="$(curl -fsS --get "$SUPABASE_URL/rest/v1/native_firebase_configs" --data-urlencode "tenant_id=eq.$TENANT_ID" --data-urlencode "package_id=eq.$NATIVE_APP_ID" --data-urlencode 'select=client_config' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")"
+          export CONFIG
+          node -e 'const rows=JSON.parse(process.env.CONFIG); if(rows.length===1){require("fs").writeFileSync("tenant-android/app/google-services.json", JSON.stringify(rows[0].client_config));}else if(rows.length!==0 || process.env.TENANT_SLUG==="kaafiye-market"){throw Error("Missing or ambiguous Firebase config");}'
+          unset CONFIG
+          if [ -f tenant-android/app/google-services.json ]; then
+            node scripts/validate-firebase-android-config.mjs tenant-android/app/google-services.json "$NATIVE_APP_ID" iftin-resellers-system
+          fi
       - name: Verify upload key and build signed APK and AAB
         env:
           DEFAULT_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -179,6 +192,6 @@ jobs:
           printf '### Signed release\n\n- Tenant: `%s`\n- Package: `%s`\n- Version: `%s` (%s)\n- SDK: minimum 24 / target 36\n- Download the APK and AAB under Artifacts.\n' "$TENANT_SLUG" "$NATIVE_APP_ID" "$NATIVE_VERSION_NAME" "$NATIVE_VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.tenant_slug }}-v${{ inputs.version_name }}-${{ inputs.version_code }}-signed
+          name: ${{ env.TENANT_SLUG }}-v${{ env.NATIVE_VERSION_NAME }}-${{ env.NATIVE_VERSION_CODE }}-signed
           path: release-artifacts/
           if-no-files-found: error
