@@ -59,7 +59,8 @@ create trigger native_fcm_capture_checkout after insert on public.pending_online
 for each row execute function private.capture_native_fcm_checkout();
 
 create or replace function private.queue_native_fcm_job(p_order_id uuid)
-returns void language plpgsql security definer set search_path='' as $$
+returns void language plpgsql security definer set search_path='' as $
+declare queued_id uuid; queued_nonce uuid;
 begin
   insert into private.native_fcm_outbox(order_id,tenant_id)
   select o.id,o.tenant_id from public.orders o
@@ -68,7 +69,17 @@ begin
   where o.id=p_order_id and lower(coalesce(o.delivery_status,''))='delivered'
     and lower(coalesce(o.status,''))='completed' and cfg.public_push_enabled
     and c.created_at>now()-interval '1 day'
-  on conflict(order_id) do nothing;
+  on conflict(order_id) do nothing returning id,nonce into queued_id,queued_nonce;
+  if queued_id is not null then
+    begin
+      perform net.http_post(url:='https://bpkddmxpyeyxvjyebull.supabase.co/functions/v1/native-order-fcm',
+        headers:='{"Content-Type":"application/json"}'::jsonb,
+        body:=jsonb_build_object('id',queued_id,'nonce',queued_nonce),timeout_milliseconds:=30000);
+      update private.native_fcm_outbox set status='queued',updated_at=now() where id=queued_id;
+    exception when others then
+      raise warning 'Native FCM immediate dispatch failed [%]',sqlstate;
+    end;
+  end if;
 exception when others then
   raise warning 'Native FCM queue failed [%]',sqlstate;
 end $$;
