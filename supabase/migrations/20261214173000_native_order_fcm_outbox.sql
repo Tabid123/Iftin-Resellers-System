@@ -59,7 +59,7 @@ create trigger native_fcm_capture_checkout after insert on public.pending_online
 for each row execute function private.capture_native_fcm_checkout();
 
 create or replace function private.queue_native_fcm_job(p_order_id uuid)
-returns void language plpgsql security definer set search_path='' as $
+returns void language plpgsql security definer set search_path='' as $$
 declare queued_id uuid; queued_nonce uuid;
 begin
   insert into private.native_fcm_outbox(order_id,tenant_id)
