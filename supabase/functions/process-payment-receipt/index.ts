@@ -1405,6 +1405,16 @@ serve(async (req) => {
           }).eq('id', newOrder.id);
         }
 
+        // Link only the checkout actually selected by the payment matcher.
+        // Run after queueing delivery; a push failure cannot fail the payment.
+        if (tenantId === '25b025f2-f07c-4e61-b991-9ddfc6bfc57b') {
+          try {
+            const { error: pushLinkError } = await serviceClient.rpc('link_native_fcm_checkout', {
+              p_checkout_id: pendingOnline.id, p_order_id: newOrder.id,
+            }).abortSignal(AbortSignal.timeout(2000));
+            if (pushLinkError) console.warn('Native FCM link unavailable', pushLinkError.code);
+          } catch { console.warn('Native FCM link unavailable'); }
+        }
         return new Response(
           JSON.stringify({ success: true, message: 'Pending online payment matched', order_id: newOrder.id, matching_strategy: 'pending_online_payment', route }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
