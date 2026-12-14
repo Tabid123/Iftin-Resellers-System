@@ -150,6 +150,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val tenantId = tenant.getString("id")
+                        // The topic carries public announcements only, never customer order data.
+                        LaunchedEffect(tenantId) {
+                            if (com.google.firebase.FirebaseApp.getApps(this@MainActivity).isNotEmpty() &&
+                                runCatching { java.util.UUID.fromString(tenantId).toString() == tenantId.lowercase(java.util.Locale.ROOT) }.getOrDefault(false)) {
+                                com.google.firebase.messaging.FirebaseMessaging.getInstance()
+                                    .subscribeToTopic("public_announcements_" + tenantId.lowercase(java.util.Locale.ROOT))
+                            }
+                        }
                         val session = remember { getSharedPreferences("storefront-phone", MODE_PRIVATE) }
                         var phone by remember(tenantId) { mutableStateOf(session.getString(tenantId, null)) }
                         DisposableEffect(tenantId) {
