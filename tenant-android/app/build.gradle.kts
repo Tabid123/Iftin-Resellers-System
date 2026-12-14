@@ -2,7 +2,10 @@ plugins {
     id("com.android.application") version "8.10.1"
     id("org.jetbrains.kotlin.android") version "2.1.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
+    id("com.google.gms.google-services") version "4.4.4" apply false
 }
+
+if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
 
 val production = System.getenv("NATIVE_PRODUCTION_SIGNING") == "true"
 fun releaseEnv(key: String): String = System.getenv(key)?.takeIf { it.isNotBlank() }
@@ -49,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
