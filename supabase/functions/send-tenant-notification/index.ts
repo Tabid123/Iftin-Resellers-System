@@ -110,9 +110,9 @@ serve(async (req) => {
     try {
       await sendFcm({
         topic: 'public_announcements_' + tenantId.toLowerCase(),
-        notification: { title, body: message },
-        data: { kind: 'public_announcement', tenant_id: tenantId.toLowerCase(), notification_id: notification.id, path: '/notifications' },
-        android: { notification: { channel_id: 'tenant_service_updates', icon: 'ic_tenant_notification' } },
+        // Data-only FCM lets the Android service render the bundled tenant logo even in background.
+        data: { title, body: message, kind: 'public_announcement', tenant_id: tenantId.toLowerCase(), notification_id: notification.id, path: '/notifications' },
+        android: { priority: 'HIGH' },
       }, false);
       return json({ success: true, notification, push_configured: true, push_sent: true,
         push_scope: 'fcm_public_tenant', push_accepted: true, recipients: null });

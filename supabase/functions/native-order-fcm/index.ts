@@ -17,9 +17,8 @@ Deno.serve(async(req) => {
   try {
     await sendFcm({
       token:job.device_token,
-      notification:{title:"✅ Xirmadaadii waa lagu guuleystay!",body:"Xirmadaada si guul leh ayaa laguugu shubay. Waad ku mahadsan tahay."},
-      data:{kind:"order_delivered",notification_id:id,tenant_id:job.tenant_id},
-      android:{priority:"HIGH",ttl:"3600s",notification:{channel_id:"tenant_service_updates",icon:"ic_tenant_notification",tag:"delivery_"+id,visibility:"PRIVATE"}}
+      data:{title:"✅ Xirmadaadii waa lagu guuleystay!",body:"Xirmadaada si guul leh ayaa laguugu shubay. Waad ku mahadsan tahay.",kind:"order_delivered",notification_id:id,tenant_id:job.tenant_id},
+      android:{priority:"HIGH",ttl:"3600s"}
     },false);
     state="sent"; providerStatus=200;
   }catch(e){

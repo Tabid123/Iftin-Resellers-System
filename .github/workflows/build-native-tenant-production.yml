@@ -1,5 +1,5 @@
 name: Build native tenant production
-run-name: Native • ${{ github.event_name == 'push' && 'kaafiye-market' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.5' || inputs.version_name }} (${{ github.event_name == 'push' && '6' || inputs.version_code }})
+run-name: Native • ${{ github.event_name == 'push' && 'kaafiye-market' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.6' || inputs.version_name }} (${{ github.event_name == 'push' && '7' || inputs.version_code }})
 
 on:
   workflow_dispatch:
@@ -55,15 +55,15 @@ permissions:
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market FCM delivery v1.0.5' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market notification branding v1.0.6' }}
     runs-on: ubuntu-latest
     env:
       TENANT_SLUG: ${{ github.event_name == 'push' && 'kaafiye-market' || inputs.tenant_slug }}
       NATIVE_APP_ID: ${{ github.event_name == 'push' && 'com.iftin.kaafiyemarket' || inputs.app_id }}
       NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Kaafiye Market' || inputs.app_name }}
       NEW_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.new_app }}
-      NATIVE_VERSION_NAME: ${{ github.event_name == 'push' && '1.0.5' || inputs.version_name }}
-      NATIVE_VERSION_CODE: ${{ github.event_name == 'push' && '6' || inputs.version_code }}
+      NATIVE_VERSION_NAME: ${{ github.event_name == 'push' && '1.0.6' || inputs.version_name }}
+      NATIVE_VERSION_CODE: ${{ github.event_name == 'push' && '7' || inputs.version_code }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
       SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 23bf3a789d966acaa48b1ef12022df9cb0d1195f
+          ref: df4a9ec85ee34823daeaaba760fb962a692ee383
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
