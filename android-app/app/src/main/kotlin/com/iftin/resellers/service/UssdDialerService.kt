@@ -55,13 +55,9 @@ class UssdDialerService : Service() {
         private const val SMS_DEFAULT_LOOKBACK_MS = 60000L // 1 minute for normal polling
         private const val SMS_COUNT_KEY = "last_sms_count" // Smart SMS polling
         private const val LAST_SMS_POLL_TIME_KEY = "last_sms_poll_time" // Track last successful poll
-        private const val DAYTIME_POLL_INTERVAL_MS = 12000L  // fallback when Realtime is disconnected
-        private const val NIGHT_POLL_INTERVAL_MS = 20000L   // fallback when Realtime is disconnected
-        private const val BUSY_POLL_INTERVAL_MS = 3000L     // drain queue quickly after work is found
         private const val REALTIME_FALLBACK_POLL_INTERVAL_MS = 120000L // 2 min safety poll while Realtime is healthy
         private const val REALTIME_DISCONNECTED_DISCOVERY_POLL_MS = 30000L // 30s safety fallback; Realtime triggers immediate discovery
         private const val HEARTBEAT_INTERVAL_MS = 60000L     // presence safety margin; server uses a 90s online window
-        private const val JITTER_MAX_MS = 2000L             // 1-2s random jitter
         private val API_URL = com.iftin.resellers.config.ApiConfig.FUNCTIONS_URL + "/process-payment-receipt"
     }
     
@@ -299,22 +295,6 @@ class UssdDialerService : Service() {
         return START_STICKY
     }
 
-    /**
-     * Get base polling interval based on time of day
-     * Daytime (05:01-23:59): 12s, Nighttime (00:00-05:00): 20s
-     */
-    private fun getBaseInterval(): Long {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return if (hour in 0..4) NIGHT_POLL_INTERVAL_MS else DAYTIME_POLL_INTERVAL_MS
-    }
-
-    /**
-     * Add random jitter (0-2s) to prevent multiple devices hitting DB simultaneously
-     */
-    private fun addJitter(interval: Long): Long {
-        return interval + (Random().nextDouble() * JITTER_MAX_MS).toLong()
-    }
-
     // Presence must not wait for USSD, a held menu, order cooldown, or offline sync.
     private fun ensureHeartbeatLoop() {
         if (heartbeatJob?.isActive == true) return
@@ -357,8 +337,9 @@ class UssdDialerService : Service() {
     }
 
     private fun startPolling() {
-        // Main order polling loop with dynamic interval + jitter
         serviceScope.launch {
+            var idleSince = android.os.SystemClock.elapsedRealtime()
+            var hadSocket = realtimeConnected
             while (isRunning) {
                 try {
                     ensureDiscoveryPollingLoop()
@@ -404,17 +385,21 @@ class UssdDialerService : Service() {
                         updateNotification("Active - $s successful, $f failed", s, f)
                     }
                     
-                    // Realtime is primary. Polling is only a safety net while the socket is healthy.
-                    // If Realtime drops, temporarily fall back to the old fast polling cadence.
-                    val baseInterval = when {
-                        foundOrders || ussdMutex.isLocked || (lastOrderCompletedAt > 0 && System.currentTimeMillis() - lastOrderCompletedAt < ORDER_COOLDOWN_MS) -> BUSY_POLL_INTERVAL_MS
-                        realtimeConnected -> REALTIME_FALLBACK_POLL_INTERVAL_MS
-                        else -> getBaseInterval()
-                    }
-                    withTimeoutOrNull(addJitter(baseInterval)) { orderWakeups.receive() }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val connected = realtimeConnected
+                    val busy = foundOrders || isProcessingOrder || ussdMutex.isLocked ||
+                        (lastOrderCompletedAt > 0 && System.currentTimeMillis() - lastOrderCompletedAt < ORDER_COOLDOWN_MS)
+                    if (busy || (hadSocket && !connected)) idleSince = now
+                    hadSocket = connected
+                    val waitMs = DeliveryPollPolicy.delayMs(
+                        busy, connected, now - idleSince, kotlin.random.Random.nextLong(501L)
+                    )
+                    withTimeoutOrNull(waitMs) { orderWakeups.receive() }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    withTimeoutOrNull(addJitter(getBaseInterval())) { orderWakeups.receive() }
+                    withTimeoutOrNull(15_000L) { orderWakeups.receive() }
                 }
             }
         }
@@ -688,10 +673,12 @@ class UssdDialerService : Service() {
                 }
 
                 realtimeConnected = false
+                requestOrderPoll()
                 bulkSmsWebSocket?.close(1000, "Reconnecting")
                 bulkSmsWebSocket = null
             } catch (e: Exception) {
                 realtimeConnected = false
+                requestOrderPoll()
                 android.util.Log.e("UssdDialer", "❌ Realtime listener error: ${e.message}")
             }
 
