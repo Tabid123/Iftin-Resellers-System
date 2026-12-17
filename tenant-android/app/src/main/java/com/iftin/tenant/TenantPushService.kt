@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -24,7 +25,7 @@ class TenantPushService : FirebaseMessagingService() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
-        val id = (message.messageId ?: message.data["notification_id"] ?: title + body).hashCode()
+        val id = (message.data["notification_id"] ?: message.messageId ?: title + body).hashCode()
         val open = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -32,6 +33,8 @@ class TenantPushService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, TENANT_PUSH_CHANNEL)
             .setSmallIcon(R.drawable.ic_tenant_notification)
+            // Use the local logo generated for this APK, never a logo from a remote payload.
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.drawable.tenant_launcher))
             .setContentTitle(title.take(100))
             .setContentText(body.take(500))
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(500)))
