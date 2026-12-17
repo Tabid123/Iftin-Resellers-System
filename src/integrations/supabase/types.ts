@@ -1739,6 +1739,93 @@ export type Database = {
           },
         ]
       }
+      native_app_feature_catalog: {
+        Row: {
+          default_enabled: boolean
+          feature_key: string
+          label: string
+        }
+        ComputedFields: never
+        Insert: {
+          default_enabled?: boolean
+          feature_key: string
+          label: string
+        }
+        Update: {
+          default_enabled?: boolean
+          feature_key?: string
+          label?: string
+        }
+        Relationships: []
+      }
+      native_catalog_revisions: {
+        Row: {
+          revision: number
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          revision?: number
+          tenant_id: string
+        }
+        Update: {
+          revision?: number
+          tenant_id?: string
+        }
+        Relationships: []
+      }
+      native_firebase_configs: {
+        Row: {
+          client_config: NonNullable<Json>
+          package_id: string
+          public_push_enabled: boolean
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_config: NonNullable<Json>
+          package_id: string
+          public_push_enabled?: boolean
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          client_config?: NonNullable<Json>
+          package_id?: string
+          public_push_enabled?: boolean
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "native_firebase_configs_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      native_market_payment_profiles: {
+        Row: {
+          currency_code: string
+          market: string
+          receiver_routes: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          currency_code: string
+          market: string
+          receiver_routes: NonNullable<Json>
+        }
+        Update: {
+          currency_code?: string
+          market?: string
+          receiver_routes?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           created_at: string
@@ -2877,6 +2964,30 @@ export type Database = {
         }
         Relationships: []
       }
+      tenant_app_store_tracking: {
+        Row: {
+          stage: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          stage: string
+          tenant_id: string
+        }
+        Update: {
+          stage?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_app_store_tracking_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tenant_fab_contacts: {
         Row: {
           support_call: string
@@ -2933,6 +3044,82 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "tenant_members_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tenant_native_app_config: {
+        Row: {
+          currency_code: string | null
+          latest_version_code: number
+          maintenance: boolean
+          min_version_code: number
+          privacy_url: string | null
+          promotion_text: string | null
+          receiver_prefixes: string[] | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          currency_code?: string | null
+          latest_version_code?: number
+          maintenance?: boolean
+          min_version_code?: number
+          privacy_url?: string | null
+          promotion_text?: string | null
+          receiver_prefixes?: string[] | null
+          tenant_id: string
+        }
+        Update: {
+          currency_code?: string | null
+          latest_version_code?: number
+          maintenance?: boolean
+          min_version_code?: number
+          privacy_url?: string | null
+          promotion_text?: string | null
+          receiver_prefixes?: string[] | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_native_app_config_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tenant_native_app_features: {
+        Row: {
+          enabled: boolean
+          feature_key: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          enabled: boolean
+          feature_key: string
+          tenant_id: string
+        }
+        Update: {
+          enabled?: boolean
+          feature_key?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_native_app_features_feature_key_fkey"
+            columns: ["feature_key"]
+            isOneToOne: false
+            referencedRelation: "native_app_feature_catalog"
+            referencedColumns: ["feature_key"]
+          },
+          {
+            foreignKeyName: "tenant_native_app_features_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -3180,18 +3367,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      tenant_app_store_tracking: {
-        Row: { tenant_id: string; stage: string }
-        Insert: { tenant_id: string; stage: string }
-        Update: { stage?: string }
-        Relationships: [{
-          foreignKeyName: "tenant_app_store_tracking_tenant_id_fkey"
-          columns: ["tenant_id"]
-          isOneToOne: true
-          referencedRelation: "tenants"
-          referencedColumns: ["id"]
-        }]
       }
       tenants: {
         Row: {
@@ -3750,6 +3925,13 @@ export type Database = {
         Args: { p_device_id: string }
         Returns: Json
       }
+      claim_native_fcm_job: {
+        Args: { p_id: string; p_nonce: string }
+        Returns: {
+          device_token: string
+          tenant_id: string
+        }[]
+      }
       claim_next_delivery: {
         Args: { p_device_id: string; p_providers: string[] }
         Returns: Json
@@ -3838,6 +4020,15 @@ export type Database = {
       expire_delivery_processing: {
         Args: { p_tenant_id: string }
         Returns: Json
+      }
+      finish_native_fcm_job: {
+        Args: {
+          p_id: string
+          p_nonce: string
+          p_provider_status: number
+          p_status: string
+        }
+        Returns: undefined
       }
       flag_unserved_deliveries: {
         Args: Record<PropertyKey, never>
@@ -4224,6 +4415,10 @@ export type Database = {
         Returns: boolean
       }
       is_super_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      link_native_fcm_checkout: {
+        Args: { p_checkout_id: string; p_order_id: string }
+        Returns: undefined
+      }
       manual_delivery_catalog: { Args: { p_provider: string }; Returns: Json }
       manual_delivery_tenant: {
         Args: Record<PropertyKey, never>
@@ -4388,12 +4583,46 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      start_hargeisa_payment_checkout: {
+        Args: {
+          p_customer: string
+          p_package: string
+          p_payment: string
+          p_price: number
+          p_receiver: string
+          p_sender: string
+        }
+        Returns: string
+      }
+      start_kaafiye_edahab_checkout: {
+        Args: {
+          p_customer: string
+          p_package: string
+          p_payment: string
+          p_price: number
+          p_receiver: string
+          p_sender: string
+        }
+        Returns: string
+      }
       start_kaafiye_zaad_checkout: {
         Args: {
           p_customer: string
           p_package: string
           p_payment: string
           p_price: number
+          p_receiver: string
+          p_sender: string
+        }
+        Returns: string
+      }
+      start_native_hargeisa_checkout: {
+        Args: {
+          p_customer: string
+          p_package: string
+          p_payment: string
+          p_price: number
+          p_push_token: string
           p_receiver: string
           p_sender: string
         }
