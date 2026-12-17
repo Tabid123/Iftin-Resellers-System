@@ -97,6 +97,23 @@ if (slug !== 'ayaan' && dataLogo) {
 execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center', '-extent', '384x384', output + '/tenant-login-logo.png']);
 execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none', '-gravity', 'center', '-extent', '192x192', iconDir + '/tenant_launcher.png']);
 
+// Android notification small icons use only the alpha mask, not full-color artwork.
+// Use the exact tenant launcher artwork. Remove an opaque, uniform corner background.
+const notificationSource = output + '/tenant-login-logo.png';
+const corner = execFileSync('convert', [notificationSource, '-format', '%[pixel:p{0,0}]', 'info:'], { encoding: 'utf8' }).trim();
+const alpha = Number(execFileSync('convert', [notificationSource, '-format', '%[fx:p{0,0}.a]', 'info:'], { encoding: 'utf8' }));
+const removeBackground = alpha > 0.95 ? ['-fuzz', '18%', '-transparent', corner] : [];
+const notificationMask = iconDir + '/ic_tenant_notification.png';
+execFileSync('convert', [notificationSource, '-alpha', 'on', ...removeBackground,
+  '-channel', 'RGB', '-evaluate', 'set', '100%', '+channel', '-trim', '+repage',
+  '-resize', '80x80', '-gravity', 'center', '-background', 'none', '-extent', '96x96', 'PNG32:' + notificationMask]);
+const coverage = Number(execFileSync('convert', [notificationMask, '-alpha', 'extract', '-format', '%[fx:mean]', 'info:'], { encoding: 'utf8' }));
+if (!Number.isFinite(coverage) || coverage < 0.025) {
+  // A flat-color logo has no recoverable foreground; keep its original silhouette.
+  execFileSync('convert', [notificationSource, '-alpha', 'on', '-channel', 'RGB', '-evaluate', 'set', '100%', '+channel',
+    '-resize', '80x80', '-gravity', 'center', '-background', 'none', '-extent', '96x96', 'PNG32:' + notificationMask]);
+}
+
 const splashColor = (process.env.PILOT_SPLASH_COLOR || (/^#[0-9a-f]{6}$/i.test(snapshot.tenant.primary_color) ? snapshot.tenant.primary_color : '#FFFFFF')).trim();
 if (!/^#[0-9a-f]{6}$/i.test(splashColor)) {
   throw new Error('splash_color must be a hex color such as #4A148C');
