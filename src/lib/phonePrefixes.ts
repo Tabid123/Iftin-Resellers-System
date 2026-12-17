@@ -46,6 +46,12 @@ export function formatPrefixes(allowed: string[]): string {
 
 /** Payment sender prefixes are tenant-specific, unlike fixed receiver network rules. */
 export function getPaymentSenderPrefixes(name?: string | null, dbPrefix?: string | null): string[] {
+  // EVC Plus supports both Hormuud ranges for every tenant. Older tenant
+  // settings often contain just 61 (or 77); neither may narrow this wallet.
+  // Do not modify the configured USSD prefix or other wallet rules.
+  const providerKey = String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (['hormuud', 'evc', 'evcplus'].includes(providerKey)) return ['61', '77'];
+
   const raw = String(dbPrefix ?? '').trim();
   if (/^\d{2}(?:[\s,]+\d{2})*$/.test(raw)) return Array.from(new Set(raw.split(/[\s,]+/)));
   return getAllowedPrefixes(name);
