@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from '@/lib/router-compat';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -471,6 +471,7 @@ Save anyway?`;
     setShowAdd(false); setEditingId(null);
   };
 
+  const packageFormRef = useRef<HTMLDivElement>(null);
   const startEditPkg = (item: any) => {
     setEditingId(item.id);
     setNewPkg({
@@ -480,6 +481,12 @@ Save anyway?`;
       category_id: item.category_id || '', ussd_code: item.ussd_code || '', connection_type_label: item.connection_type_label || 'Data',
     });
     setShowAdd(true); setExpandedId(null);
+    requestAnimationFrame(() => {
+      packageFormRef.current?.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    });
   };
 
   const providerFiltered = packages;
@@ -640,7 +647,7 @@ Save anyway?`;
         <Plus className="w-4 h-4" /> {isSo ? 'Package Cusub Ku Dar' : 'Add New Package'}
       </button>
       {showAdd && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl border p-3 space-y-2 animate-in slide-in-from-top-2">
+        <div ref={packageFormRef} className="scroll-mt-24 bg-white dark:bg-gray-800 rounded-xl border p-3 space-y-2 animate-in slide-in-from-top-2">
           <div className="text-xs font-bold text-gray-600 dark:text-gray-300">{editingId ? '✏️ Edit' : '➕ New'}</div>
           <select value={newPkg.provider_id} onChange={e => setNewPkg(p => ({...p, provider_id: e.target.value, category_id: ''}))} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none">
             <option value="">{isSo ? 'Dooro Provider *' : 'Select Provider *'}</option>
