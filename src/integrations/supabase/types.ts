@@ -4456,6 +4456,16 @@ export type Database = {
             }
             Returns: Json
           }
+      resolve_checkout_package_amount: {
+        Args: {
+          p_discovery_id?: string
+          p_package_id: string
+          p_provider_id: string
+          p_submitted_amount: number
+          p_tenant_id: string
+        }
+        Returns: number
+      }
       rewards_is_enabled: { Args: Record<PropertyKey, never>; Returns: boolean }
       save_package_with_rewards: {
         Args: {
