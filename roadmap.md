@@ -15,6 +15,10 @@
 
 # Current work
 
+- [x] Enforce stored package prices for pending checkouts across all tenants; preserve configured secret prices and validated discovery checkouts.
+- [x] Correct existing mismatched pending checkouts without changing completed orders or manual delivery.
+- [x] Verify the deployed trigger and zero incorrect pending fixed-price checkouts; 14 regression tests pass, including real PostgreSQL trigger execution in the local test database.
+
 - [x] Remove the second component-chunk loading boundary from platform admin route shells; seven loading tests pass and public login entry opens without runtime errors.
 - [ ] Verify reseller details with an authenticated super-admin session; external unmanaged authentication is unavailable to browser tooling.
 
