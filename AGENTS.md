@@ -11,6 +11,8 @@
 
 ## Project architecture
 
+- Deno checks use automatic npm dependency resolution via the root deno.json so Edge Runtime type dependencies do not rely on the web app's packages.
+
 - Platform admin route shells disable automatic route splitting because their pages already use React.lazy; this avoids a second component-chunk loading boundary.
 
 - Tenant creation rejects duplicate owner emails before inserting a tenant and never reuses or changes existing Auth accounts; rollback deletes only the newly created owner.
