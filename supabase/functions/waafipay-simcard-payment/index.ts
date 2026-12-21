@@ -44,12 +44,12 @@ Deno.serve(async (req) => {
     // Load order and confirm ownership
     const { data: order, error: orderErr } = await admin
       .from('sim_card_orders')
-      .select('id, tenant_id, user_id, price, payment_status, sim_number')
+      .select('id, tenant_id, user_id, price, payment_status, sim_number, sim_provider, payment_phone, payment_provider')
       .eq('id', orderId)
       .maybeSingle();
 
     // Tenant must match the order and SIM feature must be ON for that tenant.
-    if (order && tenantId && order.tenant_id !== tenantId) {
+    if (order && order.tenant_id !== tenantId) {
       return new Response(
         JSON.stringify({ success: false, error: 'Tenant mismatch' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
@@ -58,12 +58,12 @@ Deno.serve(async (req) => {
     if (order) {
       const { data: feature } = await admin
         .from('tenant_sim_features')
-        .select('enabled')
+        .select('enabled,waafipay_enabled')
         .eq('tenant_id', order.tenant_id)
         .maybeSingle();
-      if (!feature?.enabled) {
+      if (!feature?.enabled || feature.waafipay_enabled !== true) {
         return new Response(
-          JSON.stringify({ success: false, error: 'SIM Cards feature is not enabled for this tenant' }),
+          JSON.stringify({ success: false, error: 'SIM WaafiPay is not enabled for this tenant' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
         );
       }
@@ -88,6 +88,20 @@ Deno.serve(async (req) => {
         JSON.stringify({ success: true, message: 'Already paid' }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       );
+    }
+
+    const { data: card } = await admin.from('sim_cards_catalog')
+      .select('providers').eq('tenant_id', order.tenant_id).eq('number', order.sim_number)
+      .eq('is_active', true).is('sold_at', null).maybeSingle();
+    const matches = Array.isArray(card?.providers) && card.providers.some(
+      (option: { provider: string; price: string; free?: boolean }) =>
+        !option.free && option.provider === order.sim_provider &&
+        Number(String(option.price).replace('$', '').trim()) === Number(amount)
+    );
+    if (!matches || order.payment_status !== 'pending' ||
+        normalizeMsisdn(order.payment_phone) !== normalizeMsisdn(paymentPhone) ||
+        order.payment_provider !== paymentProvider) {
+      return Response.json({ success: false, error: 'Invalid SIM order' }, { status: 409, headers: corsHeaders });
     }
 
     const { data: credentials, error: credentialError } = await admin.rpc(
@@ -132,7 +146,13 @@ Deno.serve(async (req) => {
       },
     };
 
-    console.log('[waafipay] sending', { orderId, msisdn, amountStr, paymentProvider });
+
+    const { data: claimed } = await admin.from('sim_card_orders')
+      .update({ waafipay_reference_id: referenceId }).eq('id', orderId)
+      .eq('payment_status', 'pending').is('waafipay_reference_id', null).select('id').maybeSingle();
+    if (!claimed) {
+      return Response.json({ success: false, error: 'Order already submitted' }, { status: 409, headers: corsHeaders });
+    }
 
     let waafiResp: any = null;
     let httpStatus = 0;
@@ -144,7 +164,6 @@ Deno.serve(async (req) => {
       });
       httpStatus = resp.status;
       const text = await resp.text();
-      console.log('[waafipay] response', { httpStatus, text });
       try {
         waafiResp = JSON.parse(text);
       } catch {

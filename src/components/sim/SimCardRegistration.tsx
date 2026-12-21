@@ -234,9 +234,9 @@ const FieldGroup = ({
 );
 
 const SimCardRegistration = () => {
-  const { enabled, loading } = useSimFeature();
+  const { enabled, loading, waafipayEnabled } = useSimFeature();
   if (loading) return null;
-  if (!enabled) return (
+  if (!enabled || !waafipayEnabled) return (
     <div className="min-h-screen bg-background flex items-center justify-center px-6">
       <p className="text-sm text-muted-foreground text-center">SIM Cards hadda lama heli karo.</p>
     </div>
