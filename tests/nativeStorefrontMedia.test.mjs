@@ -109,10 +109,10 @@ test('receiver must match the selected network in online and offline native chec
 test('rewards and ecommerce are dynamic server-controlled native add-ons', () => {
  const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
  const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
- assert.match(activity,/rpc\(apiSettings, tenant, "rewards_is_enabled", JSONObject\(\)\)/);
- assert.match(activity,/updated\.put\("rewardsEnabled", rewards\.optBoolean\(0, false\)\)/);
- assert.match(activity,/rpc\(apiSettings, tenant, "shop_is_enabled", JSONObject\(\)\)/);
- assert.match(activity,/updated\.put\("shopEnabled", shop\.optBoolean\(0, false\)\)/);
+ assert.match(activity,/rpcText\(apiSettings, tenant, "rewards_is_enabled", JSONObject\(\)\)\.trim\(\) == "true"/);
+ assert.match(activity,/updated\.put\("rewardsEnabled", false\)/);
+ assert.match(activity,/rpcText\(apiSettings, tenant, "shop_is_enabled", JSONObject\(\)\)\.trim\(\) == "true"/);
+ assert.match(activity,/updated\.put\("shopEnabled", false\)/);
  assert.match(storefront,/catalog\.optBoolean\("rewardsEnabled",false\)/);
  assert.match(storefront,/catalog\.optBoolean\("shopEnabled",false\)/);
  assert.match(storefront,/\/rewards"/);
