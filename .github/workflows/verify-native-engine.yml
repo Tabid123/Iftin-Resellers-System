@@ -35,4 +35,6 @@ jobs:
           mkdir -p tenant-android/app/build/storefront-res/{values,drawable}
           printf '%s\n' '<resources><color name="tenant_splash_background">#FFFFFF</color></resources>' > tenant-android/app/build/storefront-res/values/ci_splash.xml
           cp tenant-android/assets/iftin-profile-logo.webp tenant-android/app/build/storefront-res/drawable/tenant_splash_logo.webp
+          cp tenant-android/assets/iftin-profile-logo.webp tenant-android/app/build/storefront-res/drawable/tenant_launcher.webp
+          printf '%s\n' '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFF" android:pathData="M4,4h16v16h-16z"/></vector>' > tenant-android/app/build/storefront-res/drawable/ic_tenant_notification.xml
       - run: gradle -p tenant-android :app:assembleDebug --no-daemon
