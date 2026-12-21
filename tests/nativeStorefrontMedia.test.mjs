@@ -29,3 +29,16 @@ test('native artwork uses database category path and source-matched offline fall
  assert.match(prep,/public\/storage\/categories/);
  assert.match(boot,/category\.native_source_key/);
 });
+
+test('all four native bottom tabs have a clear selected state and semantic selection',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const nav=src.slice(src.indexOf('private data class StorefrontTab'),src.indexOf('private fun OfflinePurchaseDialog'));
+ for(const name of ['Home','History','Notifications','Person']){
+  assert.ok(nav.includes('Icons.Outlined.'+name+', Icons.Filled.'+name),name);
+ }
+ assert.match(nav,/selectable\(selected = active, role = Role.Tab/);
+ assert.match(nav,/background\(if \(active\) capsule else Color.Transparent/);
+ assert.match(nav,/if \(active\) item.selectedIcon else item.icon/);
+ assert.match(nav,/fontWeight = if \(active\) FontWeight.Bold else FontWeight.Medium/);
+ assert.match(nav,/tenantBarContentColor\(capsule\)/);
+});

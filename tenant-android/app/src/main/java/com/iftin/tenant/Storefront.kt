@@ -29,6 +29,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.History
@@ -49,6 +52,9 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -526,52 +532,59 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text("Badal Lambarka", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, headerContent, tenant.optString("slug") == "kaafiye-market", ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, tenant.optString("slug") == "kaafiye-market", ::selectTab)
     }
 }
 
+private data class StorefrontTab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
+
 private val StorefrontTabs = listOf(
-    "Hoyga" to Icons.Outlined.Home,
-    "Dalabyada" to Icons.Outlined.History,
-    "Ogeysiis" to Icons.Outlined.Notifications,
-    "Profile" to Icons.Outlined.Person
+    StorefrontTab("Hoyga", Icons.Outlined.Home, Icons.Filled.Home),
+    StorefrontTab("Dalabyada", Icons.Outlined.History, Icons.Filled.History),
+    StorefrontTab("Ogeysiis", Icons.Outlined.Notifications, Icons.Filled.Notifications),
+    StorefrontTab("Profile", Icons.Outlined.Person, Icons.Filled.Person)
 )
 
 private fun tenantBarContentColor(primary: Color): Color =
     if (primary.luminance() > .179f) Color.Black else Color.White
 
 @Composable
-private fun StorefrontNavigation(tab: Int, primary: Color, contentColor: Color, whiteBar: Boolean, onSelect: (Int) -> Unit) {
-    if (whiteBar) {
-        val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-        Row(Modifier.fillMaxWidth().shadow(10.dp, shape).background(Color.White, shape)
-            .padding(horizontal = 4.dp, vertical = 6.dp)) {
-            StorefrontTabs.forEachIndexed { index, (label, icon) ->
-                val active = tab == index
-                val tint = if (active) primary else Color(0xFF45464D)
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { onSelect(index) }.padding(vertical = 3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(62.dp, 32.dp).background(if (active) primary.copy(alpha = .10f) else Color.Transparent,
-                        RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
-                        Icon(if (active && index == 0) Icons.Filled.Home else icon, null, Modifier.size(23.dp), tint = tint)
-                    }
-                    Text(label, color = tint, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
-                }
-            }
-        }
-        return
-    }
-    Row(Modifier.fillMaxWidth().background(primary).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 6.dp)) {
-        StorefrontTabs.forEachIndexed { index, (label, icon) ->
-            val tint = contentColor
+private fun StorefrontNavigation(tab: Int, primary: Color, whiteBar: Boolean, onSelect: (Int) -> Unit) {
+    val background = if (whiteBar) Color.White else primary
+    val onBackground = tenantBarContentColor(background)
+    // A solid contrast capsule and filled icon identify the current route on
+    // every tenant color, including light colors and Kaafiye's white bar.
+    val capsule = if (whiteBar) {
+        if (primary.luminance() <= .179f) primary else Color(0xFF263238)
+    } else onBackground
+    val selectedIconTint = tenantBarContentColor(capsule)
+    val inactiveTint = if (whiteBar) Color(0xFF62636A) else onBackground
+    val selectedLabelTint = if (whiteBar) capsule else onBackground
+    val barShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    val bar = if (whiteBar) Modifier.shadow(10.dp, barShape).background(background, barShape)
+        else Modifier.background(background)
+    Row(Modifier.fillMaxWidth().then(bar).selectableGroup()
+        .padding(horizontal = 6.dp, vertical = 6.dp)) {
+        StorefrontTabs.forEachIndexed { index, item ->
+            val active = tab == index
             Column(
-                Modifier.weight(1f).clickable { onSelect(index) }.padding(vertical = 4.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
+                    .padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                Text(label, color = tint, fontSize = 11.sp, fontWeight = if (index == tab) FontWeight.Bold else FontWeight.Medium)
+                Box(
+                    Modifier.size(56.dp, 32.dp).background(if (active) capsule else Color.Transparent,
+                        RoundedCornerShape(50)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(if (active) item.selectedIcon else item.icon, contentDescription = null,
+                        tint = if (active) selectedIconTint else inactiveTint, modifier = Modifier.size(23.dp))
+                }
+                Text(item.label, color = if (active) selectedLabelTint else inactiveTint,
+                    fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
