@@ -373,6 +373,17 @@ class MainActivity : ComponentActivity() {
         safely {
             updated.put("rewardsEnabled", rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true")
         }
+        updated.put("rewardPackagePoints", JSONObject())
+        if (updated.optBoolean("rewardsEnabled", false)) safely {
+            val rewards = loadTenantRows(tid, "reward-package-badges",
+                "tenant_reward_packages?select=package_id,points&tenant_id=eq.$tid&points=gt.0")
+            updated.put("rewardPackagePoints", JSONObject().apply {
+                rewards.rows().forEach { row ->
+                    val points = row.optDouble("points")
+                    if (points.isFinite() && points > 0) put(row.getString("package_id"), points)
+                }
+            })
+        }
         updated.put("shopEnabled", false)
         safely {
             updated.put("shopEnabled", rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true")
