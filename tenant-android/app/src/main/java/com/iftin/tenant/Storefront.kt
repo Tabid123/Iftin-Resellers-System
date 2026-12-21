@@ -758,12 +758,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
         val validSender = sender.length == 9 && (!offline || senderPrefixes.isNotEmpty()) && (senderPrefixes.isEmpty() || senderPrefixes.any { sender.startsWith(it) }) &&
             (!isHargeisa || sender.startsWith("6"))
-        val enforceReceiverRoutes = offline || isHargeisa || configuredReceiverRules
-        val wrongNetwork = enforceReceiverRoutes && !isAdsl && receiver.length >= 2 &&
+        // A mobile receiver must always belong to the selected network. Do not
+        // relax validation merely because checkout is online; the same shared
+        // routing rules protect every tenant and both online/offline flows.
+        val enforceReceiverRoutes = !isAdsl
+        val wrongNetwork = enforceReceiverRoutes && receiver.length >= 2 &&
             receiver.take(2) !in allowedReceiverPrefixes
         val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1")
-            else if (enforceReceiverRoutes) receiver.length == 9 && !wrongNetwork && allowedReceiverPrefixes.isNotEmpty()
-            else receiver.length in 7..9
+            else receiver.length == 9 && !wrongNetwork && allowedReceiverPrefixes.isNotEmpty()
         val canContinue = validSender && validReceiver 
         val receiverFocus = remember { FocusRequester() }
         val close: () -> Unit = {
