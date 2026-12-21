@@ -19,7 +19,7 @@ import {
   XCircle, ListOrdered, History, Send, Megaphone, CreditCard,
   BarChart3, AlertTriangle, Wallet, Package, Briefcase, Grid3x3,
   Star, Layers, Zap, ImageIcon, WifiOff, ShieldCheck, FileText,
-  Receipt, Moon, Sun, Globe, Banknote, Search, Gift,
+  Receipt, Moon, Sun, Globe, Banknote, Gift,
 } from 'lucide-react';
 import TenantBrandMark from '@/components/TenantBrandMark';
 import { useTenant } from '@/contexts/TenantContext';
@@ -88,7 +88,6 @@ const menuGroups: MenuItem[] = [
       { label: 'Bundling Rules', labelSo: 'Xirmooyin', icon: Layers, path: '/dashboard/delivery-rules' },
       { label: 'System Codes', labelSo: 'USSD Codes', icon: Layers, path: '/dashboard/system-codes' },
       { label: 'SIM PINs', labelSo: 'SIM PINs', icon: Layers, path: '/dashboard/sim-pins' },
-      { label: 'Discovery Pricing', labelSo: 'Qiimaha Baarista', icon: Search, path: '/dashboard/discovery-pricing' },
     ],
   },
   {
