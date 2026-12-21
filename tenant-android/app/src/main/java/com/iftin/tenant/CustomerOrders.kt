@@ -104,7 +104,17 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
     LaunchedEffect(registered, tenant) {
         val sender = registered ?: return@LaunchedEffect
         while (true) {
-            orders = nativePurchases(context, tenant).rows().filter { it.optString("sender_phone") == sender }
+            val localOrders = nativePurchases(context, tenant).rows().filter { it.optString("sender_phone") == sender }
+            val remoteOrders = if (connectedNow(context)) {
+                withContext(Dispatchers.IO) {
+                    try { fetchCustomerOrderHistory(context, tenant, sender) }
+                    catch (_: java.io.IOException) { emptyList() }
+                    catch (_: org.json.JSONException) { emptyList() }
+                }
+            } else emptyList()
+            orders = (remoteOrders + localOrders)
+                .distinctBy { it.optString("id") }
+                .sortedByDescending { it.optString("created_at") }
             val ids = orders.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
                 runCatching { UUID.fromString(row.optString("id")).toString() }.getOrNull()
             }.take(50)
@@ -255,6 +265,33 @@ internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>,
         { if (!busy && it.length <= 9 && it.all { digit -> digit in '0'..'9' }) { sender = it; error = "" } },
         { if (!busy && it.length <= 9 && it.all { digit -> digit in '0'..'9' }) { receiver = it; error = "" } },
         onExit,::saveNumbers,senders,receivers,accent,busy,error,network(sender),network(receiver),providers)
+}
+
+private fun fetchCustomerOrderHistory(context: Context, tenant: String, sender: String): List<JSONObject> {
+    val settings = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
+    val endpoint = settings.getString("url").trimEnd('/')
+    val connection = URL("$endpoint/rest/v1/rpc/get_customer_order_history").openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 4000
+        connection.readTimeout = 4000
+        connection.doOutput = true
+        val key = settings.getString("publicKey")
+        connection.setRequestProperty("apikey", key)
+        if (!key.startsWith("sb_publishable_")) connection.setRequestProperty("Authorization", "Bearer $key")
+        connection.setRequestProperty("x-tenant-id", tenant)
+        connection.setRequestProperty("Content-Type", "application/json")
+        val body = JSONObject().put("customer_phone_number", sender).put("p_tenant_id", tenant)
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        return connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }.rows().map { row ->
+            JSONObject(row.toString())
+                .put("source", row.optString("payment_source"))
+                .put("note", row.optString("delivery_notes"))
+                .put("sender_phone", row.optString("sender_phone").ifBlank { sender })
+        }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private fun fetchNativeOrderStatuses(context: Context, tenant: String, sender: String, ids: List<String>): Map<String, String> {
