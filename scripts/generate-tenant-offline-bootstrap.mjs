@@ -140,17 +140,8 @@ for (const provider of Array.isArray(providers) ? providers : []) {
     rpc(tenant.market === 'hargeisa' ? 'get_kaafiye_preview_packages' : 'get_public_packages', tenantId, { p_provider_id: providerId }),
   ]);
   if (Array.isArray(providerCategories)) categories.push(...providerCategories);
-  let discoveryIds = new Set();
-  if (process.env.NATIVE_PRODUCTION_SIGNING === 'true' && tenant.market !== 'hargeisa') {
-    try {
-      const roots = await rpc('get_discovery_root_ids', tenantId, { p_provider_id: providerId });
-      discoveryIds = new Set(Array.isArray(roots) ? roots.map(row => String(row.package_id)) : []);
-    } catch {
-      console.warn('Discovery root lookup unavailable during native bootstrap');
-    }
-  }
-  packages[providerId] = Array.isArray(providerPackages) ? providerPackages.map(row =>
-    discoveryIds.has(String(row.id)) ? { ...row, is_discovery_root: true } : row) : [];
+  packages[providerId] = Array.isArray(providerPackages) ? providerPackages.filter(row =>
+    row.is_discovery_root !== true && row.is_active !== false && Number(row.selling_price) > 0) : [];
 }
 
 const appSettings = Array.isArray(appSettingsRaw)
