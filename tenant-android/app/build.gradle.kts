@@ -19,8 +19,8 @@ android {
         applicationId = if (production) releaseEnv("NATIVE_APP_ID") else System.getenv("PILOT_APP_ID") ?: "com.iftin.tenant.ayaan.pilot"
         manifestPlaceholders["pilotAppName"] = System.getenv("PILOT_APP_NAME") ?: "Ayaan Data Pilot"
         versionCode = if (production) releaseEnv("NATIVE_VERSION_CODE").toInt() else (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(9) ?: 9)
-        // Use API 24 for all Play production builds; leave pilot builds unchanged.
-        minSdk = if (production) 24 else 23
+        // Firebase Messaging 26 requires API 24 in every build variant.
+        minSdk = 24
         targetSdk = 36
         versionName = if (production) releaseEnv("NATIVE_VERSION_NAME") else "0.9.17"
     }
