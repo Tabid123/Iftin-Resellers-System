@@ -369,13 +369,13 @@ class MainActivity : ComponentActivity() {
         }
         // These add-ons are server-controlled. The APK never decides eligibility:
         // Super Admin can enable/disable them without shipping another build.
+        updated.put("rewardsEnabled", false)
         safely {
-            val rewards = rpc(apiSettings, tenant, "rewards_is_enabled", JSONObject())
-            updated.put("rewardsEnabled", rewards.optBoolean(0, false))
+            updated.put("rewardsEnabled", rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true")
         }
+        updated.put("shopEnabled", false)
         safely {
-            val shop = rpc(apiSettings, tenant, "shop_is_enabled", JSONObject())
-            updated.put("shopEnabled", shop.optBoolean(0, false))
+            updated.put("shopEnabled", rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true")
         }
         safely {
             val fresh = rpc(apiSettings, tenant, "get_active_providers", JSONObject())
