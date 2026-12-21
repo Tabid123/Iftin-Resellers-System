@@ -373,6 +373,17 @@ class MainActivity : ComponentActivity() {
         safely {
             updated.put("rewardsEnabled", rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true")
         }
+        updated.put("rewardPackagePoints", JSONObject())
+        if (updated.optBoolean("rewardsEnabled", false)) safely {
+            val rewards = loadTenantRows(tid, "reward-package-badges",
+                "tenant_reward_packages?select=package_id,points&tenant_id=eq.$tid&points=gt.0")
+            updated.put("rewardPackagePoints", JSONObject().apply {
+                rewards.rows().forEach { row ->
+                    val points = row.optDouble("points")
+                    if (points.isFinite() && points > 0) put(row.getString("package_id"), points)
+                }
+            })
+        }
         updated.put("shopEnabled", false)
         safely {
             updated.put("shopEnabled", rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true")
@@ -397,6 +408,11 @@ class MainActivity : ComponentActivity() {
             safely {
                 val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
                 val fresh = rpc(apiSettings, tenant, packageRpc, input)
+                var discoveryIds = emptySet<String>()
+                if (!usesHargeisaMarket(tenant)) safely {
+                    discoveryIds = rpc(apiSettings, tenant, "get_discovery_root_ids", input).rows()
+                        .map { it.optString("package_id") }.toSet()
+                }
                 packages.put(id, JSONArray(fresh.rows().map { pack ->
                     // Respect the same visibility flag as the web storefront. A
                     // missing flag (including Hargeisa) must not expose a cost.
@@ -412,6 +428,8 @@ class MainActivity : ComponentActivity() {
                         .put("cost_price", visibleCost ?: JSONObject.NULL)
                         .put("category_id", pack.optString("category_id"))
                         .put("connection_type_label", pack.optString("connection_type_label"))
+                        .put("is_discovery_root", pack.optString("id") in discoveryIds || pack.opt("is_discovery_root") == true ||
+                            pack.optString("ussd_code").startsWith("*212") || pack.optString("package_code").startsWith("*212"))
                 }))
             }
             safely {

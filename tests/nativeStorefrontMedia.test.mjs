@@ -118,3 +118,35 @@ test('rewards and ecommerce are dynamic server-controlled native add-ons', () =>
  assert.match(storefront,/\/rewards"/);
  assert.match(storefront,/\/shop"/);
 });
+
+
+test('native discovery roots project only a safe flag and never enter fixed-price checkout', () => {
+ for (const root of [
+   {is_discovery_root:true, selling_price:0},
+   {ussd_code:'*212*123#', selling_price:0},
+   {package_code:'*212*123#', selling_price:0}
+ ]) {
+   const projected = projectNativePackage(root);
+   assert.equal(projected.is_discovery_root,true);
+   assert.equal(projected.selling_price,0);
+   assert.equal(projected.ussd_code,undefined);
+   assert.equal(projected.package_code,undefined);
+ }
+ assert.equal(projectNativePackage({selling_price:0.17}).is_discovery_root,false);
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const main=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ assert.ok(src.includes('category in activeCategories'));
+ assert.ok(src.includes('pack.optBoolean("is_discovery_root") || price == null || price.signum() <= 0'));
+ assert.ok(src.includes('visiblePackages(providerId.orEmpty())'));
+ assert.ok(main.includes('get_discovery_root_ids'));
+});
+
+
+test('reward package badges use live tenant points only while rewards are enabled', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.ok(activity.includes('tenant_reward_packages?select=package_id,points&tenant_id=eq.$tid&points=gt.0'));
+ assert.ok(activity.includes('updated.put("rewardPackagePoints", JSONObject())'));
+ assert.ok(src.includes('online && catalog.optBoolean("rewardsEnabled", false)'));
+ assert.ok(src.includes('rewardPoints = rewardPoints(pack)'));
+});

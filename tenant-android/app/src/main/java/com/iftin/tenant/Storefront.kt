@@ -160,14 +160,34 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = nativeUsesShillings(catalog)
     val receiverRoutes = remember(catalog) { nativeReceiverRoutes(catalog) }
+    fun rewardPoints(pack: JSONObject): Double =
+        if (online && catalog.optBoolean("rewardsEnabled", false))
+            catalog.optJSONObject("rewardPackagePoints")?.optDouble(pack.optString("id"), 0.0) ?: 0.0
+        else 0.0
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
-    val featured = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
+    fun visiblePackages(id: String): List<JSONObject> {
+        val activeCategories = catalog.optJSONArray("categories").rows()
+            .filter { it.optString("provider_id") == id }.map { it.optString("id") }.toSet()
+        return catalog.optJSONObject("packages")?.optJSONArray(id).rows().filter { pack ->
+            val category = pack.optString("category_id")
+            category.isBlank() || category == "null" || category in activeCategories
+        }
+    }
+    val featured = remember(catalog) {
+        catalog.optJSONArray("featuredPackages").rows().mapNotNull { entry ->
+            val id = entry.optString("provider_id")
+            if (providers.none { it.optString("id") == id }) return@mapNotNull null
+            val pack = visiblePackages(id).firstOrNull { it.optString("id") == entry.optString("package_id") }
+                ?: return@mapNotNull null
+            JSONObject(entry.toString()).put("selling_price", pack.opt("selling_price") ?: JSONObject.NULL)
+                .put("is_discovery_root", pack.optBoolean("is_discovery_root"))
+        }
+    }
     val useAvailablePackages = featured.isEmpty()
     val popular = if (useAvailablePackages) remember(catalog) {
-        val packages = catalog.optJSONObject("packages")
         providers.flatMap { provider ->
             val id = provider.getString("id")
-            packages?.optJSONArray(id).rows().map { pack ->
+            visiblePackages(id).map { pack ->
                 JSONObject(pack.toString())
                     .put("package_id", pack.getString("id"))
                     .put("provider_id", id)
@@ -193,12 +213,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val category = categories.firstOrNull { it.optString("id") == categoryId }
     val showPackages = category != null || (provider != null && categories.isEmpty())
     val packages = remember(catalog, providerId, categoryId, category) {
-        catalog.optJSONObject("packages")?.optJSONArray(providerId.orEmpty()).rows()
+        visiblePackages(providerId.orEmpty())
             .filter { category == null || it.optString("category_id") == categoryId }
     }
     var featuredId by rememberSaveable { mutableStateOf<String?>(null) }
     val featuredPackage = remember(catalog, providerId, featuredId) {
-        catalog.optJSONObject("packages")?.optJSONArray(providerId.orEmpty()).rows()
+        visiblePackages(providerId.orEmpty())
             .firstOrNull { it.optString("id") == featuredId }
     }
     LaunchedEffect(featuredPackage) {
@@ -211,13 +231,27 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             categoryId = null; purchaseId = null; offlinePurchaseId = null; featuredId = null
         }
     }
-    val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId }
-    val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId } else null
+    val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 }
+    val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 } else null
     LaunchedEffect(catalog, purchaseId, offlinePurchaseId) {
         if (purchaseId != null && purchase == null) purchaseId = null
         if (offlinePurchaseId != null && offlinePurchase == null) offlinePurchaseId = null
     }
     fun choosePackage(pack: JSONObject) {
+        // Discovery roots must use the live web flow. Never create a fixed-price
+        // order for a root or for a package with missing/nonpositive price.
+        val price = pack.optString("selling_price").toBigDecimalOrNull()
+        if (pack.optBoolean("is_discovery_root") || price == null || price.signum() <= 0) {
+            if (!offline && online) {
+                val uri = android.net.Uri.parse("https://iftinagents.com/t/" + android.net.Uri.encode(tenant.optString("slug")))
+                if (openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))) {
+                    android.widget.Toast.makeText(context, "Xirmadan ka raadi adeegga online-ka.", android.widget.Toast.LENGTH_LONG).show()
+                    return
+                }
+            }
+            android.widget.Toast.makeText(context, "Xirmadan waxay u baahan tahay raadinta online-ka.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         if (offline) {
             purchaseId = null
             offlinePurchaseId = pack.getString("id")
@@ -494,7 +528,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary, usesShillings) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary, usesShillings, rewardPoints(pack)) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -508,7 +542,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
                     items(packages, key = { it.getString("id") }) { pack -> Box(Modifier.then(if (pack.optString("id") == featuredId) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
-                            PackageCard(pack, brand, usesShillings) { choosePackage(pack) }
+                            PackageCard(pack, brand, usesShillings, rewardPoints = rewardPoints(pack)) { choosePackage(pack) }
                         } }
                     }
                 }
@@ -970,7 +1004,7 @@ private fun PackageDetail(icon: ImageVector, value: String, brand: Color, detail
 }
 
 @Composable
-private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, onBuy: (() -> Unit)? = null) {
+private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, rewardPoints: Double = 0.0, onBuy: (() -> Unit)? = null) {
     val detailColor = Color(0xFF625E6B)
     Column(
         Modifier.fillMaxWidth().border(1.dp, Color(0xFFE7E2EC), RoundedCornerShape(12.dp))
@@ -994,11 +1028,12 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
                     Text(displayCost, color = Color(0xFFB91C1C), fontSize = 13.sp,
                         textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
                 }
-                Text(if (usesShillings && price.isFinite()) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
+                Text(if (pack.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) "Raadi" else if (usesShillings) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
                     color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
+        if (rewardPoints.isFinite() && rewardPoints > 0 && !checkoutSummary) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
         PackageDetail(Icons.Outlined.Smartphone, pack.optString("connection_type_label").takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
         PackageDetail(Icons.Outlined.Schedule, pack.optString("validity_days"), brand, detailColor)
@@ -1007,7 +1042,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White)
-        ) { Text("IIBSO", fontWeight = FontWeight.SemiBold) }
+        ) { Text(if (pack.optBoolean("is_discovery_root") || (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) <= 0) "RAADI" else "IIBSO", fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -1523,7 +1558,8 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
                 Text("$network - $name", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (price.isFinite()) Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price > 0 && price < .10) "$%.4f" else "$%.2f", price),
+            if (featured.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) Text("Raadi", color = primary, fontWeight = FontWeight.Bold)
+            else Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price < .10) "$%.4f" else "$%.2f", price),
                 fontWeight = FontWeight.Bold, color = primary)
         }
     }
@@ -1549,7 +1585,7 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
 }
 
 @Composable
-private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean, buy: () -> Unit) {
+private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean, rewardPoints: Double = 0.0, buy: () -> Unit) {
     val price = pack.optDouble("selling_price", 0.0)
     val old = pack.optDouble("original_price_sh", 0.0)
     val shape = RoundedCornerShape(18.dp)
@@ -1565,10 +1601,11 @@ private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean
         }
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
+                Text(if (pack.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) "Raadi" else sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
                 if (old > price) Text(sh(old), fontSize = 10.sp, color = Color.DarkGray, maxLines = 1,
                     textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             }
+            if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Valid: " + pack.optString("validity_days").trim(), Modifier.fillMaxWidth().padding(vertical = 7.dp),
                 textAlign = TextAlign.Center, fontSize = 10.sp, color = Color.DarkGray)
             Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF0EDF3)))
