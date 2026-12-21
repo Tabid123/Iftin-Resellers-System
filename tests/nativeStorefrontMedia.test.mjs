@@ -83,3 +83,14 @@ test('native order history syncs server history and category images refresh on c
  assert.match(storefront,/imageRevision = catalogRevision/);
  assert.match(storefront,/networkAvailable, imageRevision\)/);
 });
+
+
+test('offline checkout honors tenant live payment settings instead of stale APK defaults', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(activity,/if \(!saved\.optBoolean\("paymentProvidersLive", false\)\) saved\.put\("paymentProviders", JSONArray\(\)\)/);
+ assert.match(activity,/updated\.put\("paymentProvidersLive", true\)/);
+ assert.match(storefront,/catalog\.optJSONArray\("paymentProviders"\)\.rows\(\)\.firstOrNull/);
+ assert.match(storefront,/!it\.optBoolean\("is_waafipay"\)/);
+ assert.match(storefront,/method == null -> "Habka lacag-bixinta ee lambarka kaydsan lama helin/);
+});
