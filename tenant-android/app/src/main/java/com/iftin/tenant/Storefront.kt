@@ -160,6 +160,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     var shopError by rememberSaveable { mutableStateOf(false) }
     val usesShillings = nativeUsesShillings(catalog)
     val receiverRoutes = remember(catalog) { nativeReceiverRoutes(catalog) }
+    fun rewardPoints(pack: JSONObject): Double =
+        if (online && catalog.optBoolean("rewardsEnabled", false))
+            catalog.optJSONObject("rewardPackagePoints")?.optDouble(pack.optString("id"), 0.0) ?: 0.0
+        else 0.0
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
     fun visiblePackages(id: String): List<JSONObject> {
         val activeCategories = catalog.optJSONArray("categories").rows()
@@ -524,7 +528,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary, usesShillings) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary, usesShillings, rewardPoints(pack)) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -538,7 +542,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
                     items(packages, key = { it.getString("id") }) { pack -> Box(Modifier.then(if (pack.optString("id") == featuredId) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
-                            PackageCard(pack, brand, usesShillings) { choosePackage(pack) }
+                            PackageCard(pack, brand, usesShillings, rewardPoints = rewardPoints(pack)) { choosePackage(pack) }
                         } }
                     }
                 }
@@ -1000,7 +1004,7 @@ private fun PackageDetail(icon: ImageVector, value: String, brand: Color, detail
 }
 
 @Composable
-private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, onBuy: (() -> Unit)? = null) {
+private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, rewardPoints: Double = 0.0, onBuy: (() -> Unit)? = null) {
     val detailColor = Color(0xFF625E6B)
     Column(
         Modifier.fillMaxWidth().border(1.dp, Color(0xFFE7E2EC), RoundedCornerShape(12.dp))
@@ -1029,6 +1033,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
             }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
+        if (rewardPoints.isFinite() && rewardPoints > 0 && !checkoutSummary) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
         PackageDetail(Icons.Outlined.Smartphone, pack.optString("connection_type_label").takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
         PackageDetail(Icons.Outlined.Schedule, pack.optString("validity_days"), brand, detailColor)
@@ -1580,7 +1585,7 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
 }
 
 @Composable
-private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean, buy: () -> Unit) {
+private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean, rewardPoints: Double = 0.0, buy: () -> Unit) {
     val price = pack.optDouble("selling_price", 0.0)
     val old = pack.optDouble("original_price_sh", 0.0)
     val shape = RoundedCornerShape(18.dp)
@@ -1596,10 +1601,11 @@ private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean
         }
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
+                Text(if (pack.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) "Raadi" else sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
                 if (old > price) Text(sh(old), fontSize = 10.sp, color = Color.DarkGray, maxLines = 1,
                     textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             }
+            if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Valid: " + pack.optString("validity_days").trim(), Modifier.fillMaxWidth().padding(vertical = 7.dp),
                 textAlign = TextAlign.Center, fontSize = 10.sp, color = Color.DarkGray)
             Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF0EDF3)))
