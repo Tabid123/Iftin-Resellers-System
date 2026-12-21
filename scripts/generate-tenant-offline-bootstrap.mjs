@@ -162,6 +162,15 @@ const snapshot = {
   banners: Array.isArray(banners) ? banners : [],
 };
 
+// Preserve original artwork identity for native offline refresh.
+if (process.env.NATIVE_PRODUCTION_SIGNING === 'true') {
+  for (const category of snapshot.categories) {
+    category.native_source_key = crypto.createHash('sha256').update(String(category.category_image || '').trim()).digest('hex');
+  }
+  for (const banner of snapshot.banners) {
+    if (banner?.media_type !== 'video') banner.native_source_key = crypto.createHash('sha256').update(String(banner.banner_image || '').trim()).digest('hex');
+  }
+}
 const assetsDir = path.resolve('public/offline-assets/tenant-bootstrap');
 await fs.rm(assetsDir, { recursive: true, force: true });
 await fs.mkdir(assetsDir, { recursive: true });

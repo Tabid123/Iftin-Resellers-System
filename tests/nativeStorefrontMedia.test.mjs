@@ -1,0 +1,120 @@
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {projectNativePackage} from '../tenant-android/native-package-fields.mjs';
+const read = path => readFileSync(new URL('../'+path, import.meta.url));
+test('original voice prompts are non-silent mono PCM WAV files',()=>{
+ for(const kind of ['phone','otp','offline']){
+  const b=read('public/audio/'+kind+'.wav');
+  assert.equal(b.toString('ascii',0,4),'RIFF');assert.equal(b.toString('ascii',8,12),'WAVE');
+  let pos=12,fmt=false,nonSilent=false;
+  while(pos+8<=b.length){
+   const len=b.readUInt32LE(pos+4),start=pos+8; assert.ok(start+len<=b.length);
+   const tag=b.toString('ascii',pos,pos+4);
+   if(tag==='fmt '){assert.equal(b.readUInt16LE(start),1);assert.equal(b.readUInt16LE(start+2),1);assert.equal(b.readUInt16LE(start+14),16);fmt=true;}
+   if(tag==='data') {for(let i=start;i+1<start+len;i+=2)if(Math.abs(b.readInt16LE(i))>100){nonSilent=true;break;}}
+   pos=start+len+(len&1);
+  }
+  assert.ok(fmt&&nonSilent,kind);
+ }
+});
+test('native artwork uses database category path and source-matched offline fallback',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const main=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const prep=read('tenant-android/prepare-pilot-assets.mjs').toString();
+ const boot=read('scripts/generate-tenant-offline-bootstrap.mjs').toString();
+ assert.match(src,/category_image/);assert.match(src,/bundledCategoryPath\(catalog, item\)/);
+ assert.match(src,/it\.optString\("native_source_key"\) == key/);
+ assert.match(src,/decodeRemoteImage\(context, "https:\/\/iftinagents\.com" \+ it/);
+ assert.match(main,/put\("bundledCategories"/);
+ assert.match(prep,/public\/storage\/categories/);
+ assert.match(boot,/category\.native_source_key/);
+});
+
+test('all four native bottom tabs have a clear selected state and semantic selection',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const nav=src.slice(src.indexOf('private data class StorefrontTab'),src.indexOf('private fun OfflinePurchaseDialog'));
+ for(const name of ['Home','History','Notifications','Person']){
+  assert.ok(nav.includes('Icons.Outlined.'+name+', Icons.Filled.'+name),name);
+ }
+ assert.match(nav,/selectable\(selected = active, role = Role.Tab/);
+ assert.match(nav,/background\(if \(active\) capsule else Color.Transparent/);
+ assert.match(nav,/if \(active\) item.selectedIcon else item.icon/);
+ assert.match(nav,/fontWeight = if \(active\) FontWeight.Bold else FontWeight.Medium/);
+ assert.match(nav,/tenantBarContentColor\(capsule\)/);
+});
+
+test('native package comparison cost obeys hide_cost_price without changing selling price', () => {
+ const visible = projectNativePackage({id:'example',selling_price:0.17,cost_price:0.25,hide_cost_price:false});
+ assert.equal(visible.cost_price,0.25);
+ assert.equal(visible.selling_price,0.17);
+ for (const flag of [true,undefined,null]) {
+  const hidden = projectNativePackage({selling_price:0.17,cost_price:0.25,hide_cost_price:flag});
+  assert.equal(hidden.cost_price,null); assert.equal(hidden.hide_cost_price,true);
+  assert.equal(hidden.selling_price,0.17);
+ }
+ const sh = projectNativePackage({selling_price:3000,original_price_sh:4500,cost_price:0.25});
+ assert.equal(sh.original_price_sh,4500);assert.equal(sh.selling_price,3000);assert.equal(sh.cost_price,null);
+ for (const invalid of [null,undefined,'','invalid',-1]) assert.equal(projectNativePackage({cost_price:invalid,hide_cost_price:false}).cost_price,null);
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ assert.match(src,/pack\.opt\("hide_cost_price"\) == false/);
+ assert.match(src,/Text\(displayCost, color = Color\(0xFFB91C1C\)/);
+ assert.match(activity,/pack\.opt\("hide_cost_price"\) != false/);
+ assert.match(activity,/put\("cost_price", visibleCost \?: JSONObject.NULL\)/);
+});
+
+
+test('native tenant gate blocks suspended and expired tenants before storefront', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ assert.match(activity,/tenantStatus == "suspended" \|\| tenantStatus == "cancelled"/);
+ assert.match(activity,/"suspension_kind"/);
+ assert.match(activity,/Subscription-ka app-ka wuu dhacay/);
+ assert.match(activity,/else if \(maintenance \|\| \(minimumVersion > installedVersion\)\)/);
+ assert.match(activity,/listOf\("name", "logo_url", "primary_color", "accent_color", "support_phone", "status"/);
+});
+
+test('native order history syncs server history and category images refresh on catalog revisions', () => {
+ const orders=read('tenant-android/app/src/main/java/com/iftin/tenant/CustomerOrders.kt').toString();
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(orders,/fetchCustomerOrderHistory\(context, tenant, sender\)/);
+ assert.match(orders,/rpc\/get_customer_order_history/);
+ assert.match(orders,/distinctBy \{ it\.optString\("id"\) \}/);
+ assert.match(storefront,/imageRevision = catalogRevision/);
+ assert.match(storefront,/networkAvailable, imageRevision\)/);
+});
+
+
+test('offline checkout honors tenant live payment settings instead of stale APK defaults', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(activity,/if \(!saved\.optBoolean\("paymentProvidersLive", false\)\) saved\.put\("paymentProviders", JSONArray\(\)\)/);
+ assert.match(activity,/updated\.put\("paymentProvidersLive", true\)/);
+ assert.match(storefront,/catalog\.optJSONArray\("paymentProviders"\)\.rows\(\)\.firstOrNull/);
+ assert.match(storefront,/!it\.optBoolean\("is_waafipay"\)/);
+ assert.match(storefront,/method == null -> "Habka lacag-bixinta ee lambarka kaydsan lama helin/);
+});
+
+
+test('receiver must match the selected network in online and offline native checkout', () => {
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(storefront,/val enforceReceiverRoutes = !isAdsl/);
+ assert.match(storefront,/receiver\.take\(2\) !in allowedReceiverPrefixes/);
+ assert.match(storefront,/receiver\.length == 9 && !wrongNetwork && allowedReceiverPrefixes\.isNotEmpty\(\)/);
+ assert.match(storefront,/Shirkaddan hadda receiver uma furna/);
+ assert.match(storefront,/Fadlan geli lambar ku bilaabma/);
+});
+
+
+test('rewards and ecommerce are dynamic server-controlled native add-ons', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(activity,/rpcText\(apiSettings, tenant, "rewards_is_enabled", JSONObject\(\)\)\.trim\(\) == "true"/);
+ assert.match(activity,/updated\.put\("rewardsEnabled", false\)/);
+ assert.match(activity,/rpcText\(apiSettings, tenant, "shop_is_enabled", JSONObject\(\)\)\.trim\(\) == "true"/);
+ assert.match(activity,/updated\.put\("shopEnabled", false\)/);
+ assert.match(storefront,/catalog\.optBoolean\("rewardsEnabled",false\)/);
+ assert.match(storefront,/catalog\.optBoolean\("shopEnabled",false\)/);
+ assert.match(storefront,/\/rewards"/);
+ assert.match(storefront,/\/shop"/);
+});
