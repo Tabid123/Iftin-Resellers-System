@@ -15,8 +15,6 @@ import { logScreenView } from '@/services/firebase';
 import { useConnectivity } from '@/contexts/ConnectivityContext';
 import { useTenant } from '@/contexts/TenantContext';
 import { buildPaymentUssd, formatUssdAmount, fetchIftinCatalog, hasCatalog, isApiPartnerTenant, isOrderingBlocked, mapProviders, mapCategories, mapPackages, mapPaymentProviders } from '@/lib/iftinCatalog';
-import UssdDiscoveryDialog, { type DiscoveryChoice } from '@/components/UssdDiscoveryDialog';
-import MaamuusFlow from '@/components/ussd/MaamuusFlow';
 
 
 interface Category {
@@ -79,7 +77,6 @@ const DataPackages = () => {
   const [showConfirmationScreen, setShowConfirmationScreen] = useState(false);
   const [selectedPackageData, setSelectedPackageData] = useState<any>(null);
   const [ussdCopied, setUssdCopied] = useState(false);
-  const [discoveryRootPackage, setDiscoveryRootPackage] = useState<any | null>(null);
   const { queueOrder } = useOfflineSync();
   const { toast } = useToast();
 
@@ -298,24 +295,6 @@ const DataPackages = () => {
     }
   })();
 
-  const { data: discoveryRootIds = [] } = useQuery({
-    queryKey: ['discoveryRootIds', resolvedProviderId],
-    queryFn: async () => {
-      if (!resolvedProviderId || isReallyOnline === false) return [];
-      const { data, error } = await (supabase as any).rpc('get_discovery_root_ids', {
-        p_provider_id: resolvedProviderId,
-      });
-      if (error) {
-        console.warn('Discovery roots unavailable:', error.message);
-        return [];
-      }
-      return (data || []).map((row: any) => String(row.package_id));
-    },
-    enabled: !!resolvedProviderId && isReallyOnline !== false,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-    initialData: [],
-  });
 
   // This line identifies the tenant, not the mobile provider. Derive it from
   // the active tenant so an old provider promo can never leak another brand.
@@ -343,7 +322,7 @@ const DataPackages = () => {
     return '';
   };
 
-  const filteredPackages = getFilteredPackages();
+  const filteredPackages = getFilteredPackages().filter(pkg => pkg.is_discovery_root !== true && pkg.is_active !== false && Number(pkg.selling_price) > 0);
 
   // Scroll to selected package when page loads
   useEffect(() => {
@@ -385,21 +364,9 @@ const DataPackages = () => {
       return;
     }
 
-    const rawSelected: any = packages.find((p: any) => p.id === packageData.id) || {};
-    const isDiscoveryRoot = discoveryRootIds.includes(String(packageData.id))
-      || rawSelected?.is_discovery_root === true
-      || String(rawSelected?.ussd_code ?? rawSelected?.package_code ?? '').startsWith('*212');
-    if (isDiscoveryRoot) {
-      if (isReallyOnline !== true || isOffline) {
-        toast({
-          title: 'Internet ayaa loo baahan yahay',
-          description: 'Xirmadan *212* waxay u baahan tahay raadinta live-ka ah ka hor lacag bixinta.',
-          variant: 'destructive',
-        });
-        return;
-      }
-      const rawPackage = packages.find((p: any) => p.id === packageData.id);
-      setDiscoveryRootPackage({ ...rawPackage, ...packageData, providerId: packageData.providerId || rawPackage?.provider_id || resolvedProviderId });
+    const selected = filteredPackages.find(pkg => pkg.id === packageData.id);
+    if (!selected) {
+      toast({ title: 'Xirmadan hadda lama heli karo', variant: 'destructive' });
       return;
     }
 
@@ -411,28 +378,6 @@ const DataPackages = () => {
     } else {
       navigate(`/payment/${provider}`, { state: { package: packageData, providerName, categoryName } });
     }
-  };
-
-  const handleDiscoverySelect = (choice: DiscoveryChoice, discoveredReceiver: string, discoveryId: string) => {
-    if (!discoveryRootPackage || choice.selling_price == null) return;
-    const packageCategory = categories.find(c => c.id === discoveryRootPackage.categoryId);
-    const categoryName = packageCategory?.category_name || '';
-    const carrierLabel = choice.carrier_label || choice.label;
-    const dynamicPackage = {
-      id: discoveryRootPackage.id,
-      providerId: discoveryRootPackage.providerId || discoveryRootPackage.provider_id || resolvedProviderId,
-      categoryId: discoveryRootPackage.categoryId || discoveryRootPackage.category_id || null,
-      name: choice.label,
-      price: `$${Number(choice.selling_price).toFixed(2)}`,
-      costPrice: Number(discoveryRootPackage.costPrice ?? discoveryRootPackage.cost_price ?? 0),
-      data: choice.info_line1 || choice.label,
-      validity: choice.info_line2 || choice.label,
-      ussdCode: discoveryRootPackage.ussdCode || discoveryRootPackage.ussd_code || null,
-    };
-    setDiscoveryRootPackage(null);
-    navigate(`/payment/${provider}`, {
-      state: { package: dynamicPackage, providerName, categoryName, discoveryId, discoveryLabel: carrierLabel, discoveryReceiverPhone: discoveredReceiver, discoveryRootId: discoveryRootPackage.id },
-    });
   };
 
   const handleOfflineConfirmPurchase = () => {
@@ -538,88 +483,6 @@ const DataPackages = () => {
     return <Clock className={iconClass} />;
   };
 
-
-  // *212* Maamuus: haddii xirmooyinka la muujinayo ay dhammaantood yihiin discovery roots,
-  // waxaa la furayaa flow-ga gaarka ah ee live-ka ah (halkii liiska caadiga ah).
-  const isMaamuusRoot = (p: any) =>
-    discoveryRootIds.includes(String(p.id)) ||
-    p?.is_discovery_root === true ||
-    String(p?.ussd_code ?? p?.package_code ?? '').startsWith('*212');
-  const maamuusRoots = filteredPackages.filter(isMaamuusRoot);
-  const selectedCategoryName =
-    getSelectedCategoryName() ||
-    location.state?.categoryName ||
-    categoryIntent?.name ||
-    '';
-  const isMaamuusCategory = selectedCategoryName.trim().toLowerCase() === 'maamuus';
-  const maamuusListRoots = isMaamuusCategory ? filteredPackages : maamuusRoots;
-
-  // Maamuus category must always use the compact root list UI immediately.
-  // Do not wait for discoveryRootIds to finish loading, otherwise the page can
-  // briefly/finally fall back to the normal $0 package cards.
-  if (
-    maamuusListRoots.length > 0 &&
-    (isMaamuusCategory || maamuusRoots.length === filteredPackages.length)
-  ) {
-    return (
-      <MaamuusFlow
-        roots={maamuusListRoots}
-        providerName={providerName}
-        brandName={brandName}
-        onBack={() => navigate(-1)}
-        onRootSelect={(root: any) => {
-          const packageCategory = categories.find(c => c.id === (root.category_id || root.categoryId));
-          navigate(`/payment/${provider}`, {
-            state: {
-              package: {
-                id: root.id,
-                providerId: root.provider_id || root.providerId || resolvedProviderId,
-                categoryId: root.category_id || root.categoryId || null,
-                name: root.package_name || root.name,
-                price: '',
-                costPrice: Number(root.cost_price ?? root.costPrice ?? 0),
-                data: root.data_amount || '',
-                validity: root.validity_days || '',
-                ussdCode: root.ussd_code || root.ussdCode || null,
-              },
-              providerName,
-              categoryName: packageCategory?.category_name || '',
-              discoveryRootId: root.id,
-              discoveryPending: true,
-            },
-          });
-        }}
-        onSelect={(sel) => {
-          const packageCategory = categories.find(c => c.id === (sel.root.category_id || sel.root.categoryId));
-          const dynamicPackage = {
-            id: sel.root.id,
-            providerId: sel.root.provider_id || sel.root.providerId || resolvedProviderId,
-            categoryId: sel.root.category_id || sel.root.categoryId || null,
-            name: sel.choice.label,
-            price: `$${Number(sel.choice.selling_price).toFixed(2)}`,
-            costPrice: Number(sel.root.cost_price ?? sel.root.costPrice ?? 0),
-            data: sel.choice.info_line1 || sel.choice.label,
-            validity: sel.choice.info_line2 || sel.choice.label,
-            ussdCode: sel.root.ussd_code || sel.root.ussdCode || null,
-          };
-          navigate(`/payment/${provider}`, {
-            state: {
-              package: dynamicPackage,
-              providerName,
-              categoryName: packageCategory?.category_name || '',
-              discoveryId: sel.discoveryId,
-              discoveryLabel: sel.choice.carrier_label || sel.choice.label,
-              discoveryIndex: sel.choice.index,
-              discoveryReceiverPhone: sel.receiverPhone,
-              discoveryRootId: sel.root.id,
-              prefillSenderPhone: sel.senderPhone,
-              prefillPaymentProviderId: sel.paymentProviderId,
-            },
-          });
-        }}
-      />
-    );
-  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -818,13 +681,6 @@ const DataPackages = () => {
         )})}
       </div>
 
-      <UssdDiscoveryDialog
-        open={!!discoveryRootPackage}
-        rootPackage={discoveryRootPackage}
-        providerName={providerName}
-        onClose={() => setDiscoveryRootPackage(null)}
-        onSelect={handleDiscoverySelect}
-      />
 
       {/* Offline Confirmation Screen */}
       {showConfirmationScreen && isOffline && (
