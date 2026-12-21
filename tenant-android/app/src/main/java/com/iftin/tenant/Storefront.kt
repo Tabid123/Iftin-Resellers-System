@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.res.AssetManager
 import android.util.LruCache
@@ -414,6 +415,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
                                             Modifier.size(if (provider == null) 56.dp else 48.dp),
                                             if (provider == null) providerLogo(label) else null,
+                                            bundledPath = if (provider != null) bundledCategoryPath(catalog, item) else null,
+                                            networkAvailable = online,
                                             emptyIcon = if (provider == null) Icons.Outlined.Smartphone else when (label.lowercase(Locale.ROOT)) {
                                                 "casri bundle" -> Icons.Outlined.Bolt
                                                 "muraad" -> Icons.Outlined.Smartphone
@@ -1029,20 +1032,25 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 
 @Composable
 internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
-    emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified) {
+    emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
+    bundledPath: String? = null, networkAvailable: Boolean = true) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = if (crop) context.resources.displayMetrics.widthPixels else (decodeWidthDp * density).toInt().coerceAtLeast(1)
-    val bitmap by produceState<ImageBitmap?>(null, path, fallback, limit) {
+    val bitmap by produceState<ImageBitmap?>(null, path, fallback, limit, bundledPath, networkAvailable) {
+        value = null
         value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             local?.let { decodeAsset(context.assets, it, limit) }
+                ?: bundledPath?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
                 ?: path.takeIf { it.startsWith("/storage/") }?.removePrefix("/storage/")?.let { decodeAsset(context.assets, it, limit) }
+                ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }?.let { decodeRemoteImage(context, "https://iftinagents.com" + it, limit) }
                 ?: path.takeIf { it.startsWith("https://") }?.let { decodeRemoteImage(context, it, limit) }
                 ?: (if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
                     runCatching {
                         val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        if (bytes.size > 4 * 1024 * 1024) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            ?: decodeSvgImage(bytes, limit)
                     }.getOrNull()
                 } else null)
                 ?: fallback?.let { decodeAsset(context.assets, it, limit) }
@@ -1053,6 +1061,16 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
         else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) Color(0xFF94A3B8) else iconTint, modifier = Modifier.size(28.dp))
     }
+}
+
+// Reuse only the exact database image of this category, never a stale or unrelated icon.
+private fun bundledCategoryPath(catalog: JSONObject, category: JSONObject): String? {
+    val source = category.optString("category_image").trim()
+    if (source.isBlank() || source == "null") return null
+    val key = bannerSourceKey(source)
+    return catalog.optJSONArray("bundledCategories").rows().firstOrNull {
+        it.optString("id") == category.optString("id") && it.optString("native_source_key") == key
+    }?.optString("category_image")?.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }
 }
 
 // Match live artwork to the exact asset bundled at build time, not merely its position.
@@ -1171,10 +1189,27 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
     }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) { file.delete(); return@runCatching null }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        val svg = if (file.length() <= 4 * 1024 * 1024) decodeSvgImage(file.readBytes(), limit) else null
+        if (svg == null) file.delete()
+        return@runCatching svg
+    }
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit * 2 && sample < 1024) sample *= 2
     BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}.getOrNull()
+
+// Android BitmapFactory cannot decode SVG; category artwork may legitimately be SVG.
+private fun decodeSvgImage(bytes: ByteArray, limit: Int): ImageBitmap? = runCatching {
+    if (bytes.isEmpty() || bytes.size > 4 * 1024 * 1024) return@runCatching null
+    val source = bytes.toString(Charsets.UTF_8)
+    if (!source.take(4096).contains("<svg", ignoreCase = true) ||
+        source.contains("<!DOCTYPE", ignoreCase = true) || source.contains("<!ENTITY", ignoreCase = true)) return@runCatching null
+    val svg = com.caverock.androidsvg.SVG.getFromString(source)
+    val size = limit.coerceIn(1, 1024)
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(bitmap).drawPicture(svg.renderToPicture(size, size))
+    bitmap.asImageBitmap()
 }.getOrNull()
 
 private val storefrontImages = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
@@ -1187,6 +1222,12 @@ private fun decodeAsset(assets: AssetManager, path: String, limit: Int): ImageBi
     val bitmap = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return@runCatching assets.open(path).use { input ->
+                val bytes = input.readBytes()
+                decodeSvgImage(bytes, limit)
+            }
+        }
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= limit) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }

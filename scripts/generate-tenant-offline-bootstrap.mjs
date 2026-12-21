@@ -164,6 +164,9 @@ const snapshot = {
 
 // Preserve the source identity so native refresh can reuse the matching bundled artwork.
 if (process.env.NATIVE_PRODUCTION_SIGNING === 'true') {
+  for (const category of snapshot.categories) {
+    category.native_source_key = crypto.createHash('sha256').update(String(category.category_image || '').trim()).digest('hex');
+  }
   for (const banner of snapshot.banners) {
     if (banner?.media_type !== 'video') banner.native_source_key = crypto.createHash('sha256').update(String(banner.banner_image || '').trim()).digest('hex');
   }

@@ -94,37 +94,6 @@ internal fun HelpButton(tenant: JSONObject, primary: Color, openSupport: (Boolea
     }
 }
 
-// The same three original voice prompts used by the tenant storefront.
-internal object NativeVoicePrompts {
-    private var player: android.media.MediaPlayer? = null
-
-    fun stop() {
-        player?.let { runCatching { it.release() } }
-        player = null
-    }
-
-    fun play(context: Context, kind: String) {
-        if (kind !in setOf("phone", "otp", "offline")) return
-        stop()
-        val next = android.media.MediaPlayer()
-        player = next
-        try {
-            context.assets.openFd("audio/$kind.wav").use { fd ->
-                next.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
-            }
-            next.setAudioAttributes(android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            next.setOnPreparedListener { if (player === it) it.start() }
-            next.setOnCompletionListener { if (player === it) stop() }
-            next.setOnErrorListener { mp, _, _ -> if (player === mp) stop(); true }
-            next.prepareAsync()
-        } catch (_: Exception) {
-            if (player === next) stop()
-        }
-    }
-}
-
 @Composable
 internal fun AssistantBox(tenant: JSONObject, online: Boolean, primary: Color, openSupport: (Boolean) -> Unit, close: () -> Unit) {
     val context = LocalContext.current

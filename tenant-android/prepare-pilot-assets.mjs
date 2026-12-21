@@ -48,6 +48,8 @@ await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, s
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
 
 await cp('public/storage/logos', output + '/logos', { recursive: true });
+// Database category paths /storage/categories/... resolve to these exact APK files.
+await cp('public/storage/categories', output + '/categories', { recursive: true });
 await cp('public/offline-assets/tenant-bootstrap', output + '/offline-assets/tenant-bootstrap', { recursive: true });
 await cp('public/storage/payment-logos', output + '/payment-logos', { recursive: true });
 
@@ -55,6 +57,10 @@ await cp('public/iftin-digital-solutions-logo.png', output + '/iftin-digital-sol
 
 // Use the exact original recordings bundled in the existing tenant apps.
 await cp('public/audio', output + '/audio', { recursive: true });
+for (const kind of ['phone', 'otp', 'offline']) {
+  const wav = await readFile(output + '/audio/' + kind + '.wav');
+  if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Invalid bundled voice prompt: ' + kind);
+}
 
 if (slug === 'ayaan') {
   const logo = snapshot.tenant.logo_url;

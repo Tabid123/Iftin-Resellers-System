@@ -41,6 +41,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        NativeVoicePrompts.stop()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (com.google.firebase.FirebaseApp.getApps(this).isNotEmpty()) {
@@ -238,9 +243,14 @@ class MainActivity : ComponentActivity() {
         }
         val saved = cached?.let {
             try { JSONObject(it) } catch (_: org.json.JSONException) { null }
-        } ?: return packaged?.apply { put("bundledBanners", optJSONArray("banners") ?: JSONArray()) }
+        } ?: return packaged?.apply {
+            put("bundledBanners", optJSONArray("banners") ?: JSONArray())
+            put("bundledCategories", optJSONArray("categories") ?: JSONArray())
+        }
         // Keep bundled artwork separately from the live banner list; never restore a deleted live banner.
         packaged?.optJSONArray("banners")?.let { saved.put("bundledBanners", it) }
+        // Retain only the packaged asset index, not a stale list of live categories.
+        packaged?.optJSONArray("categories")?.let { saved.put("bundledCategories", it) }
         if (!saved.has("banners")) packaged?.optJSONArray("banners")?.let { saved.put("banners", it) }
         if (!saved.has("featuredPackages")) {
             packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
