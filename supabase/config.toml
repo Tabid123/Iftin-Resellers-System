@@ -14,3 +14,7 @@ verify_jwt = false
 
 [functions.iftin-bank-push]
 verify_jwt = false
+
+[functions.platform-tenant-firebase-config]
+# The function verifies the Auth user and checks the super_admin role itself.
+verify_jwt = false

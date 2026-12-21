@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import FirebasePushSettings from '@/components/platform/FirebasePushSettings';
 import { Textarea } from '@/components/ui/textarea';
 import { Bell, Building2, CreditCard, KeyRound, Loader2, Package, Plus, RefreshCw, Save, Trash2, Users } from 'lucide-react';
 
@@ -96,6 +97,7 @@ export function SuperAdminSaas() {
   const db = supabase as any;
 
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [firebaseTenantId, setFirebaseTenantId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -423,6 +425,7 @@ export function SuperAdminSaas() {
           <TabsTrigger value="plans">{isSo ? 'Plans' : 'Plans'}</TabsTrigger>
           <TabsTrigger value="payments">{isSo ? 'Lacag-bixin' : 'Payments'}</TabsTrigger>
           <TabsTrigger value="onesignal">OneSignal</TabsTrigger>
+          <TabsTrigger value="firebase">Firebase</TabsTrigger>
         </TabsList>
 
         <TabsContent value="tenants" className="space-y-4">
@@ -620,6 +623,20 @@ export function SuperAdminSaas() {
               </Table>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="firebase" className="space-y-4">
+          <Card><CardContent className="pt-6 space-y-2">
+            <Label>Tenant</Label>
+            <Select value={firebaseTenantId || 'none'} onValueChange={id => setFirebaseTenantId(id === 'none' ? '' : id)}>
+              <SelectTrigger><SelectValue placeholder="Choose tenant" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">{isSo ? 'Tenant dooro' : 'Choose tenant'}</SelectItem>
+                {tenants.map(tenant => <SelectItem key={tenant.id} value={tenant.id}>{tenant.name} /{tenant.slug}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </CardContent></Card>
+          {firebaseTenantId && <FirebasePushSettings key={firebaseTenantId} tenantId={firebaseTenantId} client={supabase} />}
         </TabsContent>
 
         <TabsContent value="onesignal" className="space-y-4">

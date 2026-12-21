@@ -123,9 +123,9 @@ jobs:
           fi
           node tenant-android/prepare-pilot-assets.mjs
           TENANT_ID="$(node -e 'process.stdout.write(require("./public/tenant-bootstrap.json").tenant.id)')"
-          CONFIG="$(curl -fsS --get "$SUPABASE_URL/rest/v1/native_firebase_configs" --data-urlencode "tenant_id=eq.$TENANT_ID" --data-urlencode "package_id=eq.$NATIVE_APP_ID" --data-urlencode 'select=client_config' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")"
+          CONFIG="$(curl -fsS --get "$SUPABASE_URL/rest/v1/native_firebase_configs" --data-urlencode "tenant_id=eq.$TENANT_ID" --data-urlencode 'select=package_id,client_config' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")"
           export CONFIG
-          node -e 'const rows=JSON.parse(process.env.CONFIG); if(rows.length===1){require("fs").writeFileSync("tenant-android/app/google-services.json", JSON.stringify(rows[0].client_config));}else if(rows.length!==0 || process.env.TENANT_SLUG==="kaafiye-market"){throw Error("Missing or ambiguous Firebase config");}'
+          node -e 'const rows=JSON.parse(process.env.CONFIG); if(rows.length===1){if(rows[0].package_id!==process.env.NATIVE_APP_ID)throw Error("Firebase package ID does not match the release package");require("fs").writeFileSync("tenant-android/app/google-services.json", JSON.stringify(rows[0].client_config));}else if(rows.length!==0 || process.env.TENANT_SLUG==="kaafiye-market"){throw Error("Missing or ambiguous Firebase config");}'
           unset CONFIG
           if [ -f tenant-android/app/google-services.json ]; then
             node scripts/validate-firebase-android-config.mjs tenant-android/app/google-services.json "$NATIVE_APP_ID" iftin-resellers-system

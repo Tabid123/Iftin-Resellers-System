@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
 import { ArrowLeft, Bell, Loader2, Upload, X, KeyRound, Copy, Check, UserCog, Printer, Trash2 } from 'lucide-react'
+import FirebasePushSettings from '@/components/platform/FirebasePushSettings'
 import ThemePreview from '@/components/platform/ThemePreview'
 import PartnerApiTab from '@/components/platform/PartnerApiTab'
 import WaafiPayIntegrationSettings from '@/components/admin/WaafiPayIntegrationSettings'
@@ -893,6 +894,8 @@ export default function ResellerDetailPage() {
 
         </CardContent>
       </Card>
+
+      {tenant && <FirebasePushSettings key={tenant.id} tenantId={tenant.id} client={supabase} />}
 
       <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
         <CardHeader>

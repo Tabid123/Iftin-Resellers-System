@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalizeConfig,checkPackage,PROJECT_ID,PROJECT_NUMBER} from '../supabase/functions/platform-tenant-firebase-config/validate.mjs';
+const p='com.iftin.aflaxdata';
+const fakeKey='AIza'+'x'.repeat(35);
+const fixture=(id=p)=>({project_info:{project_id:PROJECT_ID,project_number:PROJECT_NUMBER},client:[{client_info:{android_client_info:{package_name:id},mobilesdk_app_id:'1:'+PROJECT_NUMBER+':android:abc123'},api_key:[{current_key:fakeKey}]}]});
+test('accepts Aflax and strips other clients and unknown config fields',()=>{const config=fixture();config.client.push(...fixture('com.iftin.other').client);config.other='should not persist';const out=normalizeConfig(config,p,'aflax');assert.equal(out.client.length,1);assert.equal(out.client[0].client_info.android_client_info.package_name,p);assert.equal(out.other,undefined);});
+test('rejects wrong Firebase project and project number',()=>{for(const k of ['project_id','project_number']){const f=fixture();f.project_info[k]='other';assert.throws(()=>normalizeConfig(f,p,'aflax'),/firebase_project_mismatch/)}});
+test('rejects wrong or duplicate package',()=>{assert.throws(()=>normalizeConfig(fixture('com.iftin.other'),p,'aflax'),/firebase_package_mismatch/);const f=fixture();f.client.push(...f.client);assert.throws(()=>normalizeConfig(f,p,'aflax'),/firebase_package_mismatch/)});
+test('rejects private service credentials',()=>assert.throws(()=>normalizeConfig({...fixture(),private_key:'example'},p,'aflax'),/only_google_services_json/));
+test('rejects package reserved for another tenant and pilot IDs',()=>{assert.throws(()=>checkPackage('com.iftin.kaafiyemarket','aflax'),/package_tenant_mismatch/);assert.throws(()=>checkPackage('com.iftin.other.pilot','aflax'),/invalid_package_id/)});
+test('rejects invalid API key or Android app ID',()=>{const x=fixture();x.client[0].api_key=[];assert.throws(()=>normalizeConfig(x,p,'aflax'),/missing_firebase_api_key/);const y=fixture();y.client[0].client_info.mobilesdk_app_id='bad';assert.throws(()=>normalizeConfig(y,p,'aflax'),/invalid_firebase_app_id/)});

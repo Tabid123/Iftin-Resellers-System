@@ -109,5 +109,8 @@ jobs:
       - name: Verify offline payment safety
         run: bun run test -- tests/offlineOrderSafety.test.ts
 
+      - name: Verify super-admin Firebase config validation
+        run: node --test tests/platformFirebaseConfig.test.mjs
+
       - name: Build
         run: bun run build
