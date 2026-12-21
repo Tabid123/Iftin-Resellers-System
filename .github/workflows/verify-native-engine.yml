@@ -1,0 +1,33 @@
+name: Verify native engine
+on:
+  push:
+    branches: [fix/native-engine-clean-main]
+  pull_request:
+    paths:
+      - 'tenant-android/**'
+      - 'tests/nativeStorefrontMedia.test.mjs'
+      - '.github/workflows/verify-native-engine.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/nativeStorefrontMedia.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle -p tenant-android :app:assembleDebug --no-daemon
