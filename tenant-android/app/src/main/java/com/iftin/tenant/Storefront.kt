@@ -423,6 +423,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                             if (provider == null) providerLogo(label) else null,
                                             bundledPath = if (provider != null) bundledCategoryPath(catalog, item) else null,
                                             networkAvailable = online,
+                                            imageRevision = catalogRevision,
                                             emptyIcon = if (provider == null) Icons.Outlined.Smartphone else when (label.lowercase(Locale.ROOT)) {
                                                 "casri bundle" -> Icons.Outlined.Bolt
                                                 "muraad" -> Icons.Outlined.Smartphone
@@ -1058,11 +1059,11 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 @Composable
 internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
-    bundledPath: String? = null, networkAvailable: Boolean = true) {
+    bundledPath: String? = null, networkAvailable: Boolean = true, imageRevision: Int = 0) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = if (crop) context.resources.displayMetrics.widthPixels else (decodeWidthDp * density).toInt().coerceAtLeast(1)
-    val bitmap by produceState<ImageBitmap?>(null, path, fallback, limit, bundledPath, networkAvailable) {
+    val bitmap by produceState<ImageBitmap?>(null, path, fallback, limit, bundledPath, networkAvailable, imageRevision) {
         value = null
         value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
