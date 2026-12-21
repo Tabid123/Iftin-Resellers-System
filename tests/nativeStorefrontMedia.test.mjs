@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {projectNativePackage} from '../tenant-android/native-package-fields.mjs';
 const read = path => readFileSync(new URL('../'+path, import.meta.url));
 test('original voice prompts are non-silent mono PCM WAV files',()=>{
  for(const kind of ['phone','otp','offline']){
@@ -41,4 +42,24 @@ test('all four native bottom tabs have a clear selected state and semantic selec
  assert.match(nav,/if \(active\) item.selectedIcon else item.icon/);
  assert.match(nav,/fontWeight = if \(active\) FontWeight.Bold else FontWeight.Medium/);
  assert.match(nav,/tenantBarContentColor\(capsule\)/);
+});
+
+test('native package comparison cost obeys hide_cost_price without changing selling price', () => {
+ const visible = projectNativePackage({id:'example',selling_price:0.17,cost_price:0.25,hide_cost_price:false});
+ assert.equal(visible.cost_price,0.25);
+ assert.equal(visible.selling_price,0.17);
+ for (const flag of [true,undefined,null]) {
+  const hidden = projectNativePackage({selling_price:0.17,cost_price:0.25,hide_cost_price:flag});
+  assert.equal(hidden.cost_price,null); assert.equal(hidden.hide_cost_price,true);
+  assert.equal(hidden.selling_price,0.17);
+ }
+ const sh = projectNativePackage({selling_price:3000,original_price_sh:4500,cost_price:0.25});
+ assert.equal(sh.original_price_sh,4500);assert.equal(sh.selling_price,3000);assert.equal(sh.cost_price,null);
+ for (const invalid of [null,undefined,'','invalid',-1]) assert.equal(projectNativePackage({cost_price:invalid,hide_cost_price:false}).cost_price,null);
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ assert.match(src,/pack\.opt\("hide_cost_price"\) == false/);
+ assert.match(src,/Text\(displayCost, color = Color\(0xFFB91C1C\)/);
+ assert.match(activity,/pack\.opt\("hide_cost_price"\) != false/);
+ assert.match(activity,/put\("cost_price", visibleCost \?: JSONObject.NULL\)/);
 });

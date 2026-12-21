@@ -251,6 +251,25 @@ class MainActivity : ComponentActivity() {
         packaged?.optJSONArray("banners")?.let { saved.put("bundledBanners", it) }
         // Retain only the packaged asset index, not a stale list of live categories.
         packaged?.optJSONArray("categories")?.let { saved.put("bundledCategories", it) }
+        // Upgrade legacy offline caches that predate the price visibility fields.
+        // Never overwrite cached visibility from a successful server refresh.
+        if (packaged != null && packaged.optJSONObject("tenant")?.optString("id") == saved.optJSONObject("tenant")?.optString("id")) {
+            val bundledPackages = packaged.optJSONObject("packages")
+            val cachedPackages = saved.optJSONObject("packages")
+            if (bundledPackages != null && cachedPackages != null) {
+                cachedPackages.keys().asSequence().forEach { providerId ->
+                    val bundled = bundledPackages.optJSONArray(providerId).rows().associateBy { it.optString("id") }
+                    cachedPackages.optJSONArray(providerId).rows().forEach { row ->
+                        if (!row.has("hide_cost_price")) {
+                            val source = bundled[row.optString("id")]
+                            val hidden = source?.opt("hide_cost_price") != false
+                            val cost = source?.optDouble("cost_price")?.takeIf { !hidden && it.isFinite() && it >= 0.0 }
+                            row.put("hide_cost_price", hidden).put("cost_price", cost ?: JSONObject.NULL)
+                        }
+                    }
+                }
+            }
+        }
         if (!saved.has("banners")) packaged?.optJSONArray("banners")?.let { saved.put("banners", it) }
         if (!saved.has("featuredPackages")) {
             packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
@@ -346,12 +365,18 @@ class MainActivity : ComponentActivity() {
                 val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
                 val fresh = rpc(apiSettings, tenant, packageRpc, input)
                 packages.put(id, JSONArray(fresh.rows().map { pack ->
+                    // Respect the same visibility flag as the web storefront. A
+                    // missing flag (including Hargeisa) must not expose a cost.
+                    val hideCost = pack.opt("hide_cost_price") != false
+                    val visibleCost = pack.optDouble("cost_price").takeIf { !hideCost && it.isFinite() && it >= 0.0 }
                     JSONObject().put("id", pack.getString("id"))
                         .put("package_name", pack.optString("package_name"))
                         .put("data_amount", pack.optString("data_amount"))
                         .put("validity_days", pack.optString("validity_days"))
                         .put("original_price_sh", pack.opt("original_price_sh") ?: JSONObject.NULL)
                         .put("selling_price", pack.optDouble("selling_price").takeIf { it.isFinite() } ?: JSONObject.NULL)
+                        .put("hide_cost_price", hideCost)
+                        .put("cost_price", visibleCost ?: JSONObject.NULL)
                         .put("category_id", pack.optString("category_id"))
                         .put("connection_type_label", pack.optString("connection_type_label"))
                 }))

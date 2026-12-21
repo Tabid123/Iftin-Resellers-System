@@ -981,7 +981,19 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
                 if (price.isFinite()) String.format(Locale.US, if (price > 0 && price < .10) "$%.4f" else "$%.2f", price)
                     .trimEnd('0').trimEnd('.') else ""
             }
-            Text(if (usesShillings && price.isFinite()) String.format(Locale.US, "SHS %,.0f", price) else displayPrice, color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                val cost = pack.optDouble("cost_price").takeIf {
+                    !usesShillings && !checkoutSummary && pack.opt("hide_cost_price") == false && it.isFinite() && it >= 0.0
+                }
+                if (cost != null) {
+                    val displayCost = String.format(Locale.US, if (cost > 0 && cost < .10) "$%.4f" else "$%.2f", cost)
+                        .trimEnd('0').trimEnd('.')
+                    Text(displayCost, color = Color(0xFFB91C1C), fontSize = 13.sp,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+                }
+                Text(if (usesShillings && price.isFinite()) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
+                    color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)

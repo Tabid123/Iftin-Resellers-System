@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { projectNativePackage } from './native-package-fields.mjs';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
 const slug = process.env.TENANT_SLUG ?? 'ayaan';
@@ -39,8 +40,7 @@ if (playPackageId && !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(p
 const providers = snapshot.providers.map(({ id, provider_name, provider_logo, promotional_text }) => ({ id, provider_name, provider_logo, promotional_text }));
 const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([providerId, rows]) => [
   providerId,
-  rows.map(({ id, package_name, data_amount, validity_days, selling_price, original_price_sh, category_id, connection_type_label }) =>
-    ({ id, package_name, data_amount, validity_days, selling_price, original_price_sh, category_id, connection_type_label })),
+  rows.map(projectNativePackage),
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
