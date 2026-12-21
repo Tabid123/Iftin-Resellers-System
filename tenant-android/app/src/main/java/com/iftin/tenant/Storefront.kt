@@ -161,13 +161,28 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val usesShillings = nativeUsesShillings(catalog)
     val receiverRoutes = remember(catalog) { nativeReceiverRoutes(catalog) }
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
-    val featured = remember(catalog) { catalog.optJSONArray("featuredPackages").rows() }
+    fun visiblePackages(id: String): List<JSONObject> {
+        val activeCategories = catalog.optJSONArray("categories").rows()
+            .filter { it.optString("provider_id") == id }.map { it.optString("id") }.toSet()
+        return catalog.optJSONObject("packages")?.optJSONArray(id).rows().filter { pack ->
+            val category = pack.optString("category_id")
+            category.isBlank() || category == "null" || category in activeCategories
+        }
+    }
+    val featured = remember(catalog) {
+        catalog.optJSONArray("featuredPackages").rows().mapNotNull { entry ->
+            val id = entry.optString("provider_id")
+            if (providers.none { it.optString("id") == id }) return@mapNotNull null
+            val pack = visiblePackages(id).firstOrNull { it.optString("id") == entry.optString("package_id") }
+                ?: return@mapNotNull null
+            JSONObject(entry.toString()).put("selling_price", pack.opt("selling_price") ?: JSONObject.NULL)
+        }
+    }
     val useAvailablePackages = featured.isEmpty()
     val popular = if (useAvailablePackages) remember(catalog) {
-        val packages = catalog.optJSONObject("packages")
         providers.flatMap { provider ->
             val id = provider.getString("id")
-            packages?.optJSONArray(id).rows().map { pack ->
+            visiblePackages(id).map { pack ->
                 JSONObject(pack.toString())
                     .put("package_id", pack.getString("id"))
                     .put("provider_id", id)
@@ -193,12 +208,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val category = categories.firstOrNull { it.optString("id") == categoryId }
     val showPackages = category != null || (provider != null && categories.isEmpty())
     val packages = remember(catalog, providerId, categoryId, category) {
-        catalog.optJSONObject("packages")?.optJSONArray(providerId.orEmpty()).rows()
+        visiblePackages(providerId.orEmpty())
             .filter { category == null || it.optString("category_id") == categoryId }
     }
     var featuredId by rememberSaveable { mutableStateOf<String?>(null) }
     val featuredPackage = remember(catalog, providerId, featuredId) {
-        catalog.optJSONObject("packages")?.optJSONArray(providerId.orEmpty()).rows()
+        visiblePackages(providerId.orEmpty())
             .firstOrNull { it.optString("id") == featuredId }
     }
     LaunchedEffect(featuredPackage) {
@@ -211,13 +226,27 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             categoryId = null; purchaseId = null; offlinePurchaseId = null; featuredId = null
         }
     }
-    val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId }
-    val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId } else null
+    val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 }
+    val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 } else null
     LaunchedEffect(catalog, purchaseId, offlinePurchaseId) {
         if (purchaseId != null && purchase == null) purchaseId = null
         if (offlinePurchaseId != null && offlinePurchase == null) offlinePurchaseId = null
     }
     fun choosePackage(pack: JSONObject) {
+        // Discovery roots must use the live web flow. Never create a fixed-price
+        // order for a root or for a package with missing/nonpositive price.
+        val price = pack.optString("selling_price").toBigDecimalOrNull()
+        if (pack.optBoolean("is_discovery_root") || price == null || price.signum() <= 0) {
+            if (!offline && online) {
+                val uri = android.net.Uri.parse("https://iftinagents.com/t/" + android.net.Uri.encode(tenant.optString("slug")))
+                if (openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))) {
+                    android.widget.Toast.makeText(context, "Xirmadan ka raadi adeegga online-ka.", android.widget.Toast.LENGTH_LONG).show()
+                    return
+                }
+            }
+            android.widget.Toast.makeText(context, "Xirmadan waxay u baahan tahay raadinta online-ka.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         if (offline) {
             purchaseId = null
             offlinePurchaseId = pack.getString("id")
@@ -994,7 +1023,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
                     Text(displayCost, color = Color(0xFFB91C1C), fontSize = 13.sp,
                         textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
                 }
-                Text(if (usesShillings && price.isFinite()) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
+                Text(if (pack.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) "Raadi" else if (usesShillings) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
                     color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
         }
