@@ -31,7 +31,6 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { getAllowedPrefixes, getPaymentSenderPrefixes, matchesAllowedPrefix, formatPrefixes } from '@/lib/phonePrefixes';
 import CachedImage from '@/components/CachedImage';
-import DiscoverySearchOverlay from '@/components/ussd/DiscoverySearchOverlay';
 import { localizeImage } from '@/lib/localImages';
 import { purchaseWithWaafiPay, WaafiPayPurchaseError } from '@/lib/waafiPay';
 
@@ -95,30 +94,10 @@ const PaymentProviders = () => {
   const workspaceId = (paymentTenantState as any).tenant?.id ?? null;
   const { provider } = useParams<{ provider: string }>();
   const location = useLocation();
-  const basePackage = location.state?.package;
+  const packageData = location.state?.package;
   const providerName = location.state?.providerName;
   const categoryName = location.state?.categoryName || '';
-  const discoveryRootId = location.state?.discoveryRootId || '';
-  const discoveryPending = !!location.state?.discoveryPending;
-  const [liveDiscovery, setLiveDiscovery] = useState<any | null>(null);
-  const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
-  const discoveryId = liveDiscovery?.id || location.state?.discoveryId || '';
-  const discoveryLabel = liveDiscovery?.label || location.state?.discoveryLabel || '';
-  const discoveryReceiverPhone = location.state?.discoveryReceiverPhone || '';
-  const discoveryIndex = liveDiscovery?.index || location.state?.discoveryIndex || '';
-  const lockedReceiver = !!location.state?.discoveryId;
-  const packageData = useMemo(() => {
-    if (!liveDiscovery) return basePackage;
-    return {
-      ...basePackage,
-      name: liveDiscovery.name,
-      price: `$${Number(liveDiscovery.price).toFixed(2)}`,
-      data: liveDiscovery.data || liveDiscovery.name,
-      validity: liveDiscovery.validity || '',
-    };
-  }, [basePackage, liveDiscovery]);
-  const prefillPaymentProviderId = location.state?.prefillPaymentProviderId || '';
-  const prefillSenderPhone = location.state?.prefillSenderPhone || '';
+  const retiredDiscoveryCheckout = !!(location.state?.discoveryRootId || location.state?.discoveryId || location.state?.discoveryPending);
 
   const isADSLPackage = (catName: string) => catName?.toUpperCase().includes('ADSL');
   const isADSL = isADSLPackage(categoryName);
@@ -312,13 +291,6 @@ const PaymentProviders = () => {
   }, []);
 
   React.useEffect(() => {
-    if (lockedReceiver && discoveryReceiverPhone) {
-      const clean = String(discoveryReceiverPhone).replace(/\D/g, '').replace(/^252/, '').replace(/^0/, '').slice(-9);
-      setReceiverProviderPrefix(clean.slice(0, 2));
-      setReceiverNumber(clean);
-      setReceiverNumberError('');
-      return;
-    }
     if (!providerName) return;
     if (isADSL) {
       setReceiverProviderPrefix('1');
@@ -328,7 +300,7 @@ const PaymentProviders = () => {
       setReceiverProviderPrefix(prefix);
       setReceiverNumber(prefix);
     }
-  }, [providerName, isADSL, getProviderPrefix, lockedReceiver, discoveryReceiverPhone]);
+  }, [providerName, isADSL, getProviderPrefix]);
 
   const offlineSenderRef = React.useRef(false);
 
@@ -357,7 +329,6 @@ const PaymentProviders = () => {
   }, [paymentProviders, selectedProvider]);
 
   const handleReceiverNumberChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    if (lockedReceiver) return;
     const value = e.target.value.replace(/\D/g, '');
     if (isADSL) {
       if (value.length <= 7) {
@@ -373,24 +344,11 @@ const PaymentProviders = () => {
         ? `Fadlan gali lambarka shirkada ${providerName} (${formatPrefixes(allowed)})`
         : '');
     }
-  }, [providerName, isADSL, lockedReceiver, receiverPrefixes]);
+  }, [providerName, isADSL, receiverPrefixes]);
 
   const handleProceedToPayment = useCallback(() => {
     if (selectedProvider) setShowPaymentModal(true);
   }, [selectedProvider]);
-
-  // Maamuus (*212*): habka lacag bixinta iyo lambarka diraha horeba waa la doortay.
-  const prefillDone = React.useRef(false);
-  React.useEffect(() => {
-    if (prefillDone.current || !prefillPaymentProviderId || paymentProviders.length === 0) return;
-    prefillDone.current = true;
-    handlePaymentSelect(prefillPaymentProviderId);
-    if (prefillSenderPhone) {
-      offlineSenderRef.current = true;
-      setPaymentNumber(String(prefillSenderPhone).replace(/\D/g, '').slice(-9));
-    }
-    setShowPaymentModal(true);
-  }, [prefillPaymentProviderId, prefillSenderPhone, paymentProviders, handlePaymentSelect]);
 
   const handleShowConfirmation = () => {
     if (!paymentNumber || !receiverNumber) return;
@@ -427,14 +385,6 @@ const PaymentProviders = () => {
       return;
     }
 
-    // *212* Maamuus: marka lambarada la galiyo, isla markiiba baaritaanka
-    // xirmooyinka lambarkaas ayaa bilaabmaya — ka hor inta aan lacag la bixin.
-    if (discoveryPending && !liveDiscovery) {
-      setShowPaymentModal(false);
-      setShowDiscoverySearch(true);
-      return;
-    }
-
     const displayPayment = selectedPayment ?? paymentProviders[0];
     const displayAmount = packageData?.price?.replace('$', '') || '0';
     setUssdCodeForDisplay(isHargeisa ? '' : buildPaymentUssd(displayPayment ?? {}, displayAmount) ?? '');
@@ -443,6 +393,8 @@ const PaymentProviders = () => {
   };
 
   const handlePaymentComplete = async () => {
+    if (retiredDiscoveryCheckout) return;
+
     if (isHargeisa && !isKaafiye) {
       toast({ title: 'Xaqiijinta lacagta ZAAD Sh weli lama furin', variant: 'destructive' });
       return;
@@ -518,7 +470,7 @@ const PaymentProviders = () => {
 
       // WaafiPay = API payment. Skip the Iftin intent/USSD dial path entirely,
       // otherwise the dialer opens and the WaafiPay branch below never runs.
-      if (!discoveryId && !isWaafiPaySelected && useIftinIntent) {
+      if (!isWaafiPaySelected && useIftinIntent) {
         try {
         const created = await createIftinIntent({
           receiver_phone: receiverNumber,
@@ -564,7 +516,7 @@ const PaymentProviders = () => {
       }
       }
 
-      if (!discoveryId && workspaceId && isWaafiPaySelected) {
+      if (workspaceId && isWaafiPaySelected) {
         const waafiSignature = [
           workspaceId,
           String(packageData?.id || ''),
@@ -642,9 +594,6 @@ const PaymentProviders = () => {
         package_id: packageData?.id,
         payment_provider: selectedPaymentProvider?.provider_name || '',
         expected_amount: parseFloat(amount),
-        discovery_id: discoveryId || null,
-        discovery_label: discoveryLabel || null,
-        discovery_index: discoveryIndex || null,
         status: 'pending'
       };
 
@@ -658,7 +607,7 @@ const PaymentProviders = () => {
         .eq('expected_amount', parseFloat(amount))
         .eq('status', 'pending')
         .gte('created_at', tenMinutesAgo);
-      if (discoveryId) existingPendingQuery = existingPendingQuery.eq('discovery_id', discoveryId);
+      existingPendingQuery = existingPendingQuery.is('discovery_id', null);
       const { data: existingPending } = await existingPendingQuery.limit(1);
 
       if (!(existingPending && existingPending.length > 0)) {
@@ -731,6 +680,11 @@ const PaymentProviders = () => {
     return () => { cancelled = true; clearInterval(id); };
   }, [intent?.external_ref, intentState]);
 
+  if (retiredDiscoveryCheckout) return <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6">
+    <p className="text-center">Xirmadan hadda lama heli karo.</p>
+    <Button onClick={() => navigate(-1)}>Dib u noqo</Button>
+  </div>;
+
   return <div className="min-h-screen bg-[#efefef] pb-24">
     <div className={`${getBrandBackgroundClass(providerName || '')} text-white py-4 px-4`} style={{ paddingTop: 'calc(1rem + var(--effective-safe-area-top, 0px))', boxSizing: 'border-box' as const }}>
       <div className="flex items-center">
@@ -750,7 +704,7 @@ const PaymentProviders = () => {
     {showPaymentModal && <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"><div className="bg-white rounded-2xl p-6 w-full max-w-md space-y-4">
       <h3 className="text-lg font-medium mb-4 text-center">{paymentProviders.find(p => p.id === selectedProvider)?.provider_name || 'Faahfaahinta lacag bixinta'}</h3>
       <div className="space-y-2"><Label htmlFor="payment-number" className="text-sm font-medium text-foreground">Gali Lambarka aad lacagta ka direyso</Label><div className="flex items-center gap-2"><div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-muted"><img src={somaliaFlag} alt="Somalia" className="w-6 h-4" width={24} height={16} /><span className="text-sm">+252</span></div><Input id="payment-number" type="tel" inputMode="numeric" pattern="[0-9]*" autoComplete="tel-national" enterKeyHint="next" placeholder={paymentProviderPrefix ? `${paymentProviderPrefix}XXXXXXX` : 'XXXXXXXXX'} value={paymentNumber} onChange={handlePaymentNumberChange} maxLength={9} className={`flex-1 focus:border-[#0099ff] focus:ring-[#0099ff] ${paymentNumberError ? 'border-red-500' : ''}`} /></div>{paymentNumberError && <p className="text-sm text-red-500 font-medium">{paymentNumberError}</p>}</div>
-      <div className="space-y-2"><Label htmlFor="receiver-number" className="text-sm font-medium text-foreground">{isADSL ? 'Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)' : 'Gali Lambarka xirmada lagu shubaayo'}</Label><div className="flex items-center gap-2"><div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-muted"><img src={somaliaFlag} alt="Somalia" className="w-6 h-4" width={24} height={16} /><span className="text-sm">+252</span></div><Input id="receiver-number" type="tel" inputMode="numeric" pattern="[0-9]*" autoComplete="tel-national" enterKeyHint="done" placeholder={isADSL ? '1XXXXXX' : (receiverProviderPrefix ? `${receiverProviderPrefix}XXXXXXX` : 'XXXXXXXXX')} value={receiverNumber} onChange={handleReceiverNumberChange} readOnly={lockedReceiver} maxLength={isADSL ? 7 : 9} className={`flex-1 focus:border-[#0099ff] focus:ring-[#0099ff] ${receiverNumberError ? 'border-red-500' : ''}`} /></div>{receiverNumberError && <p className="text-sm text-red-500 font-medium">{receiverNumberError}</p>}{isADSL && <p className="text-xs text-muted-foreground">ADSL: 7 lambar, tusaale: 1234567</p>}</div>
+      <div className="space-y-2"><Label htmlFor="receiver-number" className="text-sm font-medium text-foreground">{isADSL ? 'Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)' : 'Gali Lambarka xirmada lagu shubaayo'}</Label><div className="flex items-center gap-2"><div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-muted"><img src={somaliaFlag} alt="Somalia" className="w-6 h-4" width={24} height={16} /><span className="text-sm">+252</span></div><Input id="receiver-number" type="tel" inputMode="numeric" pattern="[0-9]*" autoComplete="tel-national" enterKeyHint="done" placeholder={isADSL ? '1XXXXXX' : (receiverProviderPrefix ? `${receiverProviderPrefix}XXXXXXX` : 'XXXXXXXXX')} value={receiverNumber} onChange={handleReceiverNumberChange} maxLength={isADSL ? 7 : 9} className={`flex-1 focus:border-[#0099ff] focus:ring-[#0099ff] ${receiverNumberError ? 'border-red-500' : ''}`} /></div>{receiverNumberError && <p className="text-sm text-red-500 font-medium">{receiverNumberError}</p>}{isADSL && <p className="text-xs text-muted-foreground">ADSL: 7 lambar, tusaale: 1234567</p>}</div>
       <div className="flex gap-2 pt-4"><Button variant="outline" onClick={() => setShowPaymentModal(false)} className="flex-1">Cancel</Button><Button onClick={handleShowConfirmation} className="flex-1 bg-primary text-white">Pay Now</Button></div>
     </div></div>}
 
@@ -765,27 +719,7 @@ const PaymentProviders = () => {
     </div></div>}
 
     <div className="fixed bottom-0 left-0 right-0 px-4 pt-4 pb-8 bg-[#efefef]"><Button onClick={handleProceedToPayment} className="w-full bg-primary text-white font-semibold py-4 rounded-2xl text-lg hover:opacity-90 transition-opacity">{selectedProvider ? (packageData?.price ? `Bixi Hada ${packageData.price}` : 'Sii wad') : 'Dooro habka lacag bixinta'}</Button></div>
-    <DiscoverySearchOverlay
-      open={showDiscoverySearch}
-      rootPackageId={discoveryRootId}
-      receiverPhone={receiverNumber}
-      onCancel={() => { setShowDiscoverySearch(false); setShowPaymentModal(true); }}
-      onSelect={(item, foundDiscoveryId) => {
-        setShowDiscoverySearch(false);
-        setLiveDiscovery({
-          id: foundDiscoveryId,
-          label: item.carrier_label || item.label,
-          index: item.index,
-          price: Number(item.selling_price),
-          name: item.label,
-          data: item.info_line1 || item.label,
-          validity: item.info_line2 || '',
-        });
-        const selectedPayment = paymentProviders.find(p => p.id === selectedProvider) ?? paymentProviders[0];
-        setUssdCodeForDisplay(buildPaymentUssd(selectedPayment ?? {}, Number(item.selling_price).toFixed(2)) ?? '');
-        setShowConfirmationScreen(true);
-      }}
-    />
+
     <PaymentLoadingOverlay isLoading={isProcessingPayment} />
     <PaymentErrorModal isOpen={showErrorModal} onClose={() => setShowErrorModal(false)} onRetry={() => { setShowErrorModal(false); setShowConfirmationScreen(true); }} errorType={errorType} errorMessage={errorMessage} />
     <OfflinePhoneInputSheet open={showOfflineSheet} onOpenChange={setShowOfflineSheet} />
