@@ -170,7 +170,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             .filter { it.optString("provider_id") == id }.map { it.optString("id") }.toSet()
         return catalog.optJSONObject("packages")?.optJSONArray(id).rows().filter { pack ->
             val category = pack.optString("category_id")
-            category.isBlank() || category == "null" || category in activeCategories
+            !pack.optBoolean("is_discovery_root") && (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 &&
+                (category.isBlank() || category == "null" || category in activeCategories)
         }
     }
     val featured = remember(catalog) {
@@ -238,20 +239,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         if (offlinePurchaseId != null && offlinePurchase == null) offlinePurchaseId = null
     }
     fun choosePackage(pack: JSONObject) {
-        // Discovery roots must use the live web flow. Never create a fixed-price
-        // order for a root or for a package with missing/nonpositive price.
+        // Legacy cached packages must still have a valid fixed price.
         val price = pack.optString("selling_price").toBigDecimalOrNull()
-        if (pack.optBoolean("is_discovery_root") || price == null || price.signum() <= 0) {
-            if (!offline && online) {
-                val uri = android.net.Uri.parse("https://iftinagents.com/t/" + android.net.Uri.encode(tenant.optString("slug")))
-                if (openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))) {
-                    android.widget.Toast.makeText(context, "Xirmadan ka raadi adeegga online-ka.", android.widget.Toast.LENGTH_LONG).show()
-                    return
-                }
-            }
-            android.widget.Toast.makeText(context, "Xirmadan waxay u baahan tahay raadinta online-ka.", android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
+        if (pack.optBoolean("is_discovery_root") || price == null || price.signum() <= 0) return
         if (offline) {
             purchaseId = null
             offlinePurchaseId = pack.getString("id")
@@ -1028,7 +1018,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
                     Text(displayCost, color = Color(0xFFB91C1C), fontSize = 13.sp,
                         textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
                 }
-                Text(if (pack.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) "Raadi" else if (usesShillings) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
+                Text(if (usesShillings) String.format(Locale.US, "SHS %,.0f", price) else displayPrice,
                     color = brand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -1042,7 +1032,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White)
-        ) { Text(if (pack.optBoolean("is_discovery_root") || (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) <= 0) "RAADI" else "IIBSO", fontWeight = FontWeight.SemiBold) }
+        ) { Text("IIBSO", fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -1558,8 +1548,7 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
                 Text("$network - $name", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (featured.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) Text("Raadi", color = primary, fontWeight = FontWeight.Bold)
-            else Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price < .10) "$%.4f" else "$%.2f", price),
+            if (price.isFinite() && price > 0) Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price < .10) "$%.4f" else "$%.2f", price),
                 fontWeight = FontWeight.Bold, color = primary)
         }
     }
@@ -1601,7 +1590,7 @@ private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean
         }
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (pack.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) "Raadi" else sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
+                Text(sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
                 if (old > price) Text(sh(old), fontSize = 10.sp, color = Color.DarkGray, maxLines = 1,
                     textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             }
