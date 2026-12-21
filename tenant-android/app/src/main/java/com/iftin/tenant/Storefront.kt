@@ -176,6 +176,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             val pack = visiblePackages(id).firstOrNull { it.optString("id") == entry.optString("package_id") }
                 ?: return@mapNotNull null
             JSONObject(entry.toString()).put("selling_price", pack.opt("selling_price") ?: JSONObject.NULL)
+                .put("is_discovery_root", pack.optBoolean("is_discovery_root"))
         }
     }
     val useAvailablePackages = featured.isEmpty()
@@ -1036,7 +1037,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White)
-        ) { Text("IIBSO", fontWeight = FontWeight.SemiBold) }
+        ) { Text(if (pack.optBoolean("is_discovery_root") || (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) <= 0) "RAADI" else "IIBSO", fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -1552,7 +1553,8 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
                 Text("$network - $name", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (price.isFinite()) Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price > 0 && price < .10) "$%.4f" else "$%.2f", price),
+            if (featured.optBoolean("is_discovery_root") || !price.isFinite() || price <= 0) Text("Raadi", color = primary, fontWeight = FontWeight.Bold)
+            else Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price < .10) "$%.4f" else "$%.2f", price),
                 fontWeight = FontWeight.Bold, color = primary)
         }
     }
