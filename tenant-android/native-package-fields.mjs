@@ -8,5 +8,6 @@ export function projectNativePackage(row) {
     (typeof cost === 'number' || (typeof cost === 'string' && cost.trim() !== '')) &&
     Number.isFinite(Number(cost)) && Number(cost) >= 0 ? Number(cost) : null;
   return { id, package_name, data_amount, validity_days, selling_price, original_price_sh,
-    category_id, connection_type_label, hide_cost_price, cost_price };
+    category_id, connection_type_label, hide_cost_price, cost_price,
+    is_discovery_root: row.is_discovery_root === true || String(row.ussd_code ?? row.package_code ?? "").startsWith("*212") };
 }
