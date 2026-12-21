@@ -412,6 +412,8 @@ class MainActivity : ComponentActivity() {
                         .put("cost_price", visibleCost ?: JSONObject.NULL)
                         .put("category_id", pack.optString("category_id"))
                         .put("connection_type_label", pack.optString("connection_type_label"))
+                        .put("is_discovery_root", pack.opt("is_discovery_root") == true ||
+                            pack.optString("ussd_code").startsWith("*212") || pack.optString("package_code").startsWith("*212"))
                 }))
             }
             safely {
