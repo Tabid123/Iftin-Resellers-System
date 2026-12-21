@@ -367,15 +367,15 @@ class MainActivity : ComponentActivity() {
                 "native_market_payment_profiles?select=currency_code,receiver_routes&market=eq.$market&limit=1").optJSONObject(0)
             if (profile != null) updated.put("nativePaymentProfile", profile)
         }
+        // These add-ons are server-controlled. The APK never decides eligibility:
+        // Super Admin can enable/disable them without shipping another build.
         safely {
-            val rewards = loadTenantRows(tid, "native-rewards",
-                "tenant_reward_features?select=enabled,expires_at&tenant_id=eq.$tid&limit=1")
-            updated.put("rewardsEnabled", rewards.optJSONObject(0)?.optBoolean("enabled") == true)
+            val rewards = rpc(apiSettings, tenant, "rewards_is_enabled", JSONObject())
+            updated.put("rewardsEnabled", rewards.optBoolean(0, false))
         }
         safely {
-            val shop = loadTenantRows(tid, "shop", "tenant_shop_features?select=enabled&tenant_id=eq.$tid&limit=1")
-                .optJSONObject(0)?.optBoolean("enabled") == true
-            updated.put("shopEnabled", shop)
+            val shop = rpc(apiSettings, tenant, "shop_is_enabled", JSONObject())
+            updated.put("shopEnabled", shop.optBoolean(0, false))
         }
         safely {
             val fresh = rpc(apiSettings, tenant, "get_active_providers", JSONObject())
