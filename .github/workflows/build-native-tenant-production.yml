@@ -1,5 +1,5 @@
 name: Build native tenant production
-run-name: Native • ${{ github.event_name == 'push' && 'kaafiye-market' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.7' || inputs.version_name }} (${{ github.event_name == 'push' && '8' || inputs.version_code }})
+run-name: Native • ${{ github.event_name == 'push' && 'aflax' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.1' || inputs.version_name }} (${{ github.event_name == 'push' && '2' || inputs.version_code }})
 
 on:
   workflow_dispatch:
@@ -55,15 +55,15 @@ permissions:
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Kaafiye Market tenant notification icon v1.0.7' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Aflax Data v1.0.1 with shared native media fixes' }}
     runs-on: ubuntu-latest
     env:
-      TENANT_SLUG: ${{ github.event_name == 'push' && 'kaafiye-market' || inputs.tenant_slug }}
-      NATIVE_APP_ID: ${{ github.event_name == 'push' && 'com.iftin.kaafiyemarket' || inputs.app_id }}
-      NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Kaafiye Market' || inputs.app_name }}
+      TENANT_SLUG: ${{ github.event_name == 'push' && 'aflax' || inputs.tenant_slug }}
+      NATIVE_APP_ID: ${{ github.event_name == 'push' && 'com.iftin.aflaxdata' || inputs.app_id }}
+      NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Aflax Data' || inputs.app_name }}
       NEW_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.new_app }}
-      NATIVE_VERSION_NAME: ${{ github.event_name == 'push' && '1.0.7' || inputs.version_name }}
-      NATIVE_VERSION_CODE: ${{ github.event_name == 'push' && '8' || inputs.version_code }}
+      NATIVE_VERSION_NAME: ${{ github.event_name == 'push' && '1.0.1' || inputs.version_name }}
+      NATIVE_VERSION_CODE: ${{ github.event_name == 'push' && '2' || inputs.version_code }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
       SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 418a4fdf8e904735457186845817729135e5d0ef
+          ref: cb6e41367934a9da894e5bcbd8bcc6aa65d40524
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -104,6 +104,7 @@ jobs:
           case "$TENANT_SLUG" in
             kaafiye-market) [[ "$NATIVE_APP_ID" == com.iftin.kaafiyemarket ]];;
             ayaan) [[ "$NATIVE_APP_ID" == com.iftin.ayaan ]];;
+            aflax) [[ "$NATIVE_APP_ID" == com.iftin.aflaxdata ]];;
           esac
           case "$SIGNING_PROFILE" in
             faanoole_play) [[ "$TENANT_SLUG" == faanoole && "$NATIVE_APP_ID" == com.faanoole.app ]];;
@@ -121,11 +122,12 @@ jobs:
           if ! command -v convert >/dev/null || ! command -v rsvg-convert >/dev/null; then
             sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
           fi
+          node --test tests/nativeStorefrontMedia.test.mjs
           node tenant-android/prepare-pilot-assets.mjs
           TENANT_ID="$(node -e 'process.stdout.write(require("./public/tenant-bootstrap.json").tenant.id)')"
           CONFIG="$(curl -fsS --get "$SUPABASE_URL/rest/v1/native_firebase_configs" --data-urlencode "tenant_id=eq.$TENANT_ID" --data-urlencode 'select=package_id,client_config' -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")"
           export CONFIG
-          node -e 'const rows=JSON.parse(process.env.CONFIG); if(rows.length===1){if(rows[0].package_id!==process.env.NATIVE_APP_ID)throw Error("Firebase package ID does not match the release package");require("fs").writeFileSync("tenant-android/app/google-services.json", JSON.stringify(rows[0].client_config));}else if(rows.length!==0 || process.env.TENANT_SLUG==="kaafiye-market"){throw Error("Missing or ambiguous Firebase config");}'
+          node -e 'const rows=JSON.parse(process.env.CONFIG); if(rows.length===1){if(rows[0].package_id!==process.env.NATIVE_APP_ID)throw Error("Firebase package ID does not match the release package");require("fs").writeFileSync("tenant-android/app/google-services.json", JSON.stringify(rows[0].client_config));}else if(rows.length!==0 || ["kaafiye-market","aflax"].includes(process.env.TENANT_SLUG)){throw Error("Missing or ambiguous Firebase config");}'
           unset CONFIG
           if [ -f tenant-android/app/google-services.json ]; then
             node scripts/validate-firebase-android-config.mjs tenant-android/app/google-services.json "$NATIVE_APP_ID" iftin-resellers-system
@@ -179,6 +181,20 @@ jobs:
           gradle -p tenant-android :app:assembleRelease :app:bundleRelease --no-daemon
           apk=tenant-android/app/build/outputs/apk/release/app-release.apk
           aab=tenant-android/app/build/outputs/bundle/release/app-release.aab
+          python3 - "$apk" <<'PY'
+          import sys, zipfile, json, pathlib
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              catalog = json.loads(z.read("assets/catalog.json"))
+              for kind in ("phone", "otp", "offline"):
+                  assert z.read("assets/audio/" + kind + ".wav") == pathlib.Path("public/audio/" + kind + ".wav").read_bytes()
+              for entry in catalog["categories"]:
+                  image = entry.get("category_image") or ""
+                  if image.startswith("/offline-assets/tenant-bootstrap/"):
+                      assert "assets/" + image.lstrip("/") in z.namelist(), image
+                  elif image.startswith("/storage/categories/"):
+                      assert "assets/" + image.removeprefix("/storage/") in z.namelist(), image
+              print("Verified original audio and packaged category assets")
+          PY
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           jarsigner -verify "$aab"
           apk_cert="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print toupper($2)}')"

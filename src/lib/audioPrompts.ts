@@ -1,7 +1,4 @@
-import { Capacitor } from '@capacitor/core';
 export type AudioPromptKind = 'phone' | 'otp' | 'offline';
-
-const PRODUCTION_AUDIO_ORIGIN = 'https://iftinagents.com';
 
 const DIRECT_AUDIO_SOURCES: Record<AudioPromptKind, string> = {
   phone: 'https://iftinagents.com/__l5e/assets-v1/035ae08a-83c5-483c-a7a7-fc834544cf83/phone-number-prompt.wav',
@@ -18,24 +15,10 @@ const LOCAL_AUDIO_SOURCES: Record<AudioPromptKind, string> = {
 const audioPool: Partial<Record<AudioPromptKind, HTMLAudioElement>> = {};
 let activePrompt: HTMLAudioElement | null = null;
 
-function isNativeLocalOrigin() {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
-  const protocol = window.location.protocol;
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    protocol === 'capacitor:' ||
-    protocol === 'ionic:' ||
-    protocol === 'file:'
-  );
-}
-
+// The original non-silent recordings are served from public/audio and bundled
+// in old Capacitor APKs. Avoid the fragile live proxy on the initial tap.
 function primarySource(kind: AudioPromptKind) {
-  if (Capacitor.isNativePlatform() || isNativeLocalOrigin()) {
-    return LOCAL_AUDIO_SOURCES[kind];
-  }
-  return `/api/public/audio-prompt?kind=${kind}`;
+  return LOCAL_AUDIO_SOURCES[kind];
 }
 
 function configureAudio(audio: HTMLAudioElement, src: string) {
