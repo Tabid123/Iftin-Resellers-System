@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { Gift, ShoppingBag, Store, Users } from 'lucide-react'
+import { CreditCard, Gift, ShoppingBag, Store, Users } from 'lucide-react'
 
 type Tenant = {
   id: string; name: string; slug: string; status: string; market?: string | null
@@ -36,7 +36,9 @@ export default function FeaturesPage() {
   const [features, setFeatures] = useState<Feature[]>([])
   const [rewardFeatures, setRewardFeatures] = useState<Feature[]>([])
   const [rewardError, setRewardError] = useState('')
-  const [tab, setTab] = useState<'shop' | 'rewards'>('shop')
+  const [simFeatures, setSimFeatures] = useState<Feature[]>([])
+  const [simError, setSimError] = useState('')
+  const [tab, setTab] = useState<'shop' | 'rewards' | 'sim'>('shop')
   const [filter, setFilter] = useState<'all' | 'on' | 'off'>('all')
   const [selectedId, setSelectedId] = useState(tenantParam)
   const [selectedPlan, setSelectedPlan] = useState('')
@@ -50,13 +52,14 @@ export default function FeaturesPage() {
   useEffect(() => {
     let live = true
     ;(async () => {
-      const [t, p, f, rewards] = await Promise.all([
+      const [t, p, f, rewards, sims] = await Promise.all([
         supabase.from('tenants')
           .select('id,name,slug,status,plan_id,billing_cycle,current_period_end,trial_ends_at,support_phone,delivery_mode,market')
           .order('name'),
         supabase.from('subscription_plans').select('id,name,is_active').order('display_order'),
         (supabase as any).from('tenant_shop_features').select(termFields),
         (supabase as any).from('tenant_reward_features').select(termFields),
+        (supabase as any).from('tenant_sim_features').select(termFields),
       ])
       if (!live) return
       if (t.error || p.error || f.error) {
@@ -68,6 +71,8 @@ export default function FeaturesPage() {
       }
       if (rewards.error) setRewardError(rewards.error.message || 'Rewards lama soo akhrin karo')
       else setRewardFeatures(rewards.data ?? [])
+      if (sims.error) setSimError(sims.error.message || 'SIM Cards lama soo akhrin karo')
+      else setSimFeatures(sims.data ?? [])
       setLoading(false)
     })()
     return () => { live = false }
@@ -76,20 +81,22 @@ export default function FeaturesPage() {
   const tenant = tenants.find(t => t.id === selectedId)
   const feature = features.find(f => f.tenant_id === selectedId)
   const isRewards = tab === 'rewards'
-  const activeFeatures = isRewards ? rewardFeatures : features
-  const featureLabel = isRewards ? 'Rewards Points' : 'eCommerce'
+  const isSim = tab === 'sim'
+  const activeFeatures = isSim ? simFeatures : isRewards ? rewardFeatures : features
+  const featureLabel = isSim ? 'SIM Cards' : isRewards ? 'Rewards Points' : 'eCommerce'
   const selectedFeature = activeFeatures.find(f => f.tenant_id === selectedId)
-  const isOn = termActive(selectedFeature)
+  const isOn = isSim ? selectedFeature?.enabled === true : termActive(selectedFeature)
   const canEnableRewards = !!tenant && canActivateShop(tenant) && tenant.delivery_mode === 'android_device'
-  const pageError = error || (isRewards ? rewardError : '')
+  const canEnableSim = !!tenant && canActivateShop(tenant)
+  const pageError = error || (isSim ? simError : isRewards ? rewardError : '')
   const activePlans = plans.filter(p => p.is_active)
   const displayedPlans = plans.filter(p => p.is_active || p.id === selectedFeature?.plan_id)
-  const enabledIds = new Set(activeFeatures.filter(termActive).map(f => f.tenant_id))
+  const enabledIds = new Set(activeFeatures.filter(f => isSim ? f.enabled : termActive(f)).map(f => f.tenant_id))
   const enabledCount = tenants.filter(t => enabledIds.has(t.id)).length
   const matches = tenants.filter(t => (t.name + ' ' + t.slug).toLowerCase().includes(search.toLowerCase().trim()))
     .filter(t => filter === 'all' || (filter === 'on' ? enabledIds.has(t.id) : !enabledIds.has(t.id)))
     .sort((a, b) => Number(enabledIds.has(b.id)) - Number(enabledIds.has(a.id)) || a.name.localeCompare(b.name))
-  function selectTab(next: 'shop' | 'rewards') {
+  function selectTab(next: 'shop' | 'rewards' | 'sim') {
     if (busy) return
     setTab(next)
     setFilter('all')
@@ -156,6 +163,27 @@ export default function FeaturesPage() {
     }
   }
 
+  async function saveSim(nextEnabled: boolean) {
+    if (busy || !tenant || simError || (nextEnabled && (!canEnableSim || !plans.some(p => p.id === selectedPlan && p.is_active)))) return
+    const action = nextEnabled ? 'ON' : 'OFF'
+    if (!window.confirm('Ma hubtaa inaad SIM Cards ' + action + ' uga dhigto ' + tenant.name + '?')) return
+    setBusy(true)
+    try {
+      const { data, error: saveError } = await (supabase as any)
+        .from('tenant_sim_features')
+        .upsert({ tenant_id: tenant.id, enabled: nextEnabled, plan_id: selectedPlan || null, activated_at: nextEnabled ? new Date().toISOString() : null }, { onConflict: 'tenant_id' })
+        .select(termFields).single()
+      if (saveError) throw saveError
+      if (data?.tenant_id !== tenant.id || data.enabled !== nextEnabled) throw new Error('SIM Cards lama xaqiijin')
+      setSimFeatures(old => [...old.filter(f => f.tenant_id !== tenant.id), data])
+      toast({ title: 'SIM Cards ' + action + ' — ' + tenant.name })
+    } catch (e: unknown) {
+      toast({ title: 'Lama kaydin', description: e instanceof Error ? e.message : 'Hubi database-ka', variant: 'destructive' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="min-h-full px-4 py-6 sm:px-7 lg:px-8 lg:py-8">
       <div className="mx-auto max-w-[1300px] space-y-6">
@@ -177,8 +205,9 @@ export default function FeaturesPage() {
           </CardContent></Card>
         </div>
         <div role="group" aria-label="Features" className="flex gap-4 overflow-x-auto border-b">
-          <button type="button" disabled={busy} aria-pressed={!isRewards} onClick={() => selectTab('shop')} className={'inline-flex shrink-0 items-center gap-2 border-b-[3px] px-3 py-3 text-sm font-semibold ' + (!isRewards ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}><ShoppingBag className="h-4 w-4"/> eCommerce</button>
+          <button type="button" disabled={busy} aria-pressed={tab === 'shop'} onClick={() => selectTab('shop')} className={'inline-flex shrink-0 items-center gap-2 border-b-[3px] px-3 py-3 text-sm font-semibold ' + (tab === 'shop' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}><ShoppingBag className="h-4 w-4"/> eCommerce</button>
           <button type="button" disabled={busy} aria-pressed={isRewards} onClick={() => selectTab('rewards')} className={'inline-flex shrink-0 items-center gap-2 border-b-[3px] px-3 py-3 text-sm font-semibold ' + (isRewards ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}><Gift className="h-4 w-4"/> Rewards Points</button>
+          <button type="button" disabled={busy} aria-pressed={isSim} onClick={() => selectTab('sim')} className={'inline-flex shrink-0 items-center gap-2 border-b-[3px] px-3 py-3 text-sm font-semibold ' + (isSim ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500')}><CreditCard className="h-4 w-4"/> SIM Cards</button>
         </div>
 
         {loading && <p className="py-6 text-sm text-slate-500">Features waa la soo akhrinayaa...</p>}
@@ -257,7 +286,24 @@ export default function FeaturesPage() {
                 </CardContent>
               </Card>
 
-              {isRewards ? <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+              {isSim ? <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+                <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="h-5 w-5 text-blue-600"/> 3. SIM Cards &amp; ON/OFF</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-sm text-slate-500">{!tenant ? 'Marka hore tenant dooro.' : 'Maamul SIM Cards iibinta ee ' + tenant.name + '. ON markuu yahay customer-kiisu SIM wuu iibsan karaa, admin-kiisuna catalog-ga wuu maamuli karaa.'}</p>
+                  <label className="block space-y-1 text-sm font-medium">Dooro plan-ka SIM Cards
+                    <select aria-label="Plan-ka SIM Cards" value={selectedPlan} disabled={!tenant || busy} onChange={e => setSelectedPlan(e.target.value)} className="w-full rounded-md border bg-background p-3">
+                      <option value="">Dooro plan...</option>
+                      {displayedPlans.map(p => <option key={p.id} value={p.id}>{p.name}{p.is_active ? '' : ' (inactive)'}</option>)}
+                    </select>
+                  </label>
+                  {tenant && !canEnableSim && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">SIM Cards wuxuu u baahan yahay subscription active/trial ah.</p>}
+                  <div className="grid grid-cols-2 gap-3">
+                    <Button type="button" disabled={busy || !canEnableSim || !selectedPlan || (isOn && selectedPlan === selectedFeature?.plan_id)} variant={isOn ? 'default' : 'outline'} onClick={() => void saveSim(true)}>{busy ? 'Kaydin...' : 'ON — Fur SIM Cards'}</Button>
+                    <Button type="button" disabled={busy || !tenant || !isOn} variant={!isOn ? 'secondary' : 'outline'} onClick={() => void saveSim(false)}>{busy ? 'Kaydin...' : 'OFF — Xir SIM Cards'}</Button>
+                  </div>
+                  <p className="text-sm text-slate-500">OFF ma tirtiro catalog-ga iyo dalabyadii hore. Billing-ka tenant-ka lama beddelayo.</p>
+                </CardContent>
+              </Card> : isRewards ? <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
                 <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Gift className="h-5 w-5 text-amber-600"/> 3. Rewards Points &amp; ON/OFF</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <p className="text-sm text-slate-500">{!tenant ? 'Marka hore tenant dooro.' : 'Maamul Rewards Points ee ' + tenant.name + '.'}</p>

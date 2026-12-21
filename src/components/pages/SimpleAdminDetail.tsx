@@ -17,6 +17,7 @@ import { prefetchAdminViews } from '@/lib/prefetchAdminViews';
 
 const RewardsAdmin = lazy(() => import('@/components/rewards/RewardsAdmin'));
 const ShopAdmin = lazy(() => import('@/components/shop/ShopAdmin'));
+const SimCardsManager = lazy(() => import('@/components/admin/SimCardsManager').then(m => ({ default: m.SimCardsManager })));
 
 // Lazy-loaded custom views (code-split per view)
 const DailyOrdersCustomView = lazy(() => import('@/components/admin/simple/OrderViews').then(m => ({ default: m.DailyOrdersCustomView })));
@@ -78,6 +79,7 @@ interface DetailConfig {
 
 const DETAIL_CONFIGS: Record<string, DetailConfig> = {
   'reward-points': { title: 'Reward Points', titleSo: 'Reward Points', headerBg: 'from-amber-500 to-amber-700' },
+  'sim-cards': { title: 'SIM Cards', titleSo: 'SIM Cards', headerBg: 'from-blue-600 to-indigo-800' },
   shop: { title: 'eCommerce', titleSo: 'eCommerce', headerBg: 'from-blue-600 to-indigo-800' },
   'ecommerce-categories': { title: 'eCommerce — Categories', titleSo: 'eCommerce — Categories', headerBg: 'from-blue-600 to-indigo-800' },
   'ecommerce-packages': { title: 'eCommerce — Packages / Products', titleSo: 'eCommerce — Packages / Alaabta', headerBg: 'from-blue-600 to-indigo-800' },
@@ -146,12 +148,12 @@ const SimpleAdminDetail = () => {
   const {
     canSee, isPartner, loadingPermissions, loadingMode,
     permissionsError, modeError, retryPermissions, retryMode,
-    shopLoading, shopError, rewardsLoading, rewardsError,
+    shopLoading, shopError, rewardsLoading, rewardsError, simLoading, simError,
   } = useTenantCapabilities();
   const allowed = canSee(type);
   const shopPage = type === 'shop' || type?.startsWith('ecommerce-');
-  const checkingAccess = loadingPermissions || loadingMode || (shopPage && shopLoading) || (type === 'reward-points' && rewardsLoading);
-  const accessError = permissionsError || modeError || (shopPage && shopError ? String(shopError) : null) || (type === 'reward-points' && rewardsError ? String(rewardsError) : null);
+  const checkingAccess = loadingPermissions || loadingMode || (shopPage && shopLoading) || (type === 'reward-points' && rewardsLoading) || (type === 'sim-cards' && simLoading);
+  const accessError = permissionsError || modeError || (shopPage && shopError ? String(shopError) : null) || (type === 'reward-points' && rewardsError ? String(rewardsError) : null) || (type === 'sim-cards' && simError ? String(simError) : null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -210,6 +212,7 @@ const SimpleAdminDetail = () => {
     }
     switch (type) {
       case 'reward-points': return <RewardsAdmin />;
+      case 'sim-cards': return <SimCardsManager />;
       case 'shop':
       case 'ecommerce-packages': return <ShopAdmin key="products" section="products" />;
       case 'ecommerce-categories': return <ShopAdmin key="categories" section="categories" />;
