@@ -63,3 +63,23 @@ test('native package comparison cost obeys hide_cost_price without changing sell
  assert.match(activity,/pack\.opt\("hide_cost_price"\) != false/);
  assert.match(activity,/put\("cost_price", visibleCost \?: JSONObject.NULL\)/);
 });
+
+
+test('native tenant gate blocks suspended and expired tenants before storefront', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ assert.match(activity,/tenantStatus == "suspended" \|\| tenantStatus == "cancelled"/);
+ assert.match(activity,/"suspension_kind"/);
+ assert.match(activity,/Subscription-ka app-ka wuu dhacay/);
+ assert.match(activity,/else if \(maintenance \|\| \(minimumVersion > installedVersion\)\)/);
+ assert.match(activity,/listOf\("name", "logo_url", "primary_color", "accent_color", "support_phone", "status"/);
+});
+
+test('native order history syncs server history and category images refresh on catalog revisions', () => {
+ const orders=read('tenant-android/app/src/main/java/com/iftin/tenant/CustomerOrders.kt').toString();
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(orders,/fetchCustomerOrderHistory\(context, tenant, sender\)/);
+ assert.match(orders,/rpc\/get_customer_order_history/);
+ assert.match(orders,/distinctBy \{ it\.optString\("id"\) \}/);
+ assert.match(storefront,/imageRevision = catalogRevision/);
+ assert.match(storefront,/networkAvailable, imageRevision\)/);
+});
