@@ -188,11 +188,39 @@ class MainActivity : ComponentActivity() {
                         val minimumVersion = config.optLong("min_version_code", 0)
                         val latestVersion = config.optLong("latest_version_code", 0)
                         val maintenance = config.optBoolean("maintenance", false)
+                        val tenantStatus = tenant.optString("status", "active").lowercase(java.util.Locale.ROOT)
+                        val tenantBlocked = tenantStatus == "suspended" || tenantStatus == "cancelled"
+                        val suspensionKind = tenant.optString("suspension_kind").takeUnless { it == "null" }.orEmpty()
+                        val suspensionReason = tenant.optString("suspension_reason").takeUnless { it == "null" }.orEmpty()
                         fun openStore() {
                             val link = android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + packageName)
                             runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, link)) }
                         }
-                        if (maintenance || (minimumVersion > installedVersion)) {
+                        if (tenantBlocked) {
+                            androidx.compose.foundation.layout.Column(
+                                Modifier.fillMaxSize().background(Color.White).padding(24.dp),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                androidx.compose.material3.Text(
+                                    when (suspensionKind) {
+                                        "trial_expired" -> "Tijaabada app-ka way dhammaatay"
+                                        "expired" -> "Subscription-ka app-ka wuu dhacay"
+                                        else -> "Adeegga app-kan waa la hakiyey"
+                                    },
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                androidx.compose.material3.Text(
+                                    suspensionReason.ifBlank {
+                                        when (suspensionKind) {
+                                            "trial_expired" -> "Fadlan la xiriir maamulka si adeegga loo hawlgeliyo."
+                                            "expired" -> "Fadlan cusboonaysii subscription-ka si adeegga loo hawlgeliyo."
+                                            else -> "Fadlan la xiriir maamulka si aad faahfaahin u hesho."
+                                        }
+                                    }
+                                )
+                            }
+                        } else if (maintenance || (minimumVersion > installedVersion)) {
                             androidx.compose.foundation.layout.Column(
                                 Modifier.fillMaxSize().background(Color.White).padding(24.dp),
                                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
@@ -217,7 +245,7 @@ class MainActivity : ComponentActivity() {
                                 signedInPhone, { id -> loadSupportContacts(id, tenant) }, catalogRevision)
                         }
                         var dismissedVersion by remember { mutableLongStateOf(0L) }
-                        if (!maintenance && minimumVersion <= installedVersion && latestVersion > installedVersion && dismissedVersion != latestVersion) {
+                        if (!tenantBlocked && !maintenance && minimumVersion <= installedVersion && latestVersion > installedVersion && dismissedVersion != latestVersion) {
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { dismissedVersion = latestVersion },
                                 title = { androidx.compose.material3.Text("Update cusub") },
@@ -298,7 +326,7 @@ class MainActivity : ComponentActivity() {
             val fresh = rpc(apiSettings, tenant, "get_tenant_by_slug", JSONObject().put("p_slug", tenant.getString("slug"))).optJSONObject(0)
             if (fresh != null && fresh.optString("id") == tid) {
                 val merged = JSONObject(tenant.toString())
-                for (key in listOf("name", "logo_url", "primary_color", "accent_color", "support_phone")) {
+                for (key in listOf("name", "logo_url", "primary_color", "accent_color", "support_phone", "status", "plan_id", "trial_ends_at", "current_period_end", "suspension_reason", "suspended_at", "suspension_kind")) {
                     if (fresh.has(key)) merged.put(key, fresh.opt(key))
                 }
                 updated.put("tenant", merged)
