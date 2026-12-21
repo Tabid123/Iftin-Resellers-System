@@ -94,3 +94,13 @@ test('offline checkout honors tenant live payment settings instead of stale APK 
  assert.match(storefront,/!it\.optBoolean\("is_waafipay"\)/);
  assert.match(storefront,/method == null -> "Habka lacag-bixinta ee lambarka kaydsan lama helin/);
 });
+
+
+test('receiver must match the selected network in online and offline native checkout', () => {
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(storefront,/val enforceReceiverRoutes = !isAdsl/);
+ assert.match(storefront,/receiver\.take\(2\) !in allowedReceiverPrefixes/);
+ assert.match(storefront,/receiver\.length == 9 && !wrongNetwork && allowedReceiverPrefixes\.isNotEmpty\(\)/);
+ assert.match(storefront,/Shirkaddan hadda receiver uma furna/);
+ assert.match(storefront,/Fadlan geli lambar ku bilaabma/);
+});
