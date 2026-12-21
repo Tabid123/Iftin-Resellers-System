@@ -277,6 +277,10 @@ class MainActivity : ComponentActivity() {
         }
         // Keep bundled artwork separately from the live banner list; never restore a deleted live banner.
         packaged?.optJSONArray("banners")?.let { saved.put("bundledBanners", it) }
+        // Payment methods are tenant settings, not permanent APK defaults. If the
+        // app has never completed a live refresh, do not silently re-enable a
+        // payment method that the tenant may have disabled after this APK build.
+        if (!saved.optBoolean("paymentProvidersLive", false)) saved.put("paymentProviders", JSONArray())
         // Retain only the packaged asset index, not a stale list of live categories.
         packaged?.optJSONArray("categories")?.let { saved.put("bundledCategories", it) }
         // Upgrade legacy offline caches that predate the price visibility fields.
@@ -335,6 +339,7 @@ class MainActivity : ComponentActivity() {
         safely {
             val payments = rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject())
             updated.put("paymentProviders", payments)
+            updated.put("paymentProvidersLive", true)
         }
         safely {
             val featured = rpc(apiSettings, tenant, "get_featured_packages", JSONObject())
