@@ -283,7 +283,7 @@ class UssdDialerService : Service() {
             isRunning = true
             startPolling()
         } else {
-            ensureDiscoveryPollingLoop()
+
         }
         ensureHeartbeatLoop()
         if (intent?.getBooleanExtra("TRIGGER_IMMEDIATE_POLL", false) == true) {
@@ -314,35 +314,12 @@ class UssdDialerService : Service() {
         }
     }
 
-    private fun ensureDiscoveryPollingLoop() {
-        if (discoveryPollingJob?.isActive == true) return
-        discoveryPollingJob = serviceScope.launch {
-            android.util.Log.d("UssdDialer", "🔎 Discovery loop started/recovered")
-            while (isRunning && isActive) {
-                var claimed = false
-                try {
-                    claimed = pollDiscoveryJobs()
-                } catch (e: Exception) {
-                    android.util.Log.e("UssdDialer", "❌ Discovery loop: ${e.message}")
-                }
-                delay(
-                    when {
-                        claimed -> 500L
-                        realtimeConnected -> REALTIME_FALLBACK_POLL_INTERVAL_MS
-                        else -> REALTIME_DISCONNECTED_DISCOVERY_POLL_MS
-                    }
-                )
-            }
-        }
-    }
-
     private fun startPolling() {
         serviceScope.launch {
             var idleSince = android.os.SystemClock.elapsedRealtime()
             var hadSocket = realtimeConnected
             while (isRunning) {
                 try {
-                    ensureDiscoveryPollingLoop()
 
                     // Wake lock renewal: every 12 hours, release and re-acquire to prevent expiry
                     if (System.currentTimeMillis() - lastWakeLockRenewal > 12 * 60 * 60 * 1000L) {
@@ -404,9 +381,6 @@ class UssdDialerService : Service() {
             }
         }
         
-        // DISCOVERY (*212*) — Realtime-first with a slow safety poll; fast fallback only if Realtime disconnects.
-        ensureDiscoveryPollingLoop()
-
 
         // SMS INBOX POLLING - runs every 5 seconds, 24/7
         // This catches ALL SMS including duplicates that BroadcastReceiver misses
@@ -509,7 +483,6 @@ class UssdDialerService : Service() {
                 // Catch up once before relying on events.
                 processPendingBulkSms()
                 try { pollPendingOrders() } catch (_: Exception) {}
-                try { pollDiscoveryJobs() } catch (_: Exception) {}
 
                 val wsUrl = "${com.iftin.resellers.config.ApiConfig.REALTIME_URL}?apikey=${apiClient.getAnonKey()}&vsn=1.0.0"
                 val request = Request.Builder().url(wsUrl).build()
@@ -526,13 +499,6 @@ class UssdDialerService : Service() {
                                 put("event", "*")
                                 put("schema", "public")
                                 put("table", "delivery_queue")
-                                put("filter", "tenant_id=eq.$tenantId")
-                            })
-                            // Discovery starts before a device is claimed, so subscribe at tenant level.
-                            put(JSONObject().apply {
-                                put("event", "*")
-                                put("schema", "public")
-                                put("table", "ussd_package_discoveries")
                                 put("filter", "tenant_id=eq.$tenantId")
                             })
                             put(JSONObject().apply {
@@ -599,14 +565,6 @@ class UssdDialerService : Service() {
                                                 tenantId, deviceId, record.optString("tenant_id"),
                                                 record.optString("android_device_id"), record.optString("status"))) {
                                             requestOrderPoll()
-                                        }
-                                    }
-                                    "ussd_package_discoveries" -> {
-                                        if (record?.optString("tenant_id") == tenantId &&
-                                            record?.optString("status") == "pending") {
-                                            serviceScope.launch {
-                                                try { pollDiscoveryJobs() } catch (_: Exception) {}
-                                            }
                                         }
                                     }
                                     "bulk_sms_queue" -> {

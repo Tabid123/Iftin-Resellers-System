@@ -203,6 +203,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     let pkgQuery = supabase
       .from('data_packages_config')
       .select('id,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root', { count: 'exact' })
+      .or('is_discovery_root.is.null,is_discovery_root.eq.false')
       .eq('tenant_id', tenantId)
       .order('display_order')
       .limit(1000);
@@ -264,6 +265,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
       let flowQuery = supabase
         .from('data_packages_config')
         .select('id,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root')
+        .or('is_discovery_root.is.null,is_discovery_root.eq.false')
         .eq('tenant_id', tenantId)
         .in('id', Array.from(flowInstructionTextByPackage.keys()));
       if (providerFilter !== 'all') flowQuery = flowQuery.eq('provider_id', providerFilter);

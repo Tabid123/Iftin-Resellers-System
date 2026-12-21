@@ -408,12 +408,9 @@ class MainActivity : ComponentActivity() {
             safely {
                 val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
                 val fresh = rpc(apiSettings, tenant, packageRpc, input)
-                var discoveryIds = emptySet<String>()
-                if (!usesHargeisaMarket(tenant)) safely {
-                    discoveryIds = rpc(apiSettings, tenant, "get_discovery_root_ids", input).rows()
-                        .map { it.optString("package_id") }.toSet()
-                }
-                packages.put(id, JSONArray(fresh.rows().map { pack ->
+                packages.put(id, JSONArray(fresh.rows().filter { pack ->
+                    pack.opt("is_discovery_root") != true && (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0
+                }.map { pack ->
                     // Respect the same visibility flag as the web storefront. A
                     // missing flag (including Hargeisa) must not expose a cost.
                     val hideCost = pack.opt("hide_cost_price") != false
@@ -428,8 +425,6 @@ class MainActivity : ComponentActivity() {
                         .put("cost_price", visibleCost ?: JSONObject.NULL)
                         .put("category_id", pack.optString("category_id"))
                         .put("connection_type_label", pack.optString("connection_type_label"))
-                        .put("is_discovery_root", pack.optString("id") in discoveryIds || pack.opt("is_discovery_root") == true ||
-                            pack.optString("ussd_code").startsWith("*212") || pack.optString("package_code").startsWith("*212"))
                 }))
             }
             safely {
