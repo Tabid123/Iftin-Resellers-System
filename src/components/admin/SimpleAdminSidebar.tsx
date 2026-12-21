@@ -47,6 +47,7 @@ const menuGroups: MenuItem[] = [
   },
   { label: 'Dashboard', labelSo: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
   { label: 'Reward Points', labelSo: 'Reward Points', icon: Gift, path: '/dashboard/reward-points' },
+  { label: 'SIM Cards', labelSo: 'SIM Cards', icon: CreditCard, path: '/dashboard/sim-cards' },
   
   {
     label: 'Payments & Analytics', labelSo: 'Lacagaha & Falanqayn', icon: BarChart3,

@@ -1,5 +1,6 @@
 import {CustomerRewards} from '@/components/rewards/CustomerRewards';
 import ShopBanner from '@/components/shop/ShopBanner';
+import SellSimCard from '@/components/sim/SellSimCard';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from "@/lib/router-compat";
 import RotatingBanner from '@/components/RotatingBanner';
@@ -298,6 +299,7 @@ const ProviderSelection = () => {
         </div>
 
         <ShopBanner />
+        <div className="px-4 mt-4"><SellSimCard /></div>
         {/* Popular Packages */}
         <div className="px-4 mt-6 mb-4">
           <PopularPackages />
