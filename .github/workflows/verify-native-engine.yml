@@ -30,4 +30,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Generate isolated debug splash resources
+        run: |
+          mkdir -p tenant-android/app/build/storefront-res/{values,drawable}
+          printf '%s\n' '<resources><color name="tenant_splash_background">#FFFFFF</color></resources>' > tenant-android/app/build/storefront-res/values/ci_splash.xml
+          cp tenant-android/assets/iftin-profile-logo.webp tenant-android/app/build/storefront-res/drawable/tenant_splash_logo.webp
       - run: gradle -p tenant-android :app:assembleDebug --no-daemon
