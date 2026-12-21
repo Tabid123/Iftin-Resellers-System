@@ -140,3 +140,13 @@ test('native discovery roots project only a safe flag and never enter fixed-pric
  assert.ok(src.includes('visiblePackages(providerId.orEmpty())'));
  assert.ok(main.includes('get_discovery_root_ids'));
 });
+
+
+test('reward package badges use live tenant points only while rewards are enabled', () => {
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.ok(activity.includes('tenant_reward_packages?select=package_id,points&tenant_id=eq.$tid&points=gt.0'));
+ assert.ok(activity.includes('updated.put("rewardPackagePoints", JSONObject())'));
+ assert.ok(src.includes('online && catalog.optBoolean("rewardsEnabled", false)'));
+ assert.ok(src.includes('rewardPoints = rewardPoints(pack)'));
+});
