@@ -15,8 +15,9 @@ type Tenant = {
   support_phone: string | null; delivery_mode: string | null
 }
 type Plan = { id: string; name: string; is_active: boolean }
-type Feature = { tenant_id: string; enabled: boolean; plan_id: string | null; activated_at: string | null; expires_at: string | null }
+type Feature = { waafipay_enabled?: boolean; whatsapp_number?: string | null; tenant_id: string; enabled: boolean; plan_id: string | null; activated_at: string | null; expires_at: string | null }
 const termFields = 'tenant_id,enabled,plan_id,activated_at,expires_at'
+const simFields = termFields + ',waafipay_enabled,whatsapp_number'
 const termDate = (value?: string | null) => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Mogadishu', dateStyle: 'medium', timeStyle: 'short' }) : '—'
 const termActive = (f?: Feature) => !!f?.enabled && !!f.expires_at && new Date(f.expires_at).getTime() > Date.now()
 
@@ -59,7 +60,7 @@ export default function FeaturesPage() {
         supabase.from('subscription_plans').select('id,name,is_active').order('display_order'),
         (supabase as any).from('tenant_shop_features').select(termFields),
         (supabase as any).from('tenant_reward_features').select(termFields),
-        (supabase as any).from('tenant_sim_features').select(termFields),
+        (supabase as any).from('tenant_sim_features').select(simFields),
       ])
       if (!live) return
       if (t.error || p.error || f.error) {
@@ -85,6 +86,14 @@ export default function FeaturesPage() {
   const activeFeatures = isSim ? simFeatures : isRewards ? rewardFeatures : features
   const featureLabel = isSim ? 'SIM Cards' : isRewards ? 'Rewards Points' : 'eCommerce'
   const selectedFeature = activeFeatures.find(f => f.tenant_id === selectedId)
+  const [checkout, setCheckout] = useState<{ id: string; api: boolean; phone: string } | null>(null)
+  const simConfig = checkout?.id === selectedId ? checkout : {
+    id: selectedId, api: !!selectedFeature?.waafipay_enabled, phone: selectedFeature?.whatsapp_number ?? ''
+  }
+  const digits = simConfig.phone.replace(/[ +()-]/g, '')
+  const whatsapp = /^0?[0-9]{9}$/.test(digits) ? '252' + digits.replace(/^0/, '') : digits
+  const checkoutChanged = simConfig.api !== !!selectedFeature?.waafipay_enabled ||
+    (!simConfig.api && whatsapp !== (selectedFeature?.whatsapp_number ?? ''))
   const isOn = isSim ? selectedFeature?.enabled === true : termActive(selectedFeature)
   const canEnableRewards = !!tenant && canActivateShop(tenant) && tenant.delivery_mode === 'android_device'
   const canEnableSim = !!tenant && canActivateShop(tenant)
@@ -165,16 +174,25 @@ export default function FeaturesPage() {
 
   async function saveSim(nextEnabled: boolean) {
     if (busy || !tenant || simError || (nextEnabled && (!canEnableSim || !plans.some(p => p.id === selectedPlan && p.is_active)))) return
-    const action = nextEnabled ? 'ON' : 'OFF'
+    if (nextEnabled && !simConfig.api && !/^[1-9][0-9]{7,14}$/.test(whatsapp)) {
+      toast({ title: 'Geli lambarka WhatsApp sax ah oo leh koodhka dalka', variant: 'destructive' })
+      return
+    }
+    const action = nextEnabled ? (simConfig.api ? 'ON — WaafiPay API' : 'ON — WhatsApp +' + whatsapp) : 'OFF'
     if (!window.confirm('Ma hubtaa inaad SIM Cards ' + action + ' uga dhigto ' + tenant.name + '?')) return
     setBusy(true)
     try {
       const { data, error: saveError } = await (supabase as any)
         .from('tenant_sim_features')
-        .upsert({ tenant_id: tenant.id, enabled: nextEnabled, plan_id: selectedPlan || null, activated_at: nextEnabled ? new Date().toISOString() : null }, { onConflict: 'tenant_id' })
-        .select(termFields).single()
+        .upsert({ tenant_id: tenant.id, enabled: nextEnabled,
+          waafipay_enabled: nextEnabled && simConfig.api,
+          whatsapp_number: nextEnabled && !simConfig.api ? whatsapp : null,
+          plan_id: selectedPlan || null,
+          activated_at: nextEnabled ? selectedFeature?.activated_at ?? new Date().toISOString() : null }, { onConflict: 'tenant_id' })
+        .select(simFields).single()
       if (saveError) throw saveError
       if (data?.tenant_id !== tenant.id || data.enabled !== nextEnabled) throw new Error('SIM Cards lama xaqiijin')
+      setCheckout(null)
       setSimFeatures(old => [...old.filter(f => f.tenant_id !== tenant.id), data])
       toast({ title: 'SIM Cards ' + action + ' — ' + tenant.name })
     } catch (e: unknown) {
@@ -290,6 +308,20 @@ export default function FeaturesPage() {
                 <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="h-5 w-5 text-blue-600"/> 3. SIM Cards &amp; ON/OFF</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
                   <p className="text-sm text-slate-500">{!tenant ? 'Marka hore tenant dooro.' : 'Maamul SIM Cards iibinta ee ' + tenant.name + '. ON markuu yahay customer-kiisu SIM wuu iibsan karaa, admin-kiisuna catalog-ga wuu maamuli karaa.'}</p>
+                  <label className="block space-y-1 text-sm font-medium">Habka iibka SIM Cards
+                    <select disabled={!tenant || busy} value={simConfig.api ? 'api' : 'whatsapp'}
+                      onChange={e => setCheckout({ ...simConfig, api: e.target.value === 'api' })}
+                      className="w-full rounded-md border bg-background p-3">
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="api">WaafiPay API</option>
+                    </select>
+                  </label>
+                  {simConfig.api ? <p className="text-sm text-slate-500">Waxaa la isticmaalayaa WaafiPay API-ga tenant-kan. Hubi inuu shaqaynayo.</p> :
+                    <label className="block space-y-1 text-sm font-medium">Lambarka WhatsApp
+                      <input type="tel" disabled={!tenant || busy} placeholder="+252 61 XXXXXXX"
+                        className="w-full rounded-md border bg-background p-3" value={simConfig.phone}
+                        onChange={e => setCheckout({ ...simConfig, phone: e.target.value })} />
+                    </label>}
                   <label className="block space-y-1 text-sm font-medium">Dooro plan-ka SIM Cards
                     <select aria-label="Plan-ka SIM Cards" value={selectedPlan} disabled={!tenant || busy} onChange={e => setSelectedPlan(e.target.value)} className="w-full rounded-md border bg-background p-3">
                       <option value="">Dooro plan...</option>
@@ -298,7 +330,7 @@ export default function FeaturesPage() {
                   </label>
                   {tenant && !canEnableSim && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">SIM Cards wuxuu u baahan yahay subscription active/trial ah.</p>}
                   <div className="grid grid-cols-2 gap-3">
-                    <Button type="button" disabled={busy || !canEnableSim || !selectedPlan || (isOn && selectedPlan === selectedFeature?.plan_id)} variant={isOn ? 'default' : 'outline'} onClick={() => void saveSim(true)}>{busy ? 'Kaydin...' : 'ON — Fur SIM Cards'}</Button>
+                    <Button type="button" disabled={busy || !canEnableSim || !selectedPlan || (isOn && !checkoutChanged && selectedPlan === selectedFeature?.plan_id)} variant={isOn ? 'default' : 'outline'} onClick={() => void saveSim(true)}>{busy ? 'Kaydin...' : isOn ? 'Kaydi isbeddelka' : 'ON — Fur SIM Cards'}</Button>
                     <Button type="button" disabled={busy || !tenant || !isOn} variant={!isOn ? 'secondary' : 'outline'} onClick={() => void saveSim(false)}>{busy ? 'Kaydin...' : 'OFF — Xir SIM Cards'}</Button>
                   </div>
                   <p className="text-sm text-slate-500">OFF ma tirtiro catalog-ga iyo dalabyadii hore. Billing-ka tenant-ka lama beddelayo.</p>
