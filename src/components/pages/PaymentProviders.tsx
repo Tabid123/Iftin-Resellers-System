@@ -102,7 +102,7 @@ const PaymentProviders = () => {
   const isADSLPackage = (catName: string) => catName?.toUpperCase().includes('ADSL');
   const isADSL = isADSLPackage(categoryName);
 
-  const { data: paymentProviders = [], isLoading } = useQuery({
+  const { data: paymentProviders = [], isLoading, isFetching } = useQuery({
     enabled: Boolean(workspaceId),
     queryKey: workspaceQueryKey(workspaceId, 'paymentProviders'),
     queryFn: async () => {
@@ -180,6 +180,7 @@ const PaymentProviders = () => {
       return readCache();
     },
     staleTime: 10 * 1000,
+    placeholderData: () => { try { const c = workspaceStorage.get('offline_payment_providers', workspaceId); return c ? localizePayments(JSON.parse(c)) : undefined; } catch { return undefined; } },
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -304,6 +305,7 @@ const PaymentProviders = () => {
 
   const offlineSenderRef = React.useRef(false);
 
+  useEffect(() => { if (!selectedProvider && orderedPaymentProviders.length) handlePaymentSelect(orderedPaymentProviders[0].id); }, [orderedPaymentProviders]);
   const handlePaymentSelect = useCallback((paymentId: string) => {
     setSelectedProvider(paymentId);
     const selectedPayment = paymentProviders.find(p => p.id === paymentId);
@@ -695,17 +697,18 @@ const PaymentProviders = () => {
 
     <div className="p-4 space-y-3 mt-4">
       {isReallyOnline !== true && <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-300 dark:border-yellow-700 rounded-lg p-3 mb-4"><p className="text-sm text-yellow-800 dark:text-yellow-200 font-medium">📵 Offline Mode: USSD kaliya ayaa la isticmaali karaa</p></div>}
-      {orderedPaymentProviders.map(payment => <div key={payment.id} onClick={() => handlePaymentSelect(payment.id)} className={`bg-white rounded-2xl p-4 flex items-center justify-between cursor-pointer border-2 transition-all shadow-lg hover:shadow-xl ${selectedProvider === payment.id ? 'border-primary shadow-xl scale-105' : 'border-transparent'}`} style={{ boxShadow: selectedProvider === payment.id ? '0 10px 25px rgba(0, 153, 255, 0.3)' : '0 4px 12px rgba(0, 0, 0, 0.1)' }}>
+      {orderedPaymentProviders.length === 0 && (isLoading || isFetching) && Array.from({length:3}).map((_,i)=><div key={i} className="bg-white rounded-2xl p-4 h-[84px] animate-pulse shadow" />)}
+      {orderedPaymentProviders.map(payment => <div key={payment.id} onClick={() => handlePaymentSelect(payment.id)} className={`bg-white rounded-2xl p-4 flex items-center justify-between cursor-pointer border-2 transition-all shadow-lg hover:shadow-xl ${selectedProvider === payment.id ? 'border-[#2563eb] shadow-xl' : 'border-transparent'}`} style={{ boxShadow: selectedProvider === payment.id ? '0 10px 25px rgba(0, 153, 255, 0.3)' : '0 4px 12px rgba(0, 0, 0, 0.1)' }}>
         <div className="flex items-center"><div className="w-16 h-12 mr-4 flex items-center justify-center bg-gray-50 rounded-lg"><CachedImage src={payment.provider_logo} alt={payment.provider_name} bundledName={payment.provider_name} kind="payment" className="w-full h-full object-contain" loading="eager" decoding="sync" /></div><div><h3 className="font-semibold text-gray-800">{payment.provider_name}</h3>{isReallyOnline !== true && payment.ussd_code_template && <p className="text-xs text-muted-foreground">USSD Code</p>}</div></div>
-        <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all ${selectedProvider === payment.id ? 'bg-primary border-primary scale-110' : 'border-muted-foreground'}`}>{selectedProvider === payment.id && <Check className="w-5 h-5 text-primary-foreground" />}</div>
+        <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all ${selectedProvider === payment.id ? 'bg-[#2563eb] border-[#2563eb]' : 'border-gray-400'}`}>{selectedProvider === payment.id && <Check className="w-5 h-5 text-white" />}</div>
       </div>)}
     </div>
 
-    {showPaymentModal && <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"><div className="bg-white rounded-2xl p-6 w-full max-w-md space-y-4">
-      <h3 className="text-lg font-medium mb-4 text-center">{paymentProviders.find(p => p.id === selectedProvider)?.provider_name || 'Faahfaahinta lacag bixinta'}</h3>
+    {showPaymentModal && <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"><div className="bg-white rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl">
+      <h3 className="text-base font-semibold mb-2 text-center text-gray-900">{paymentProviders.find(p => p.id === selectedProvider)?.provider_name || 'Faahfaahinta lacag bixinta'}</h3>
       <div className="space-y-2"><Label htmlFor="payment-number" className="text-sm font-medium text-foreground">Gali Lambarka aad lacagta ka direyso</Label><div className="flex items-center gap-2"><div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-muted"><img src={somaliaFlag} alt="Somalia" className="w-6 h-4" width={24} height={16} /><span className="text-sm">+252</span></div><Input id="payment-number" type="tel" inputMode="numeric" pattern="[0-9]*" autoComplete="tel-national" enterKeyHint="next" placeholder={paymentProviderPrefix ? `${paymentProviderPrefix}XXXXXXX` : 'XXXXXXXXX'} value={paymentNumber} onChange={handlePaymentNumberChange} maxLength={9} className={`flex-1 focus:border-[#0099ff] focus:ring-[#0099ff] ${paymentNumberError ? 'border-red-500' : ''}`} /></div>{paymentNumberError && <p className="text-sm text-red-500 font-medium">{paymentNumberError}</p>}</div>
       <div className="space-y-2"><Label htmlFor="receiver-number" className="text-sm font-medium text-foreground">{isADSL ? 'Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)' : 'Gali Lambarka xirmada lagu shubaayo'}</Label><div className="flex items-center gap-2"><div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-muted"><img src={somaliaFlag} alt="Somalia" className="w-6 h-4" width={24} height={16} /><span className="text-sm">+252</span></div><Input id="receiver-number" type="tel" inputMode="numeric" pattern="[0-9]*" autoComplete="tel-national" enterKeyHint="done" placeholder={isADSL ? '1XXXXXX' : (receiverProviderPrefix ? `${receiverProviderPrefix}XXXXXXX` : 'XXXXXXXXX')} value={receiverNumber} onChange={handleReceiverNumberChange} maxLength={isADSL ? 7 : 9} className={`flex-1 focus:border-[#0099ff] focus:ring-[#0099ff] ${receiverNumberError ? 'border-red-500' : ''}`} /></div>{receiverNumberError && <p className="text-sm text-red-500 font-medium">{receiverNumberError}</p>}{isADSL && <p className="text-xs text-muted-foreground">ADSL: 7 lambar, tusaale: 1234567</p>}</div>
-      <div className="flex gap-2 pt-4"><Button variant="outline" onClick={() => setShowPaymentModal(false)} className="flex-1">Cancel</Button><Button onClick={handleShowConfirmation} className="flex-1 bg-primary text-white">Pay Now</Button></div>
+      <div className="flex gap-2 pt-4"><Button variant="outline" onClick={() => setShowPaymentModal(false)} className="flex-1 h-12 rounded-xl bg-gray-100 border-0 font-semibold">Cancel</Button><Button onClick={handleShowConfirmation} className="flex-1 h-12 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-bold">Pay Now</Button></div>
     </div></div>}
 
     {showConfirmationScreen && <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"><div className="bg-white dark:bg-card rounded-2xl p-6 w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto">
@@ -718,7 +721,7 @@ const PaymentProviders = () => {
       <div className="flex gap-3 pt-2"><Button variant="outline" onClick={() => { setShowConfirmationScreen(false); setShowPaymentModal(true); }} className="flex-1 py-5 text-base font-bold border-2">MAYA</Button><Button onClick={() => { if (!isProcessingPayment) handlePaymentComplete(); }} disabled={isProcessingPayment} className="flex-1 py-5 text-base font-bold bg-green-600 hover:bg-green-700 text-white disabled:opacity-50">HAA IIBSO</Button></div>
     </div></div>}
 
-    <div className="fixed bottom-0 left-0 right-0 px-4 pt-4 pb-8 bg-[#efefef]"><Button onClick={handleProceedToPayment} className="w-full bg-primary text-white font-semibold py-4 rounded-2xl text-lg hover:opacity-90 transition-opacity">{selectedProvider ? (packageData?.price ? `Bixi Hada ${packageData.price}` : 'Sii wad') : 'Dooro habka lacag bixinta'}</Button></div>
+    <div className="fixed bottom-0 left-0 right-0 px-4 pt-4 pb-8 bg-[#efefef]"><Button onClick={handleProceedToPayment} className="w-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-bold py-4 rounded-full text-base shadow-lg transition-opacity">{selectedProvider ? (packageData?.price ? `Bixi Hada ${packageData.price}` : 'Sii wad') : 'Dooro habka lacag bixinta'}</Button></div>
 
     <PaymentLoadingOverlay isLoading={isProcessingPayment} />
     <PaymentErrorModal isOpen={showErrorModal} onClose={() => setShowErrorModal(false)} onRetry={() => { setShowErrorModal(false); setShowConfirmationScreen(true); }} errorType={errorType} errorMessage={errorMessage} />
