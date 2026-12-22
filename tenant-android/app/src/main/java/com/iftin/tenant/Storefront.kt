@@ -571,6 +571,9 @@ private val StorefrontTabs = listOf(
     StorefrontTab("Profile", Icons.Outlined.Person, Icons.Filled.Person)
 )
 
+private fun packageLabel(value: String): String =
+    value.trim().takeUnless { it.equals("null", true) || it.matches(Regex("""(?i)0\s*(sms|mins?|minutes?)""")) }.orEmpty()
+
 private fun tenantBarContentColor(primary: Color): Color =
     if (primary.luminance() > .76f) Color.Black else Color.White
 
@@ -763,7 +766,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             val price = if (usesShillings) String.format(Locale.US, "Sh%,.0f", amount) else String.format(Locale.US, "$%.2f", amount)
             Button(onClick = { dialogOpen = true }, enabled = selected != null, modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White)) {
-                Text("Bixi Hada $price", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Bixi Hadda $price", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
     }
@@ -1029,7 +1032,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
         if (rewardPoints.isFinite() && rewardPoints > 0 && !checkoutSummary) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
-        PackageDetail(Icons.Outlined.Smartphone, pack.optString("connection_type_label").takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
+        PackageDetail(Icons.Outlined.Smartphone, packageLabel(pack.optString("connection_type_label")).takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
         PackageDetail(Icons.Outlined.Schedule, pack.optString("validity_days"), brand, detailColor)
         if (onBuy != null) Button(
             onClick = onBuy,
@@ -1606,12 +1609,12 @@ private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean
                     Text(money(old), color = Color(0xFFB91C1C), fontSize = 12.sp, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             }
             if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFF935300), fontSize = 11.sp)
-            listOf(pack.optString("data_amount"), pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }?.let { "Valid: $it" } ?: "", pack.optString("connection_type_label")).map { pack.optString(it).trim() }
+            listOf(pack.optString("data_amount"), pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }?.let { "Valid: $it" } ?: "", packageLabel(pack.optString("connection_type_label"))).map { it.trim() }
                 .filter { it.isNotEmpty() && it != "null" }.distinct().forEach { value ->
                     Text(value, Modifier.padding(top = 3.dp), textAlign = TextAlign.Center, color = Color.DarkGray, fontSize = 12.sp, lineHeight = 16.sp)
                 }
-            val left = if (pack.isNull("card_left")) "" else pack.optString("card_left").trim()
-            val right = if (pack.isNull("card_right")) "" else pack.optString("card_right").trim()
+            val left = if (pack.isNull("card_left")) "" else packageLabel(pack.optString("card_left"))
+            val right = if (pack.isNull("card_right")) "" else packageLabel(pack.optString("card_right"))
             if (left.isNotBlank() || right.isNotBlank()) {
                 Spacer(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(primary.copy(alpha = .22f)))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
