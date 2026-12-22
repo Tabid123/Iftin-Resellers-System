@@ -519,7 +519,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { TenantOffer(pack, providerColor(providerName), usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { TenantOffer(pack, primary, usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -571,13 +571,14 @@ private val StorefrontTabs = listOf(
     StorefrontTab("Profile", Icons.Outlined.Person, Icons.Filled.Person)
 )
 
-private fun tenantBarContentColor(primary: Color): Color = Color.White
+private fun tenantBarContentColor(primary: Color): Color =
+    if (primary.luminance() > .76f) Color.Black else Color.White
 
 @Composable
 private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
     val onBackground = tenantBarContentColor(primary)
-    val capsule = Color.White
-    val selectedIconTint = primary
+    val capsule = onBackground
+    val selectedIconTint = tenantBarContentColor(capsule)
     val inactiveTint = onBackground
     val selectedLabelTint = onBackground
     val bar = Modifier.background(primary)
@@ -1611,11 +1612,11 @@ private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean
                 }
             val left = if (pack.isNull("card_left")) "" else pack.optString("card_left").trim()
             val right = if (pack.isNull("card_right")) "" else pack.optString("card_right").trim()
-            run {
+            if (left.isNotBlank() || right.isNotBlank()) {
                 Spacer(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(primary.copy(alpha = .22f)))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(left.ifBlank { "0 Mins" }, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp)
-                    Text(right.ifBlank { "0 SMS" }, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
+                    Text(left, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(right, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
                 }
             }
         }
