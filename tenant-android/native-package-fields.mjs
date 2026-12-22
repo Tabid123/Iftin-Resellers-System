@@ -7,6 +7,6 @@ export function projectNativePackage(row) {
   const cost_price = !hide_cost_price && cost !== null && cost !== undefined &&
     (typeof cost === 'number' || (typeof cost === 'string' && cost.trim() !== '')) &&
     Number.isFinite(Number(cost)) && Number(cost) >= 0 ? Number(cost) : null;
-  return { id, package_name, data_amount, validity_days, selling_price, original_price_sh,
+  return { card_left: row.card_left ?? null, card_right: row.card_right ?? null, id, package_name, data_amount, validity_days, selling_price, original_price_sh,
     category_id, connection_type_label, hide_cost_price, cost_price };
 }

@@ -1598,6 +1598,15 @@ private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean
                 .filter { it.isNotEmpty() && it != "null" }.distinct().forEach { value ->
                     Text(value, Modifier.padding(top = 3.dp), textAlign = TextAlign.Center, color = Color.DarkGray, fontSize = 12.sp, lineHeight = 16.sp)
                 }
+            val left = if (pack.isNull("card_left")) "" else pack.optString("card_left").trim()
+            val right = if (pack.isNull("card_right")) "" else pack.optString("card_right").trim()
+            if (left.isNotEmpty() || right.isNotEmpty()) {
+                Spacer(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(primary.copy(alpha = .22f)))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (left.isNotEmpty()) Text(left, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp)
+                    if (right.isNotEmpty()) Text(right, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
+                }
+            }
         }
     }
 }

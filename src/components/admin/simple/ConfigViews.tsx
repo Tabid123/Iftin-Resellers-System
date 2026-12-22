@@ -181,7 +181,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
   const [rewardReady, setRewardReady] = useState(false);
   const [savingPackage, setSavingPackage] = useState(false);
   const [sessionRequired, setSessionRequired] = useState(false);
-  const [newPkg, setNewPkg] = useState({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
+  const [newPkg, setNewPkg] = useState({ card_left: '', card_right: '', package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
 
   const loadPackages = useCallback(async () => {
     setLoading(true);
@@ -202,7 +202,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     // packages past page 1 look "missing" while customers can still order them.
     let pkgQuery = supabase
       .from('data_packages_config')
-      .select('id,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root', { count: 'exact' })
+      .select('id,card_left,card_right,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root', { count: 'exact' })
       .or('is_discovery_root.is.null,is_discovery_root.eq.false')
       .eq('tenant_id', tenantId)
       .order('display_order')
@@ -264,7 +264,7 @@ export const PackagesCustomView = ({ isSo }: { isSo: boolean }) => {
     if (page === 0 && flowInstructionTextByPackage.size > 0) {
       let flowQuery = supabase
         .from('data_packages_config')
-        .select('id,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root')
+        .select('id,card_left,card_right,package_name,data_amount,selling_price,original_price_sh,secret_prices,cost_price,validity_days,provider_id,category_id,ussd_code,connection_type_label,is_active,display_order,hide_cost_price,is_discovery_root')
         .or('is_discovery_root.is.null,is_discovery_root.eq.false')
         .eq('tenant_id', tenantId)
         .in('id', Array.from(flowInstructionTextByPackage.keys()));
@@ -431,6 +431,7 @@ Save anyway?`;
     }
 
     const payload = {
+      card_left: newPkg.card_left.trim() || null, card_right: newPkg.card_right.trim() || null,
       package_name: newPkg.package_name, data_amount: newPkg.data_amount, selling_price: sellingPrice,
       secret_prices: secretPrices,
       cost_price: costPrice,
@@ -469,7 +470,7 @@ Save anyway?`;
       toast.success(isSo ? 'Waa lagu daray' : 'Added');
     }
     }
-    setNewPkg({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
+    setNewPkg({ card_left: '', card_right: '', package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' });
     setShowAdd(false); setEditingId(null);
   };
 
@@ -477,7 +478,7 @@ Save anyway?`;
   const startEditPkg = (item: any) => {
     setEditingId(item.id);
     setNewPkg({
-      package_name: item.package_name || '', data_amount: item.data_amount || '', selling_price: String(item.selling_price || ''), original_price_sh: String(item.original_price_sh ?? ''),
+      card_left: item.card_left ?? '', card_right: item.card_right ?? '', package_name: item.package_name || '', data_amount: item.data_amount || '', selling_price: String(item.selling_price || ''), original_price_sh: String(item.original_price_sh ?? ''),
       secret_prices: secretPricesOf(item).join(', '),
       cost_price: String(item.cost_price || ''), validity_days: item.validity_days || '30', provider_id: item.provider_id || '',
       category_id: item.category_id || '', ussd_code: item.ussd_code || '', connection_type_label: item.connection_type_label || 'Data',
@@ -644,7 +645,7 @@ Save anyway?`;
       <ProviderFilterRow providers={providers} activeId={providerFilter} onSelect={setProviderFilter}
         activeColor="bg-cyan-600" totalCount={totalRows} allLabel={isSo ? 'Dhammaan' : 'All'}
         countFn={id => providerFilter === id ? totalRows : 0} />
-      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' }); }}
+      <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPkg({ card_left: '', card_right: '', package_name: '', data_amount: '', selling_price: '', original_price_sh: '', secret_prices: '', cost_price: '', validity_days: '30', provider_id: '', category_id: '', ussd_code: '', connection_type_label: 'Data' }); }}
         className="w-full py-2.5 bg-gradient-to-r from-cyan-500 to-cyan-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Package Cusub Ku Dar' : 'Add New Package'}
       </button>
@@ -698,6 +699,12 @@ Save anyway?`;
               <p className="text-xs text-muted-foreground">{isSo?'0 points = xirmadan abaalmarin ma leh.':'0 points disables rewards for this package.'}</p>
             </>}
           </section>}
+          <div className="col-span-full grid grid-cols-2 gap-2">
+            {(['card_left','card_right'] as const).map((key,i) => <label key={key} className="text-xs font-medium">
+              {isSo ? (i ? 'Qoraalka midig' : 'Qoraalka bidix') : (i ? 'Right label' : 'Left label')}
+              <input maxLength={40} value={newPkg[key]} onChange={e=>setNewPkg(prev=>({...prev,[key]:e.target.value}))} placeholder={i ? '100 SMS' : '30 Mins'} className="mt-1 w-full rounded-lg border bg-background p-2 text-sm"/>
+            </label>)}
+          </div>
           <input value={newPkg.connection_type_label} onChange={e => setNewPkg(p => ({...p, connection_type_label: e.target.value}))} placeholder={isSo ? 'Safka 2aad (tusaale: Data / Internet)' : 'Second line (e.g. Data / Internet)'} className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-gray-700 border text-sm outline-none" />
           {sessionRequired&&<div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2 text-sm"><p>{isSo?'Si aad u kaydiso, dib ugu gal admin-kaaga.':'Sign in to your admin account again to save.'}</p><button type="button" className="rounded-lg bg-primary text-primary-foreground px-3 py-2 font-semibold" onClick={()=>navigate('/dashboard/login')}>{isSo?'Admin Login':'Sign in'}</button></div>}
           <div className="flex gap-2">

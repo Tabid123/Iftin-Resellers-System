@@ -159,3 +159,9 @@ test('tenant primary colors and two-column offers are shared across markets',()=
  assert.ok(src.includes('pack.opt("hide_cost_price") == false -> pack.optDouble("cost_price")'));
  assert.doesNotMatch(src,/kaafiye-market|0 Mins|0 SMS|whiteBar/);
 });
+
+test('custom package footer text survives snapshot projection and clearing',()=>{
+ const row=projectNativePackage({card_left:'Hadal',card_right:'Habeen'});
+ assert.equal(row.card_left,'Hadal'); assert.equal(row.card_right,'Habeen');
+ assert.equal(projectNativePackage({}).card_left,null);
+});

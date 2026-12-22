@@ -130,6 +130,7 @@ const [providers, paymentProviders, deliveryInstructions, featuredPackages, appS
   rpc('get_tenant_banners', tenantId),
 ]);
 
+const labelsByPackage = new Map((await rpc('get_public_package_labels', tenantId)).map(r => [r.package_id,r]));
 const categories = [];
 const packages = {};
 for (const provider of Array.isArray(providers) ? providers : []) {
@@ -141,7 +142,7 @@ for (const provider of Array.isArray(providers) ? providers : []) {
   ]);
   if (Array.isArray(providerCategories)) categories.push(...providerCategories);
   packages[providerId] = Array.isArray(providerPackages) ? providerPackages.filter(row =>
-    row.is_discovery_root !== true && row.is_active !== false && Number(row.selling_price) > 0) : [];
+    row.is_discovery_root !== true && row.is_active !== false && Number(row.selling_price) > 0).map(row => ({...row,card_left: labelsByPackage.get(row.id)?.card_left ?? null,card_right: labelsByPackage.get(row.id)?.card_right ?? null})) : [];
 }
 
 const appSettings = Array.isArray(appSettingsRaw)

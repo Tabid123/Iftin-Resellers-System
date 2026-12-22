@@ -395,6 +395,10 @@ class MainActivity : ComponentActivity() {
                     .put("promotional_text", provider.optString("promotional_text"))
             }))
         }
+        var labels = emptyMap<String, JSONObject>()
+        safely {
+            labels = rpc(apiSettings, tenant, "get_public_package_labels", JSONObject()).rows().associateBy { it.getString("package_id") }
+        }
         val freshProviders = updated.getJSONArray("providers").rows()
         val ids = freshProviders.map { it.getString("id") }.toSet()
         val packages = JSONObject(current.optJSONObject("packages")?.toString() ?: "{}")
@@ -414,6 +418,8 @@ class MainActivity : ComponentActivity() {
                     val hideCost = pack.opt("hide_cost_price") != false
                     val visibleCost = pack.optDouble("cost_price").takeIf { !hideCost && it.isFinite() && it >= 0.0 }
                     JSONObject().put("id", pack.getString("id"))
+                        .put("card_left", labels[pack.getString("id")]?.opt("card_left") ?: JSONObject.NULL)
+                        .put("card_right", labels[pack.getString("id")]?.opt("card_right") ?: JSONObject.NULL)
                         .put("package_name", pack.optString("package_name"))
                         .put("data_amount", pack.optString("data_amount"))
                         .put("validity_days", pack.optString("validity_days"))
