@@ -21,6 +21,8 @@ interface PayProviderRow {
   logo_url: string | null;
   prefixes: string[] | null;
   sort_order: number;
+  payment_number: string | null;
+  ussd_code_template: string | null;
 }
 
 const FALLBACK_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -88,7 +90,7 @@ const Row = ({
   </div>
 );
 
-const SimCardConfirmInner = () => {
+const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: boolean; whatsapp: string | null }) => {
   const { tenant } = useTenant();
   const navigate = useNavigate();
   const location = useLocation();
@@ -143,7 +145,7 @@ const SimCardConfirmInner = () => {
     (async () => {
       const { data } = await supabase
         .from('payment_providers_config')
-        .select('id, provider_name, provider_logo, prefix_code, display_order, is_active, enabled_for_sim_cards')
+        .select('id, provider_name, provider_logo, prefix_code, display_order, is_active, enabled_for_sim_cards, payment_number, ussd_code_template')
         .eq('tenant_id', tenant?.id)
         .eq('is_active', true)
         .eq('enabled_for_sim_cards', true)
@@ -155,6 +157,8 @@ const SimCardConfirmInner = () => {
         logo_url: r.provider_logo,
         prefixes: r.prefix_code ? [r.prefix_code] : [],
         sort_order: r.display_order ?? 0,
+        payment_number: r.payment_number ?? null,
+        ussd_code_template: r.ussd_code_template ?? null,
       }));
       setProviders(rows);
       if (rows.length && !payProvider) setPayProvider(rows[0].provider_name);
@@ -178,15 +182,18 @@ const SimCardConfirmInner = () => {
     return isNaN(n) ? 0 : n;
   };
 
+  const priceNum = parsePrice(sim.price);
+  const isFree = priceNum <= 0;
+
   const handleConfirm = async () => {
     const cleanPhone = payNumber.replace(/\D/g, '');
-    if (cleanPhone.length !== 9) {
+    if (!isFree && cleanPhone.length !== 9) {
       toast({ title: 'Khalad', description: 'Lambarku waa inuu ahaadaa 9 lambar', variant: 'destructive' });
       return;
     }
     const selected = providers.find((p) => p.provider_name === payProvider);
     const prefixes = (selected?.prefixes || []).filter(Boolean);
-    if (prefixes.length && !prefixes.some((pfx) => cleanPhone.startsWith(pfx))) {
+    if (!isFree && prefixes.length && !prefixes.some((pfx) => cleanPhone.startsWith(pfx))) {
       toast({
         title: 'Lambar aan la aqbali karin',
         description: `${selected?.display_name || payProvider} wuxuu aqbalaa kaliya: ${prefixes.join(', ')}`,
@@ -194,11 +201,10 @@ const SimCardConfirmInner = () => {
       });
       return;
     }
-    const priceNum = parsePrice(sim.price);
-    if (!priceNum || priceNum <= 0) {
+    if (!isFree && !waafipayEnabled && !selected?.payment_number) {
       toast({
-        title: 'Qiimo lama helin',
-        description: 'Fadlan ka noqo oo dooro SIM card leh qiime sax ah.',
+        title: 'Lambarka lacag bixinta lama dejin',
+        description: 'Fadlan la xiriir maamulka.',
         variant: 'destructive',
       });
       return;
@@ -229,14 +235,22 @@ const SimCardConfirmInner = () => {
           sim_number: sim.number ?? '',
           sim_type: sim.type ?? null,
           price: priceNum,
-          payment_provider: payProvider,
-          payment_phone: cleanPhone,
+          payment_provider: isFree ? null : payProvider,
+          payment_phone: isFree ? null : cleanPhone,
           payment_status: 'pending',
           order_status: 'new',
         });
 
       if (insErr) {
         throw new Error(insErr.message || 'Ma suurta gelin abuurista dalabka');
+      }
+
+      // Free SIM or manual payment: order is recorded, no API charge.
+      if (isFree || !waafipayEnabled) {
+        setOrderId(newOrderId);
+        setPayOpen(false);
+        setSuccessOpen(true);
+        return;
       }
 
       // 2) Trigger WaafiPay via edge function
@@ -439,7 +453,25 @@ const SimCardConfirmInner = () => {
             })}
           </div>
 
-          <p className="text-[10px] font-bold tracking-widest text-muted-foreground mb-2">LAMBARKA LACAG BIXINTA</p>
+{!waafipayEnabled && !isFree && (
+            <div className="mb-4 rounded-xl bg-primary/5 border border-primary/20 p-3 text-center">
+              <p className="text-[11px] text-muted-foreground">Lacagta ${priceNum.toFixed(2)} ku bixi lambarkan caadiga ah:</p>
+              <p className="text-lg font-extrabold text-primary mt-1">{selectedProvider?.payment_number || '—'}</p>
+              {selectedProvider?.ussd_code_template && selectedProvider?.payment_number && (
+                <a
+                  href={`tel:${encodeURIComponent(selectedProvider.ussd_code_template.replace(/\{payment_number\}|\{number\}/g, selectedProvider.payment_number).replace(/\{amount\}/g, String(priceNum)))}`}
+                  className="inline-block mt-2 text-xs font-bold text-primary underline"
+                >
+                  Garaac USSD-ga lacag bixinta
+                </a>
+              )}
+              <p className="text-[11px] text-muted-foreground mt-2">Markaad bixiso, lambarka aad ka bixisay hoos geli oo gudbi.</p>
+            </div>
+          )}
+          {isFree && (
+            <p className="text-sm text-muted-foreground mb-4">SIM-kan waa Free — lacag bixin ma jirto. Lambarkaaga geli oo gudbi.</p>
+          )}
+          <p className="text-[10px] font-bold tracking-widest text-muted-foreground mb-2">{waafipayEnabled && !isFree ? 'LAMBARKA LACAG BIXINTA' : 'LAMBARKA AAD KA BIXISAY'}</p>
           <input
             type="tel"
             inputMode="tel"
@@ -473,7 +505,7 @@ const SimCardConfirmInner = () => {
             disabled={submitting}
             className="w-full bg-primary text-primary-foreground text-base font-bold py-3.5 rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition-all disabled:opacity-60"
           >
-            {submitting ? 'Waa la dirayaa...' : 'Bixi Hadda'}
+            {submitting ? 'Waa la dirayaa...' : isFree ? 'Gudbi Dalabka' : waafipayEnabled ? 'Bixi Hadda' : 'Waan Bixiyay, Gudbi'}
             {!submitting && <CheckCircle2 className="w-5 h-5" />}
           </button>
 
@@ -495,13 +527,25 @@ const SimCardConfirmInner = () => {
               <CheckCircle2 className="w-9 h-9 text-green-600 dark:text-green-400" />
             </div>
             <DialogTitle className="text-lg font-extrabold text-foreground">
-              Lacag-bixintu Way Guulaysatay
+              Dalabkaagu Waa La Helay
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-2 leading-relaxed">
               Mahadsanid! Dalabkaaga waa la helay. Lambarka dalabka waa {orderId}.
+              {whatsapp ? ' Hadda WhatsApp nagala soo xiriir si aan u dhammaystirno.' : ''}
             </DialogDescription>
           </div>
           <div className="p-5 space-y-3 bg-card">
+            {whatsapp && (
+              <button
+                onClick={() => {
+                  const message = `Asc, waxaan dalbaday SIM-ka ${sim.number} (${sim.provider || ''}, ${sim.price || ''}). Magacaygu waa ${customer.first} ${customer.father} ${customer.grandfather}. Lambarka dalabka: ${orderId}`;
+                  window.open(`https://wa.me/${whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+                }}
+                className="w-full bg-green-600 text-white text-base font-bold py-3.5 rounded-xl hover:opacity-90 active:scale-[0.98] transition-all"
+              >
+                WhatsApp Nagala Soo Xiriir
+              </button>
+            )}
             <button
               onClick={() => {
                 setSuccessOpen(false);
@@ -519,13 +563,13 @@ const SimCardConfirmInner = () => {
 };
 
 const SimCardConfirm = () => {
-  const { enabled, loading, waafipayEnabled } = useSimFeature();
+  const { enabled, loading, waafipayEnabled, whatsapp } = useSimFeature();
   if (loading) return null;
-  if (!enabled || !waafipayEnabled) return (
+  if (!enabled) return (
     <div className="min-h-screen bg-background flex items-center justify-center px-6">
       <p className="text-sm text-muted-foreground text-center">SIM Cards hadda lama heli karo.</p>
     </div>
   );
-  return <SimCardConfirmInner />;
+  return <SimCardConfirmInner waafipayEnabled={waafipayEnabled} whatsapp={whatsapp} />;
 };
 export default SimCardConfirm;

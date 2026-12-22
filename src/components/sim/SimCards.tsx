@@ -84,7 +84,7 @@ const typeBadgeClass = (type: SimType) => {
   }
 };
 
-const SimCardsInner = ({ whatsapp }: { whatsapp: string | null }) => {
+const SimCardsInner = () => {
   const { tenant } = useTenant();
   const navigate = useNavigate();
   const [selectedProvider, setSelectedProvider] = React.useState<Record<string, number>>({});
@@ -136,11 +136,6 @@ const SimCardsInner = ({ whatsapp }: { whatsapp: string | null }) => {
     const idx = selectedProvider[sim.id] ?? 0;
     const opt = sim.providers[idx];
     if (!opt) return;
-    if (whatsapp) {
-      const message = `Asc, waxaan rabaa SIM-ka ${sim.number} (${opt.provider}, ${opt.price}).`;
-      window.open(`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
-      return;
-    }
     navigate('/sim-cards/register', {
       state: {
         sim: {
@@ -264,7 +259,7 @@ const SimCardsInner = ({ whatsapp }: { whatsapp: string | null }) => {
                         disabled={sim.sold}
                         className={`text-xs font-bold px-4 py-1.5 rounded-full transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
                       >
-                        {sim.sold ? 'La iibiyay' : whatsapp ? 'WhatsApp' : 'Iibso'}
+                        {sim.sold ? 'La iibiyay' : 'Iibso'}
                       </button>
                     </div>
                   </div>
@@ -352,7 +347,7 @@ const SimCardsInner = ({ whatsapp }: { whatsapp: string | null }) => {
                   disabled={sim.sold}
                   className={`mt-3 w-full text-sm font-bold py-2.5 rounded-xl transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
                 >
-                  {sim.sold ? 'La iibiyay' : whatsapp ? 'WhatsApp' : 'Iibso'}
+                  {sim.sold ? 'La iibiyay' : 'Iibso'}
                 </button>
               </div>
             </div>
@@ -368,13 +363,13 @@ const SimCardsInner = ({ whatsapp }: { whatsapp: string | null }) => {
 };
 
 const SimCards = () => {
-  const { enabled, loading, waafipayEnabled, whatsapp } = useSimFeature();
+  const { enabled, loading } = useSimFeature();
   if (loading) return null;
-  if (!enabled || (!waafipayEnabled && !whatsapp)) return (
+  if (!enabled) return (
     <div className="min-h-screen bg-background flex items-center justify-center px-6">
       <p className="text-sm text-muted-foreground text-center">SIM Cards hadda lama heli karo.</p>
     </div>
   );
-  return <SimCardsInner whatsapp={waafipayEnabled ? null : whatsapp} />;
+  return <SimCardsInner />;
 };
 export default SimCards;
