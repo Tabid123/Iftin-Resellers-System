@@ -1,3 +1,5 @@
+import evcLogo from '@/assets/payment-providers/evc-plus.png';
+import edahabLogo from '@/assets/payment-providers/edahab.jpg';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from '@/lib/router-compat';
 import { ArrowLeft, Pencil, CreditCard, User, ShieldCheck, Send, Info, Check, CreditCard as CardIcon, Smartphone, Banknote, CheckCircle2 } from 'lucide-react';
@@ -186,6 +188,10 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
   const priceNum = parsePrice(sim.price);
   const isFree = priceNum <= 0;
 
+  const manual = !waafipayEnabled && !isFree;
+  const digits = whatsapp?.replace(/\D/g, '') || '';
+  const contact = digits.length === 9 ? '252' + digits : digits;
+
   const handleConfirm = async () => {
     const cleanPhone = payNumber.replace(/\D/g, '');
     if (!isFree && cleanPhone.length !== 9) {
@@ -211,6 +217,10 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
       return;
     }
 
+    if (manual && !/^[1-9]\d{7,14}$/.test(contact)) {
+      toast({ title: 'Lambarka WhatsApp ee maamulka lama dejin', variant: 'destructive' });
+      return;
+    }
     setSubmitting(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -243,7 +253,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
         });
 
       if (insErr) {
-        throw new Error(insErr.message || 'Ma suurta gelin abuurista dalabka');
+        throw new Error('Dalabka lama kaydin. Fadlan hubi xogta ama la xiriir maamulka.');
       }
 
       // Free SIM or manual payment: order is recorded, no API charge.
@@ -424,6 +434,8 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
             {providers.map((p) => {
               const active = payProvider === p.provider_name;
               const key = (p.provider_name || '').toLowerCase();
+              const brand = key.replace(/[^a-z]/g, '');
+              const logo = brand.startsWith('evc') ? evcLogo : brand === 'edahab' || brand === 'dahab' ? edahabLogo : p.logo_url;
               const Icon = FALLBACK_ICONS[key] || CardIcon;
               return (
                 <button
@@ -440,8 +452,8 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
                       active ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'
                     }`}
                   >
-                    {p.logo_url ? (
-                      <img src={p.logo_url} alt={p.display_name} className="w-full h-full object-cover" />
+                    {logo ? (
+                      <img src={logo} alt={p.display_name} className="w-full h-full bg-white object-contain" />
                     ) : (
                       <Icon className="w-5 h-5" />
                     )}
@@ -458,22 +470,13 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
             <div className="mb-4 rounded-xl bg-primary/5 border border-primary/20 p-3 text-center">
               <p className="text-[11px] text-muted-foreground">Lacagta ${priceNum.toFixed(2)} ku bixi lambarkan caadiga ah:</p>
               <p className="text-lg font-extrabold text-primary mt-1">{selectedProvider?.payment_number || '—'}</p>
-              {selectedProvider?.ussd_code_template && selectedProvider?.payment_number && (
-                <a
-                  href={`tel:${encodeURIComponent(selectedProvider.ussd_code_template.replace(/\{payment_number\}|\{number\}/g, selectedProvider.payment_number).replace(/\{amount\}/g, String(priceNum)))}`}
-                  className="inline-block mt-2 text-xs font-bold text-primary underline"
-                >
-                  Garaac USSD-ga lacag bixinta
-                </a>
-              )}
-              <p className="text-[11px] text-muted-foreground mt-2">Markaad bixiso, lambarka aad ka bixisay hoos geli oo gudbi.</p>
             </div>
           )}
           {isFree && (
             <p className="text-sm text-muted-foreground mb-4">SIM-kan waa Free — lacag bixin ma jirto. Lambarkaaga geli oo gudbi.</p>
           )}
-          <p className="text-[10px] font-bold tracking-widest text-muted-foreground mb-2">{waafipayEnabled && !isFree ? 'LAMBARKA LACAG BIXINTA' : 'LAMBARKA AAD KA BIXISAY'}</p>
-          <input
+          <label htmlFor="sim-payment-phone" className="block text-sm font-semibold text-foreground mb-2">{isFree ? 'Lambarkaaga' : 'Gali lambarka aad lacagta ka direysid'}</label>
+          <input id="sim-payment-phone"
             type="tel"
             inputMode="tel"
             placeholder={`${placeholderPrefix} xxx xxxx`}
@@ -506,7 +509,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
             disabled={submitting}
             className="w-full bg-primary text-primary-foreground text-base font-bold py-3.5 rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition-all disabled:opacity-60"
           >
-            {submitting ? 'Waa la dirayaa...' : isFree ? 'Gudbi Dalabka' : waafipayEnabled ? 'Bixi Hadda' : 'Waan Bixiyay, Gudbi'}
+            {submitting ? 'Waa la dirayaa...' : isFree ? 'Gudbi Dalabka' : 'Bixi Hadda'}
             {!submitting && <CheckCircle2 className="w-5 h-5" />}
           </button>
 
@@ -521,26 +524,42 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
       </Dialog>
 
       {/* Success + WhatsApp dialog */}
-      <Dialog open={successOpen} onOpenChange={setSuccessOpen}>
+      <Dialog open={successOpen} onOpenChange={(open) => {
+        setSuccessOpen(open);
+        if (!open && manual) onClose ? onClose() : navigate('/sim-cards');
+      }}>
         <DialogContent className="max-w-sm rounded-2xl p-0 gap-0 border-border/60 overflow-hidden">
           <div className="bg-muted/40 p-6 flex flex-col items-center text-center">
-            <div className="w-16 h-16 rounded-full bg-green-500/15 flex items-center justify-center mb-4">
+            {!manual && (<div className="w-16 h-16 rounded-full bg-green-500/15 flex items-center justify-center mb-4">
               <CheckCircle2 className="w-9 h-9 text-green-600 dark:text-green-400" />
-            </div>
+            </div>)}
             <DialogTitle className="text-lg font-extrabold text-foreground">
-              Dalabkaagu Waa La Helay
+              {manual ? 'La xiriir maamulka' : 'Dalabkaagu Waa La Helay'}
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-2 leading-relaxed">
-              Mahadsanid! Dalabkaaga waa la helay. Lambarka dalabka waa {orderId}.
-              {whatsapp ? ' Hadda WhatsApp nagala soo xiriir si aan u dhammaystirno.' : ''}
+              {manual ? 'Si aad u dhammaystirto dalabka SIM-ka, fadlan maamulka kala xiriir WhatsApp. Lacagta weli lama xaqiijin.' : <>Mahadsanid! Dalabkaaga waa la helay. Lambarka dalabka waa {orderId}.
+              {whatsapp ? ' Hadda WhatsApp nagala soo xiriir si aan u dhammaystirno.' : ''} </>}
             </DialogDescription>
+            {manual && (
+              <>
+                <p className="mt-3 text-sm font-bold">${priceNum.toFixed(2)} · {selectedProvider?.display_name} · {selectedProvider?.payment_number}</p>
+              {selectedProvider?.ussd_code_template && selectedProvider?.payment_number && (
+                <a
+                  href={`tel:${encodeURIComponent(selectedProvider.ussd_code_template.replace(/\{payment_number\}|\{number\}/g, selectedProvider.payment_number).replace(/\{amount\}/g, String(priceNum)))}`}
+                  className="inline-block mt-2 text-xs font-bold text-primary underline"
+                >
+                  Garaac USSD-ga lacag bixinta
+                </a>
+              )}
+              </>
+            )}
           </div>
           <div className="p-5 space-y-3 bg-card">
             {whatsapp && (
               <button
                 onClick={() => {
-                  const message = `Asc, waxaan dalbaday SIM-ka ${sim.number} (${sim.provider || ''}, ${sim.price || ''}). Magacaygu waa ${customer.first} ${customer.father} ${customer.grandfather}. Lambarka dalabka: ${orderId}`;
-                  window.open(`https://wa.me/${whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+                  const message = manual ? `Asc, waxaan rabaa inaan dhammaystiro dalabka SIM-ka ${sim.number}. Lambarka dalabka waa ${orderId}.` : `Asc, waxaan dalbaday SIM-ka ${sim.number} (${sim.provider || ''}, ${sim.price || ''}). Magacaygu waa ${customer.first} ${customer.father} ${customer.grandfather}. Lambarka dalabka: ${orderId}`;
+                  window.open(`https://wa.me/${contact}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
                 }}
                 className="w-full bg-green-600 text-white text-base font-bold py-3.5 rounded-xl hover:opacity-90 active:scale-[0.98] transition-all"
               >

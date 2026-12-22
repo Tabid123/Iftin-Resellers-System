@@ -1,0 +1,7 @@
+create policy sim_manual_pending_insert on public.sim_card_orders for insert to anon, authenticated with check (
+ tenant_id=public.current_request_tenant_id() and (user_id is null or user_id=(select auth.uid()))
+ and payment_status='pending' and order_status='new' and waafipay_transaction_id is null and waafipay_reference_id is null and waafipay_response is null and error_message is null
+ and exists (select 1 from public.tenant_sim_features f where f.tenant_id=sim_card_orders.tenant_id and f.enabled and f.waafipay_enabled=false and (f.expires_at is null or f.expires_at>now()) and nullif(trim(f.whatsapp_number),'') is not null)
+ and exists (select 1 from public.sim_cards_catalog c cross join lateral jsonb_array_elements(c.providers::jsonb) opt where c.tenant_id=sim_card_orders.tenant_id and c.is_active and c.sold_at is null and c.number=sim_card_orders.sim_number and c.sim_type=sim_card_orders.sim_type and coalesce(opt->>'provider',opt->>'name')=sim_card_orders.sim_provider and case when opt->>'price' ~ '^[$]?[0-9]+([.][0-9]{1,2})?$' then replace(opt->>'price','$','')::numeric when lower(opt->>'price')='free' then 0 end=sim_card_orders.price)
+ and (price=0 or (price>0 and payment_phone ~ '^[0-9]{9}$' and exists (select 1 from public.payment_providers_config p where p.tenant_id=sim_card_orders.tenant_id and p.provider_name=sim_card_orders.payment_provider and p.is_active and p.enabled_for_sim_cards and nullif(trim(p.payment_number),'') is not null and (coalesce(p.prefix_code,'')='' or starts_with(sim_card_orders.payment_phone,p.prefix_code)))))
+);
