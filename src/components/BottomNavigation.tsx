@@ -45,7 +45,7 @@ export function BottomNavigation({ onNotificationsClick, visible = true }: Botto
         contain: "layout",
       }}
     >
-      <div className="border-t border-border/60 bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+      <div className="shadow-[0_-4px_16px_rgba(0,0,0,0.12)]" style={{ background: 'hsl(var(--primary))' }}>
         <div className="flex items-center justify-around px-2 pb-1.5 pt-2">
           {navItems.map(({ icon: Icon, label, path }) => {
             const active = isActive(path);
@@ -54,7 +54,7 @@ export function BottomNavigation({ onNotificationsClick, visible = true }: Botto
                 key={path}
                 type="button"
                 onClick={() => go(path)}
-                className="relative flex min-w-[64px] touch-manipulation flex-col items-center justify-center gap-1 px-3 py-1"
+                className={`relative flex min-w-[64px] touch-manipulation flex-col items-center justify-center gap-1 rounded-2xl px-3 py-1 ${active ? "bg-white/20" : ""}`}
                 style={{
                   WebkitTapHighlightColor: "transparent",
                   touchAction: "manipulation",
@@ -63,12 +63,12 @@ export function BottomNavigation({ onNotificationsClick, visible = true }: Botto
               >
                 <Icon
                   className="h-6 w-6"
-                  style={{ color: active ? "hsl(var(--primary))" : "#9CA3AF" }}
+                  style={{ color: active ? "#ffffff" : "rgba(255,255,255,0.75)" }}
                   strokeWidth={active ? 2.4 : 2}
                 />
                 <span
                   className="text-[11px] font-semibold tracking-tight"
-                  style={{ color: active ? "hsl(var(--primary))" : "#9CA3AF" }}
+                  style={{ color: active ? "#ffffff" : "rgba(255,255,255,0.75)" }}
                 >
                   {label}
                 </span>

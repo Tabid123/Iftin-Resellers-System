@@ -551,136 +551,65 @@ const DataPackages = () => {
       </div>
 
       {/* Data Packages */}
-      <div className={isHargeisa ? "grid grid-cols-1 min-[340px]:grid-cols-2 items-stretch gap-3 p-4" : "p-4 space-y-4"}>
+      <div className="grid grid-cols-1 min-[340px]:grid-cols-2 items-stretch gap-3 p-4">
         {filteredPackages.length === 0 && isFetchingPackages &&
           Array.from({ length: 4 }).map((_, index) => (
             <div key={`package-skeleton-${index}`} className="h-36 rounded-xl border border-border bg-muted animate-pulse" />
           ))}
         {filteredPackages.map((pkg) => {
-          if (isHargeisa) {
-            const original = (pkg as typeof pkg & { original_price_sh?: number }).original_price_sh ?? kaafiyeOriginalPrices?.get(pkg.id);
-            const current = Number(pkg.selling_price);
-            const hasDiscount = original != null && original > current;
-            const discount = hasDiscount ? Math.round((1 - current / original) * 100) : 0;
-            const isVoice = pkg.package_name.toLowerCase() === 'unlimited voice';
-            return (
-              <button
-                key={pkg.id}
-                ref={(el) => { packageRefs.current[pkg.id] = el; }}
-                type="button"
-                onClick={() => handlePurchase({
-                  id: pkg.id,
-                  providerId: pkg.provider_id || resolvedProviderId || provider,
-                  categoryId: pkg.category_id,
-                  name: pkg.package_name,
-                  price: `Sh${current.toLocaleString('en-US')}`,
-                  hasDeliveryCost: (pkg as typeof pkg & { has_delivery_cost?: boolean }).has_delivery_cost === true,
-                  costPrice: Number(pkg.cost_price ?? (pkg as any).base_price ?? 0),
-                  data: pkg.data_amount,
-                  validity: pkg.validity_days,
-                  ussdCode: pkg.ussd_code
-                })}
-                className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-[#530277]/20 bg-card text-left shadow-[0_3px_8px_#53027720] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#530277]"
-              >
-                <span className="relative flex min-h-[4.5rem] w-full items-center justify-center bg-[#530277]/10 px-2 pb-2 pt-6 text-center text-lg font-extrabold leading-tight text-[#4E036C] sm:text-xl">
-                  {discount > 0 && (
-                    <span className="absolute left-2 top-2 rounded-full bg-[#530277] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
-                      {discount}% OFF
-                    </span>
-                  )}
-                  {pkg.package_name}
-                </span>
-                <span className="flex w-full flex-1 flex-col gap-2 p-2.5 sm:p-3">
-                  <span className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5 tabular-nums">
-                    <span className="text-sm font-extrabold text-[#530277] sm:text-base">Sh{current.toLocaleString('en-US')}</span>
-                    {hasDiscount && (
-                      <del className="text-[11px] font-medium text-muted-foreground sm:text-xs">Sh{original.toLocaleString('en-US')}</del>
-                    )}
-                  </span>
-                  <span className="text-center text-[11px] text-muted-foreground">Valid: {pkg.validity_days}</span>
-                  {providerName.trim().toLowerCase() === 'somtel' && (
-                    <span className="mt-auto flex w-full flex-wrap justify-between gap-1 border-t border-[#530277]/10 pt-2 text-[11px] text-[#4E036C]">
-                      <span>☎ {isVoice ? 'Unlimited' : '0 Mins'}</span>
-                      <span>▤ 0 SMS</span>
-                    </span>
-                  )}
-                </span>
-              </button>
-            );
-          }
-
+          const original = isHargeisa
+            ? ((pkg as typeof pkg & { original_price_sh?: number }).original_price_sh ?? kaafiyeOriginalPrices?.get(pkg.id))
+            : (pkg.hide_cost_price === false && pkg.cost_price != null ? Number(pkg.cost_price) : undefined);
+          const current = Number(pkg.selling_price);
+          const hasDiscount = original != null && original > current;
+          const discount = hasDiscount ? Math.round((1 - current / original!) * 100) : 0;
+          const isVoice = pkg.package_name.toLowerCase().includes('unlimited');
+          const fmt = (n: number) => isHargeisa ? `Sh${n.toLocaleString('en-US')}` : `$${formatPrice(n)}`;
           return (
-          <div 
-            key={pkg.id} 
-            ref={(el) => { packageRefs.current[pkg.id] = el; }}
-            className={`bg-card rounded-xl border border-border shadow-sm p-4 transition-all ${
-              selectedPackageId === pkg.id ? 'ring-2 ring-primary shadow-lg' : ''
-            }`}
-          >
-            <div className="flex justify-between items-start mb-2">
-              <div className="flex-1">
-                <h3 className="text-lg font-semibold text-foreground">{pkg.package_name}</h3>{rewardPoints[pkg.id]>0&&<span className="inline-block rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-xs font-bold">+{rewardPoints[pkg.id]} Points</span>}
-              </div>
-              <div className="text-right">
-                {pkg.hide_cost_price === false && pkg.cost_price !== null && pkg.cost_price !== undefined && (
-                  <span className="text-sm text-destructive line-through mr-2">
-                    ${formatPrice(pkg.cost_price)}
-                  </span>
-                )}
-
-                <span className={`text-2xl font-bold ${getBrandColor(providerName)}`}>${formatPrice(pkg.selling_price)}</span>
-              </div>
-            </div>
-            <div className={`h-0.5 mb-3 ${getBrandColor(providerName).replace('text-', 'bg-')}`} style={{ width: '100%' }}></div>
-
-            <div className="space-y-2 mb-4">
-              <div className="flex items-center gap-2">
-                <div 
-                  className="w-5 h-5"
-                  style={{
-                    WebkitMaskImage: `url(${dataIcon})`,
-                    maskImage: `url(${dataIcon})`,
-                    WebkitMaskSize: 'contain',
-                    maskSize: 'contain',
-                    WebkitMaskRepeat: 'no-repeat',
-                    maskRepeat: 'no-repeat',
-                  }}
-                >
-                  <div className={`w-full h-full ${getBrandColor(providerName).replace('text-', 'bg-')}`} />
-                </div>
-                <span className="text-sm text-muted-foreground">{pkg.data_amount}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Smartphone className={`w-4 h-4 ${getBrandColor(providerName)}`} />
-                <span className="text-sm text-muted-foreground">{pkg.connection_type_label || 'Mobile Internet'}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Clock className={`w-4 h-4 ${getBrandColor(providerName)}`} />
-                <span className="text-sm text-muted-foreground">{pkg.validity_days}</span>
-              </div>
-            </div>
-
-            <Button 
-              onClick={() => handlePurchase({ 
+            <button
+              key={pkg.id}
+              ref={(el) => { packageRefs.current[pkg.id] = el; }}
+              type="button"
+              onClick={() => handlePurchase({
                 id: pkg.id,
                 providerId: pkg.provider_id || resolvedProviderId || provider,
                 categoryId: pkg.category_id,
-                name: pkg.package_name, 
-                price: `$${formatPrice(pkg.selling_price)}`,
-                // cost_price sida Iftin uu u yahay — lama beddelo
+                name: pkg.package_name,
+                price: fmt(current),
                 costPrice: Number(pkg.cost_price ?? (pkg as any).base_price ?? 0),
                 data: pkg.data_amount,
                 validity: pkg.validity_days,
                 ussdCode: pkg.ussd_code
               })}
-              className={`w-full ${getBrandButtonClass(providerName)} text-white font-semibold py-3 rounded-lg hover:opacity-90 transition-opacity`}
+              className={`flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-border bg-card text-left shadow-sm active:scale-[0.98] transition-transform ${selectedPackageId === pkg.id ? 'ring-2 ring-primary' : ''}`}
             >
-              IIBSO
-            </Button>
-          </div>
-        )})}
+              <span className={`relative flex min-h-[4.5rem] w-full items-center justify-center px-2 pb-2 pt-6 text-center text-lg font-extrabold leading-tight text-white sm:text-xl ${getBrandBackgroundClass(providerName)}`}>
+                {discount > 0 && (
+                  <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
+                    {discount}% OFF
+                  </span>
+                )}
+                {pkg.package_name}
+              </span>
+              <span className="flex w-full flex-1 flex-col gap-2 p-2.5 sm:p-3">
+                <span className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5 tabular-nums">
+                  <span className={`text-sm font-extrabold sm:text-base ${getBrandColor(providerName)}`}>{fmt(current)}</span>
+                  {hasDiscount && (
+                    <del className="text-[11px] font-medium text-muted-foreground sm:text-xs">{fmt(original!)}</del>
+                  )}
+                </span>
+                {pkg.data_amount && <span className="text-center text-[11px] text-muted-foreground">{pkg.data_amount}</span>}
+                <span className="text-center text-[11px] text-muted-foreground">Valid: {pkg.validity_days}</span>
+                {rewardPoints[pkg.id] > 0 && <span className="self-center rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-[11px] font-bold">+{rewardPoints[pkg.id]} Points</span>}
+                <span className="mt-auto flex w-full flex-wrap justify-between gap-1 border-t border-border/60 pt-2 text-[11px] text-foreground">
+                  <span>☎ {isVoice ? 'Unlimited' : '0 Mins'}</span>
+                  <span>▤ 0 SMS</span>
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </div>
-
 
       {/* Offline Confirmation Screen */}
       {showConfirmationScreen && isOffline && (
