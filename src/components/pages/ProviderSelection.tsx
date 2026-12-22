@@ -205,7 +205,7 @@ const ProviderSelection = () => {
         }}
       >
         <div className="grid h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4">
-          <h1 className="truncate text-xl font-extrabold text-white">
+          <h1 className="truncate text-xl font-extrabold text-accent">
             {brandName}
           </h1>
           <div className="flex shrink-0 items-center gap-2.5"><CustomerRewards announce/>
@@ -215,7 +215,7 @@ const ProviderSelection = () => {
               size="icon"
               onClick={() => window.open(support.telHref, '_self')}
               aria-label="Call"
-              className="h-10 w-10 rounded-full bg-white/20 p-0 text-white hover:bg-white/30 hover:text-white active:scale-95 [&_svg]:size-[22px]"
+              className="h-10 w-10 rounded-full bg-accent/20 p-0 text-accent hover:bg-accent/30 hover:text-accent active:scale-95 [&_svg]:size-[22px]"
             >
               <Phone strokeWidth={2} />
             </Button>
@@ -225,7 +225,7 @@ const ProviderSelection = () => {
               size="icon"
               onClick={() => setShowAI(true)}
               aria-label="Assistant"
-              className="h-10 w-10 rounded-full bg-white/20 p-0 text-white hover:bg-white/30 hover:text-white active:scale-95 [&_svg]:size-[22px]"
+              className="h-10 w-10 rounded-full bg-accent/20 p-0 text-accent hover:bg-accent/30 hover:text-accent active:scale-95 [&_svg]:size-[22px]"
             >
               <Bot strokeWidth={2.1} />
             </Button>
@@ -320,7 +320,7 @@ const ProviderSelection = () => {
           <X className="h-7 w-7 text-white" />
         ) : (
           <>
-            <Headphones className="h-6 w-6 text-white" />
+            <Headphones className="h-6 w-6 text-accent" />
             <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[10px] font-extrabold text-primary">
               24
             </span>
@@ -337,7 +337,7 @@ const ProviderSelection = () => {
             style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary)))' }}
             aria-label="Call support"
           >
-            <Phone className="h-7 w-7 text-white" />
+            <Phone className="h-7 w-7 text-accent" />
           </a>
           <a
             href={support.whatsappHref}
