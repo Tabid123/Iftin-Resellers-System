@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import simCardImage from '@/assets/sim-card-mockup.svg';
 import { useNavigate } from '@/lib/router-compat';
 import { ArrowRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useSimFeature } from './useSimFeature';
 import { useTenant } from '@/contexts/TenantContext';
-import { CreditCard } from 'lucide-react';
 
 type MiniProvider = { provider_name: string; display_name: string; logo_url: string | null };
 const TARGET = ['Hormuud', 'Somnet', 'Somtel'];
@@ -64,9 +64,14 @@ const SellSimCard = () => {
             </button>
           </div>
 
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <CreditCard className="w-10 h-10 text-primary" />
-          </div>
+          <img
+            src={simCardImage}
+            alt="SIM card"
+            width={96}
+            height={96}
+            loading="lazy"
+            className="w-20 h-20 sm:w-24 sm:h-24 object-contain flex-shrink-0"
+          />
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
