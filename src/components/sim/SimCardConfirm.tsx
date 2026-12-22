@@ -33,6 +33,23 @@ const FALLBACK_ICONS: Record<string, React.ComponentType<{ className?: string }>
   sahal: Smartphone,
 };
 
+
+// Accepted payer-number prefixes per payment provider.
+// Hormuud/EVC: 61 and 77. eDahab: 62 and 65.
+const providerPrefixes = (providerName: string, prefixCode: unknown): string[] => {
+  const fromConfig = String(prefixCode ?? '')
+    .split(/[/,\s]+/)
+    .map((s) => s.replace(/\D/g, ''))
+    .filter(Boolean);
+  const name = (providerName || '').toLowerCase();
+  const defaults = name.includes('hormuud') || name.includes('evc')
+    ? ['61', '77']
+    : name.includes('edahab') || name.includes('e-dahab') || name.includes('dahab')
+      ? ['62', '65']
+      : [];
+  return Array.from(new Set([...defaults, ...fromConfig]));
+};
+
 type InlineReview = { details?: ConfirmState; onEditForm?: () => void; onClose?: () => void };
 export interface ConfirmState {
   sim?: { type?: string; provider?: string; number?: string; price?: string };
@@ -158,7 +175,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, o
         provider_name: r.provider_name,
         display_name: r.provider_name,
         logo_url: r.provider_logo,
-        prefixes: r.prefix_code ? [r.prefix_code] : [],
+        prefixes: providerPrefixes(r.provider_name, r.prefix_code),
         sort_order: r.display_order ?? 0,
         payment_number: r.payment_number ?? null,
         ussd_code_template: r.ussd_code_template ?? null,
