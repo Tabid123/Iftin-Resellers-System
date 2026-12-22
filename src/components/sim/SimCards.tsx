@@ -5,6 +5,7 @@ import { BottomNavigation } from '@/components/BottomNavigation';
 import { supabase } from '@/integrations/supabase/client';
 import { useSimFeature } from './useSimFeature';
 import { useTenant } from '@/contexts/TenantContext';
+import { toast } from '@/hooks/use-toast';
 
 type SimType = 'PREPAID' | 'GOLD NUMBER' | 'STANDARD' | 'VIP';
 
@@ -109,7 +110,11 @@ const SimCardsInner = () => {
             number: r.number,
             features: r.features || '',
             popular: !!r.popular,
-            providers: Array.isArray(r.providers) ? r.providers : [],
+            providers: (Array.isArray(r.providers) ? r.providers : []).map((o: any) => ({
+              provider: o?.provider || o?.name || '',
+              price: typeof o?.price === 'number' ? (o.price > 0 ? `$${o.price.toFixed(2)}` : 'Free') : String(o?.price ?? 'Free'),
+              free: !!o?.free || o?.price === 0 || String(o?.price).toLowerCase() === 'free',
+            })),
             sold: !!r.sold_at,
           })),
         );
@@ -134,8 +139,11 @@ const SimCardsInner = () => {
   const handleBuy = (sim: SimCard) => {
     if (sim.sold) return;
     const idx = selectedProvider[sim.id] ?? 0;
-    const opt = sim.providers[idx];
-    if (!opt) return;
+    const opt = sim.providers[idx] || sim.providers[0];
+    if (!opt) {
+      toast({ title: 'Khalad', description: 'SIM-kan qiime lama helin. Fadlan admin-ka la xiriir.', variant: 'destructive' });
+      return;
+    }
     navigate('/sim-cards/register', {
       state: {
         sim: {
@@ -223,12 +231,12 @@ const SimCardsInner = () => {
                   className={`relative rounded-2xl bg-card border p-3.5 shadow-sm overflow-hidden ${sim.sold ? 'border-green-500/50 opacity-95' : 'border-border/60'}`}
                 >
                   {sim.sold && (
-                    <div className="absolute top-2 left-2 z-10 bg-green-600 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow">
+                    <div className="absolute top-2 left-2 z-10 pointer-events-none bg-green-600 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow">
                       ✓ WAA LA IIBSADAY
                     </div>
                   )}
                   {sim.popular && !sim.sold && (
-                    <div className="absolute top-0 right-0">
+                    <div className="absolute top-0 right-0 pointer-events-none z-0">
                       <div className="bg-primary text-primary-foreground text-[8px] font-bold px-4 py-0.5 rotate-45 translate-x-6 translate-y-1.5 shadow-md">
                         POPULAR
                       </div>
@@ -255,9 +263,10 @@ const SimCardsInner = () => {
                     <div className={`flex flex-col items-end gap-1.5 flex-shrink-0 ${sim.popular ? 'mt-8' : ''}`}>
                       <span className="text-base font-extrabold text-primary leading-none">{opt.price}</span>
                       <button
+                        type="button"
                         onClick={() => handleBuy(sim)}
                         disabled={sim.sold}
-                        className={`text-xs font-bold px-4 py-1.5 rounded-full transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
+                        className={`relative z-10 cursor-pointer text-xs font-bold px-6 py-2.5 rounded-full transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
                       >
                         {sim.sold ? 'La iibiyay' : 'Iibso'}
                       </button>
@@ -273,12 +282,12 @@ const SimCardsInner = () => {
               className={`relative rounded-2xl bg-card border p-3.5 shadow-sm overflow-hidden ${sim.sold ? 'border-green-500/50 opacity-95' : 'border-border/60'}`}
             >
               {sim.sold && (
-                <div className="absolute top-2 left-2 z-10 bg-green-600 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow">
+                <div className="absolute top-2 left-2 z-10 pointer-events-none bg-green-600 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow">
                   ✓ WAA LA IIBSADAY
                 </div>
               )}
               {sim.popular && !sim.sold && (
-                <div className="absolute top-0 right-0">
+                <div className="absolute top-0 right-0 pointer-events-none z-0">
                   <div className="bg-primary text-primary-foreground text-[8px] font-bold px-4 py-0.5 rotate-45 translate-x-6 translate-y-1.5 shadow-md">
                     POPULAR
                   </div>
@@ -319,9 +328,11 @@ const SimCardsInner = () => {
                 <div className="grid grid-cols-3 gap-2">
                   {sim.providers.map((opt, i) => {
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={opt.provider}
-                        className="relative flex flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-border/60 bg-card py-2 px-1"
+                        onClick={() => setSelectedProvider((prev) => ({ ...prev, [sim.id]: i }))}
+                        className={`relative z-10 cursor-pointer flex flex-col items-center justify-center gap-0.5 rounded-xl border-2 bg-card py-2 px-1 ${(selectedProvider[sim.id] ?? 0) === i ? 'border-primary' : 'border-border/60'}`}
                       >
                         {opt.free && (
                           <span className="absolute -top-1.5 -right-1.5 bg-green-500 text-white text-[8px] font-bold px-1.5 py-0.5 rounded-full shadow">
@@ -338,14 +349,15 @@ const SimCardsInner = () => {
                         >
                           {opt.price}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleBuy(sim)}
                   disabled={sim.sold}
-                  className={`mt-3 w-full text-sm font-bold py-2.5 rounded-xl transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
+                  className={`relative z-10 cursor-pointer mt-3 w-full text-sm font-bold py-2.5 rounded-xl transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
                 >
                   {sim.sold ? 'La iibiyay' : 'Iibso'}
                 </button>
