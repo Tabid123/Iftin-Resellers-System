@@ -93,7 +93,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     val tenant = catalog.getJSONObject("tenant")
 
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
-    val headerContent = themeColor(tenant.optString("accent_color"), tenantBarContentColor(primary))
+    val headerContent = tenantBarContentColor(primary)
     val name = tenant.getString("name")
     val context = LocalContext.current
     var online by remember { mutableStateOf(connectedNow(context)) }
@@ -329,8 +329,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     if (home && assistant && aiEnabled) AssistantBox(tenant, online, primary, ::openSupport) { assistant=false }
     LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
     BackHandler(home && support) { support=false }
-    val grid = tenant.optString("slug") == "kaafiye-market" && showPackages && purchase == null && tab == 0
-    val titleTint = if (grid || tenant.optString("slug") == "kaafiye-market") Color.White else headerContent
+    val grid = showPackages && purchase == null && tab == 0
+    val titleTint = headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
     if (offlinePurchase != null && offlineEnabled) {
@@ -340,7 +340,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
     Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
         Row(
-            Modifier.fillMaxWidth().background(if (grid) Color(0xFFFFCC33) else primary)
+            Modifier.fillMaxWidth().background(primary)
                 .heightIn(min = if (showPackages) 76.dp else 56.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -518,7 +518,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { KaafiyeOffer(pack, primary, usesShillings, rewardPoints(pack)) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { TenantOffer(pack, primary, usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -557,7 +557,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text("Badal Lambarka", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, tenant.optString("slug") == "kaafiye-market", ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, ::selectTab)
     }
 }
 
@@ -574,20 +574,13 @@ private fun tenantBarContentColor(primary: Color): Color =
     if (primary.luminance() > .179f) Color.Black else Color.White
 
 @Composable
-private fun StorefrontNavigation(tab: Int, primary: Color, whiteBar: Boolean, onSelect: (Int) -> Unit) {
-    val background = if (whiteBar) Color.White else primary
-    val onBackground = tenantBarContentColor(background)
-    // A solid contrast capsule and filled icon identify the current route on
-    // every tenant color, including light colors and Kaafiye's white bar.
-    val capsule = if (whiteBar) {
-        if (primary.luminance() <= .179f) primary else Color(0xFF263238)
-    } else onBackground
+private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
+    val onBackground = tenantBarContentColor(primary)
+    val capsule = onBackground
     val selectedIconTint = tenantBarContentColor(capsule)
-    val inactiveTint = if (whiteBar) Color(0xFF62636A) else onBackground
-    val selectedLabelTint = if (whiteBar) capsule else onBackground
-    val barShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    val bar = if (whiteBar) Modifier.shadow(10.dp, barShape).background(background, barShape)
-        else Modifier.background(background)
+    val inactiveTint = onBackground
+    val selectedLabelTint = onBackground
+    val bar = Modifier.background(primary)
     Row(Modifier.fillMaxWidth().then(bar).selectableGroup()
         .padding(horizontal = 6.dp, vertical = 6.dp)) {
         StorefrontTabs.forEachIndexed { index, item ->
@@ -1574,36 +1567,37 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
 }
 
 @Composable
-private fun KaafiyeOffer(pack: JSONObject, purple: Color, usesShillings: Boolean, rewardPoints: Double = 0.0, buy: () -> Unit) {
-    val price = pack.optDouble("selling_price", 0.0)
-    val old = pack.optDouble("original_price_sh", 0.0)
+private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean, rewardPoints: Double, featured: Boolean, buy: () -> Unit) {
+    val price = pack.optDouble("selling_price")
+    val old = when {
+        usesShillings -> pack.optDouble("original_price_sh")
+        pack.opt("hide_cost_price") == false -> pack.optDouble("cost_price")
+        else -> Double.NaN
+    }
+    val discounted = old.isFinite() && old > price && price > 0
+    val percent = if (discounted) Math.round((1 - price / old) * 100).coerceAtMost(99L) else 0L
+    fun money(n: Double) = if (usesShillings) String.format(Locale.US, "Sh%,.0f", n)
+        else "$" + java.math.BigDecimal.valueOf(n).stripTrailingZeros().toPlainString()
     val shape = RoundedCornerShape(18.dp)
-    fun sh(n: Double) = String.format(Locale.US, if (usesShillings) "Sh%,.0f" else "$%.2f", n)
+    val ink = tenantBarContentColor(primary)
     Column(Modifier.fillMaxWidth().shadow(4.dp, shape).clip(shape).background(Color.White)
-        .border(1.dp, purple.copy(alpha = .18f), shape).clickable(onClick = buy)) {
-        Box(Modifier.fillMaxWidth().height(66.dp).background(purple.copy(alpha = .10f))) {
-            if (old > price) Text("${Math.round((old-price)*100/old)}% OFF",
-                Modifier.padding(8.dp).background(purple, RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
-                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
-            Text(pack.optString("package_name").trim(), Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
-                color = purple, fontWeight = FontWeight.Black, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        .border(if (featured) 2.dp else 1.dp, if (featured) primary else primary.copy(alpha = .25f), shape).clickable(onClick = buy)) {
+        Column(Modifier.fillMaxWidth().background(primary).heightIn(min = 76.dp).padding(8.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (percent > 0) Text("$percent% OFF", Modifier.background(ink, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                color = primary, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
+            Text(pack.optString("package_name").trim(), Modifier.padding(top = 3.dp),
+                color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
         }
-        Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sh(price), Modifier.weight(1f), color = purple, fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
-                if (old > price) Text(sh(old), fontSize = 10.sp, color = Color.DarkGray, maxLines = 1,
-                    textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
-            }
-            if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Valid: " + pack.optString("validity_days").trim(), Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                textAlign = TextAlign.Center, fontSize = 10.sp, color = Color.DarkGray)
-            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFF0EDF3)))
-            Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Call, null, Modifier.size(11.dp), tint = Color(0xFFD32C74))
-                Text(" 0 Mins", Modifier.weight(1f), color = purple, fontSize = 10.sp)
-                Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(10.dp), tint = purple)
-                Text(" 0 SMS", color = purple, fontSize = 10.sp)
-            }
+        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(money(price), color = Color(0xFF182433), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            if (discounted || (!usesShillings && old.isFinite() && old >= 0))
+                Text(money(old), color = Color(0xFFB91C1C), fontSize = 12.sp, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+            if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFF935300), fontSize = 11.sp)
+            listOf("data_amount", "validity_days", "connection_type_label").map { pack.optString(it).trim() }
+                .filter { it.isNotEmpty() && it != "null" }.distinct().forEach { value ->
+                    Text(value, Modifier.padding(top = 3.dp), textAlign = TextAlign.Center, color = Color.DarkGray, fontSize = 12.sp, lineHeight = 16.sp)
+                }
         }
     }
 }

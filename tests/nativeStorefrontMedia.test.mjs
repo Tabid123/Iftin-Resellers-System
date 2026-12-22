@@ -149,3 +149,13 @@ test('reward package badges use live tenant points only while rewards are enable
  assert.ok(src.includes('online && catalog.optBoolean("rewardsEnabled", false)'));
  assert.ok(src.includes('rewardPoints = rewardPoints(pack)'));
 });
+
+test('tenant primary colors and two-column offers are shared across markets',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.ok(src.includes('val grid = showPackages && purchase == null && tab == 0'));
+ assert.ok(src.includes('packages.chunked(2)'));
+ assert.ok(src.includes('val bar = Modifier.background(primary)'));
+ assert.ok(src.includes('TenantOffer(pack, primary, usesShillings'));
+ assert.ok(src.includes('pack.opt("hide_cost_price") == false -> pack.optDouble("cost_price")'));
+ assert.doesNotMatch(src,/kaafiye-market|0 Mins|0 SMS|whiteBar/);
+});

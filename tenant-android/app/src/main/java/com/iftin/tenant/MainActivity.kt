@@ -144,14 +144,13 @@ class MainActivity : ComponentActivity() {
                     catalog?.let { data ->
                         val tenant = data.getJSONObject("tenant")
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
-                        val whiteNavigation = tenant.optString("slug") == "kaafiye-market"
                         SideEffect {
                             window.statusBarColor = barColor.toArgb()
-                            window.navigationBarColor = if (whiteNavigation) Color.White.toArgb() else barColor.toArgb()
+                            window.navigationBarColor = barColor.toArgb()
                             val darkIcons = barColor.luminance() > .179f
                             WindowCompat.getInsetsController(window, window.decorView).apply {
                                 isAppearanceLightStatusBars = darkIcons
-                                isAppearanceLightNavigationBars = whiteNavigation || darkIcons
+                                isAppearanceLightNavigationBars = darkIcons
                             }
                         }
                         val tenantId = tenant.getString("id")
@@ -177,7 +176,6 @@ class MainActivity : ComponentActivity() {
                         }
                         val signedInPhone = phone
                         Box(Modifier.fillMaxSize().background(barColor)) {
-                            if (whiteNavigation) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(Color.White))
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         val config = data.optJSONObject("nativeConfig") ?: JSONObject()
                         val installedVersion = remember {
