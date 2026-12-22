@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#1e40af"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <path d="M140 40 h190 l110 110 v300 a24 24 0 0 1 -24 24 H140 a24 24 0 0 1 -24 -24 V64 a24 24 0 0 1 24 -24z" fill="url(#body)"/>
+  <path d="M330 40 l110 110 H354 a24 24 0 0 1 -24 -24z" fill="#93c5fd"/>
+  <rect x="176" y="190" width="160" height="130" rx="18" fill="url(#chip)"/>
+  <path d="M176 255 h160 M256 190 v130 M176 222 h50 M286 222 h50 M176 288 h50 M286 288 h50" stroke="#b45309" stroke-width="8" fill="none"/>
+  <rect x="226" y="225" width="60" height="60" rx="10" fill="none" stroke="#b45309" stroke-width="8"/>
+</svg>
