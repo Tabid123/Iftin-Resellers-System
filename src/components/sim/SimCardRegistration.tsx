@@ -14,7 +14,9 @@ interface SimInfo {
 const SimCardRegistrationInner = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const sim: SimInfo = (location.state as any)?.sim || {};
+  const sim: SimInfo = (location.state as any)?.sim || (() => {
+    try { return JSON.parse(sessionStorage.getItem('sim-card-selected') || '{}'); } catch { return {}; }
+  })();
 
   const [customer1, setCustomer1] = useState('');
   const [customer2, setCustomer2] = useState('');

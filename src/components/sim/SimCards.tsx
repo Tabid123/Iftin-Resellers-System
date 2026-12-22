@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from '@/lib/router-compat';
+import { tenantPathPrefix } from '@/lib/tenant-basepath';
 import { ArrowLeft, Search, CreditCard, Star, Info } from 'lucide-react';
 import { BottomNavigation } from '@/components/BottomNavigation';
 import { supabase } from '@/integrations/supabase/client';
@@ -144,17 +145,28 @@ const SimCardsInner = () => {
       toast({ title: 'Khalad', description: 'SIM-kan qiime lama helin. Fadlan admin-ka la xiriir.', variant: 'destructive' });
       return;
     }
-    navigate('/sim-cards/register', {
-      state: {
-        sim: {
-          id: sim.id,
-          type: sim.type,
-          number: sim.number,
-          provider: opt.provider,
-          price: opt.price,
-        },
-      },
-    });
+    const simInfo = {
+      id: sim.id,
+      type: sim.type,
+      number: sim.number,
+      provider: opt.provider,
+      price: opt.price,
+    };
+    try { sessionStorage.setItem('sim-card-selected', JSON.stringify(simInfo)); } catch {}
+    try {
+      navigate('/sim-cards/register', { state: { sim: simInfo } });
+    } catch {
+      window.location.assign(`${tenantPathPrefix(window.location.pathname)}/sim-cards/register`);
+      return;
+    }
+    // Fallback: if router navigation silently did not move (tenant/subdomain
+    // contexts), hard-navigate to the tenant-prefixed register path.
+    const before = window.location.pathname;
+    window.setTimeout(() => {
+      if (window.location.pathname === before) {
+        window.location.assign(`${tenantPathPrefix(before)}/sim-cards/register`);
+      }
+    }, 600);
   };
 
   return (
@@ -228,7 +240,8 @@ const SimCardsInner = () => {
               return (
                 <div
                   key={sim.id}
-                  className={`relative rounded-2xl bg-card border p-3.5 shadow-sm overflow-hidden ${sim.sold ? 'border-green-500/50 opacity-95' : 'border-border/60'}`}
+                  onClick={(e) => { e.stopPropagation(); handleBuy(sim); }}
+                  className={`relative cursor-pointer rounded-2xl bg-card border p-3.5 shadow-sm overflow-hidden ${sim.sold ? 'border-green-500/50 opacity-95' : 'border-border/60'}`}
                 >
                   {sim.sold && (
                     <div className="absolute top-2 left-2 z-10 pointer-events-none bg-green-600 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow">
@@ -264,7 +277,7 @@ const SimCardsInner = () => {
                       <span className="text-base font-extrabold text-primary leading-none">{opt.price}</span>
                       <button
                         type="button"
-                        onClick={() => handleBuy(sim)}
+                        onClick={(e) => { e.stopPropagation(); handleBuy(sim); }}
                         disabled={sim.sold}
                         className={`relative z-10 cursor-pointer text-xs font-bold px-6 py-2.5 rounded-full transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
                       >
@@ -355,7 +368,7 @@ const SimCardsInner = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleBuy(sim)}
+                  onClick={(e) => { e.stopPropagation(); handleBuy(sim); }}
                   disabled={sim.sold}
                   className={`relative z-10 cursor-pointer mt-3 w-full text-sm font-bold py-2.5 rounded-xl transition-all ${sim.sold ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98]'}`}
                 >
