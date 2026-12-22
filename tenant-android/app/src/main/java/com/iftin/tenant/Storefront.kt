@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
@@ -518,7 +519,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { TenantOffer(pack, primary, usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { TenantOffer(pack, providerColor(providerName), usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -570,14 +571,13 @@ private val StorefrontTabs = listOf(
     StorefrontTab("Profile", Icons.Outlined.Person, Icons.Filled.Person)
 )
 
-private fun tenantBarContentColor(primary: Color): Color =
-    if (primary.luminance() > .179f) Color.Black else Color.White
+private fun tenantBarContentColor(primary: Color): Color = Color.White
 
 @Composable
 private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
     val onBackground = tenantBarContentColor(primary)
-    val capsule = onBackground
-    val selectedIconTint = tenantBarContentColor(capsule)
+    val capsule = Color.White
+    val selectedIconTint = primary
     val inactiveTint = onBackground
     val selectedLabelTint = onBackground
     val bar = Modifier.background(primary)
@@ -638,7 +638,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Surface(
                 modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
-                shape = RoundedCornerShape(16.dp), color = Color.White
+                shape = RoundedCornerShape(24.dp), color = Color.White
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("XAQIIJIN IIBSI", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -701,8 +701,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     val cachedOfflineMethods = remember(cachedPayments?.toString(), offline) {
         if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") } else emptyList()
     }
-    var methods by remember(tenant, offline, cachedPayments?.toString()) { mutableStateOf(cachedOfflineMethods) }
-    var loading by remember(tenant, offline) { mutableStateOf(!offline) }
+    var methods by remember(tenant, offline, cachedPayments?.toString()) { mutableStateOf(if (offline) cachedOfflineMethods else cachedPayments.rows()) }
+    var loading by remember(tenant, offline) { mutableStateOf(!offline && cachedPayments.rows().isEmpty()) }
     var failed by remember(tenant, offline) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(tenant.getString("id"), offline, retry, cachedPayments?.toString()) {
@@ -712,7 +712,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             failed = false
             return@LaunchedEffect
         }
-        loading = true
+        if (methods.isEmpty()) loading = true
         failed = false
         try {
             methods = withContext(Dispatchers.IO) { loadPayments(tenant).rows() }
@@ -725,6 +725,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         }
     }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
+    var dialogOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(methods) { if (!offline && methodId == null) methodId = methods.firstOrNull()?.optString("id") }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
@@ -734,27 +736,35 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         methods.firstOrNull { it.optString("id") == methodId }
     }
     if (!offline) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (loading) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
+        if (loading && methods.isEmpty()) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
         if (failed) TenantFeedback(Icons.Outlined.WifiOff, "Hababka lacag-bixinta lama helin", "Hubi internet-kaaga oo mar kale isku day.", brand, "Dib u isku day") { retry++ }
-        if (!loading && !failed) methods.forEach { method ->
+        if (!failed) methods.forEach { method ->
             val id = method.optString("id")
             val name = method.optString("provider_name")
             val shape = RoundedCornerShape(16.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(Color.White)
-                    .border(1.dp, if (id == methodId) brand else Color(0xFFE5E7EB), shape)
+                    .border(if (id == methodId) 2.dp else 1.dp, if (id == methodId) Color(0xFF2563EB) else Color(0xFFE5E7EB), shape)
                     .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { message = ""; methodId = id }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
                 Text(name, Modifier.weight(1f).padding(horizontal = 16.dp), fontWeight = FontWeight.SemiBold)
-                Box(Modifier.size(24.dp).border(2.dp, if (id == methodId) brand else Color(0xFFD1D5DB), CircleShape), contentAlignment = Alignment.Center) {
-                    if (id == methodId) Box(Modifier.size(12.dp).background(brand, CircleShape))
+                Box(Modifier.size(28.dp).background(if (id == methodId) Color(0xFF2563EB) else Color.Transparent, CircleShape).border(2.dp, if (id == methodId) Color(0xFF2563EB) else Color(0xFF9CA3AF), CircleShape), contentAlignment = Alignment.Center) {
+                    if (id == methodId) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
         }
         if (!loading && !failed && methods.isEmpty()) TenantFeedback(Icons.Outlined.Smartphone, "Hab lacag-bixin lama heli karo", "Weli tenant-kan hab lacag-bixin oo shidan ma leh.", brand, "Ku laabo xirmooyinka", onClose)
         if (message.isNotBlank()) TenantNotice(message, brand)
+        if (methods.isNotEmpty()) {
+            val amount = pack.optDouble("selling_price")
+            val price = if (usesShillings) String.format(Locale.US, "Sh%,.0f", amount) else String.format(Locale.US, "$%.2f", amount)
+            Button(onClick = { dialogOpen = true }, enabled = selected != null, modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White)) {
+                Text("Bixi Hada $price", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        }
     }
     if (offline && selected == null) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -762,7 +772,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Ku laabo xirmooyinka") }
         }
     }
-    if (selected != null) {
+    if (selected != null && (offline || dialogOpen)) {
         var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineSender else if (isHargeisa) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
         val receiverRoutes = nativeReceiverRoutes(catalog)
         val selectedNetwork = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
@@ -790,7 +800,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 message = ""
                 if (offline) onClose()
                 else if (review) review = false
-                else methodId = null
+                else dialogOpen = false
             }
         }
         val proceed: () -> Unit = {
@@ -823,7 +833,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             }
                             if (!isHargeisa && !offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
                             message = receipt
-                            if (offline) onClose() else methodId = null
+                            if (offline) onClose() else dialogOpen = false
                         } catch (_: android.content.ActivityNotFoundException) {
                             message = "Dialer-ka telefoonka lama helin."
                         } catch (e: java.io.IOException) {
@@ -901,7 +911,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
                             }
                             Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else themeColor(tenant.optString("primary_color"), brand),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else Color(0xFF2563EB),
                                     disabledContainerColor = themeColor(tenant.optString("primary_color"), brand), disabledContentColor = Color.White, contentColor = Color.White)) {
                                 Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",
                                     fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
@@ -1582,29 +1592,30 @@ private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean
     val ink = tenantBarContentColor(primary)
     Column(Modifier.fillMaxWidth().shadow(4.dp, shape).clip(shape).background(Color.White)
         .border(if (featured) 2.dp else 1.dp, if (featured) primary else primary.copy(alpha = .25f), shape).clickable(onClick = buy)) {
-        Column(Modifier.fillMaxWidth().background(primary).heightIn(min = 76.dp).padding(8.dp),
-            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            if (percent > 0) Text("$percent% OFF", Modifier.background(ink, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
-                color = primary, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
-            Text(pack.optString("package_name").trim(), Modifier.padding(top = 3.dp),
-                color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+        Box(Modifier.fillMaxWidth().background(primary).heightIn(min = 76.dp).padding(8.dp)) {
+            if (percent > 0) Text("$percent% OFF", Modifier.align(Alignment.TopStart).background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                color = Color.White, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
+            Text(pack.optString("package_name").trim(), Modifier.align(Alignment.Center).padding(top = 10.dp),
+                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
         }
         Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(money(price), color = Color(0xFF182433), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            if (discounted || (!usesShillings && old.isFinite() && old >= 0))
-                Text(money(old), color = Color(0xFFB91C1C), fontSize = 12.sp, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(money(price), color = Color(0xFF182433), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                if (discounted || (!usesShillings && old.isFinite() && old >= 0))
+                    Text(money(old), color = Color(0xFFB91C1C), fontSize = 12.sp, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+            }
             if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFF935300), fontSize = 11.sp)
-            listOf("data_amount", "validity_days", "connection_type_label").map { pack.optString(it).trim() }
+            listOf(pack.optString("data_amount"), pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }?.let { "Valid: $it" } ?: "", pack.optString("connection_type_label")).map { pack.optString(it).trim() }
                 .filter { it.isNotEmpty() && it != "null" }.distinct().forEach { value ->
                     Text(value, Modifier.padding(top = 3.dp), textAlign = TextAlign.Center, color = Color.DarkGray, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             val left = if (pack.isNull("card_left")) "" else pack.optString("card_left").trim()
             val right = if (pack.isNull("card_right")) "" else pack.optString("card_right").trim()
-            if (left.isNotEmpty() || right.isNotEmpty()) {
+            run {
                 Spacer(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(primary.copy(alpha = .22f)))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (left.isNotEmpty()) Text(left, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp)
-                    if (right.isNotEmpty()) Text(right, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
+                    Text(left.ifBlank { "0 Mins" }, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(right.ifBlank { "0 SMS" }, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
                 }
             }
         }
