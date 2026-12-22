@@ -31,7 +31,8 @@ const FALLBACK_ICONS: Record<string, React.ComponentType<{ className?: string }>
   sahal: Smartphone,
 };
 
-interface ConfirmState {
+type InlineReview = { details?: ConfirmState; onEditForm?: () => void; onClose?: () => void };
+export interface ConfirmState {
   sim?: { type?: string; provider?: string; number?: string; price?: string };
   customer?: { first: string; father: string; grandfather: string };
   mother?: { first: string; father: string; grandfather: string };
@@ -90,11 +91,11 @@ const Row = ({
   </div>
 );
 
-const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: boolean; whatsapp: string | null }) => {
+const SimCardConfirmInner = ({ waafipayEnabled, whatsapp, details, onEditForm, onClose }: InlineReview & { waafipayEnabled: boolean; whatsapp: string | null }) => {
   const { tenant } = useTenant();
   const navigate = useNavigate();
   const location = useLocation();
-  const state = (location.state as ConfirmState) || {};
+  const state = details || (location.state as ConfirmState) || {};
   const { sim, customer, mother, guarantor, dob } = state;
   const [submitting, setSubmitting] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
@@ -167,7 +168,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
 
   if (!sim || !sim.number || !customer || !mother || !guarantor) {
     // Missing data — bounce back
-    navigate('/sim-cards', { replace: true });
+    if (onClose) onClose(); else navigate('/sim-cards', { replace: true });
     return null;
   }
 
@@ -301,7 +302,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
       >
         <div className="p-4 flex items-center gap-3">
           <button
-            onClick={() => navigate(-1)}
+            onClick={onEditForm ?? (() => navigate(-1))}
             className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-muted transition-colors"
           >
             <ArrowLeft className="w-5 h-5 text-primary" />
@@ -332,7 +333,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
           <Row
             icon={<CreditCard className="w-4 h-4 text-primary" />}
             title=""
-            onEdit={() => navigate('/sim-cards')}
+            onEdit={() => onClose ? onClose() : navigate('/sim-cards')}
           >
             <div className="-mt-8 pl-0">
               <p className="text-[10px] font-bold text-muted-foreground tracking-widest">LAMBARKA LA DOORTAY</p>
@@ -349,7 +350,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
           <Row
             icon={<User className="w-4 h-4 text-primary" />}
             title="Xogta Macaamilka"
-            onEdit={() => navigate(-1)}
+            onEdit={onEditForm ?? (() => navigate(-1))}
           >
             <p className="text-[11px] text-muted-foreground">Magaca Macaamilka</p>
             <p className="text-sm font-bold text-foreground">
@@ -364,7 +365,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
           <Row
             icon={<ShieldCheck className="w-4 h-4 text-primary" />}
             title="Lambarka Damiinka"
-            onEdit={() => navigate(-1)}
+            onEdit={onEditForm ?? (() => navigate(-1))}
           >
             <p className="text-sm font-bold text-foreground">{guarantor}</p>
           </Row>
@@ -373,7 +374,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
             <Row
               icon={<User className="w-4 h-4 text-primary" />}
               title="Taariikhda Dhalashada"
-              onEdit={() => navigate(-1)}
+              onEdit={onEditForm ?? (() => navigate(-1))}
             >
               <p className="text-sm font-bold text-foreground">{dob}</p>
             </Row>
@@ -549,7 +550,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
             <button
               onClick={() => {
                 setSuccessOpen(false);
-                navigate('/sim-cards');
+                onClose ? onClose() : navigate('/sim-cards');
               }}
               className="w-full text-center text-sm font-semibold text-primary hover:underline"
             >
@@ -562,7 +563,7 @@ const SimCardConfirmInner = ({ waafipayEnabled, whatsapp }: { waafipayEnabled: b
   );
 };
 
-const SimCardConfirm = () => {
+const SimCardConfirm = (props: InlineReview) => {
   const { enabled, loading, waafipayEnabled, whatsapp } = useSimFeature();
   if (loading) return null;
   if (!enabled) return (
@@ -570,6 +571,6 @@ const SimCardConfirm = () => {
       <p className="text-sm text-muted-foreground text-center">SIM Cards hadda lama heli karo.</p>
     </div>
   );
-  return <SimCardConfirmInner waafipayEnabled={waafipayEnabled} whatsapp={whatsapp} />;
+  return <SimCardConfirmInner {...props} waafipayEnabled={waafipayEnabled} whatsapp={whatsapp} />;
 };
 export default SimCardConfirm;

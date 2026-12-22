@@ -1,3 +1,4 @@
+import { SimCardRegistrationInner, type SimInfo } from './SimCardRegistration';
 import React from 'react';
 import { useNavigate } from '@/lib/router-compat';
 import { ArrowLeft, Search, CreditCard, Star, Info } from 'lucide-react';
@@ -136,6 +137,7 @@ const SimCardsInner = () => {
     };
   }, [tenant?.id]);
 
+  const [purchase, setPurchase] = React.useState<SimInfo | null>(null);
   const handleBuy = (sim: SimCard) => {
     if (sim.sold) return;
     const idx = selectedProvider[sim.id] ?? 0;
@@ -151,9 +153,11 @@ const SimCardsInner = () => {
       provider: opt.provider,
       price: opt.price,
     };
-    try { sessionStorage.setItem('sim-card-selected', JSON.stringify(simInfo)); } catch {}
-    navigate('/sim-cards/register', { state: { sim: simInfo } });
+    setPurchase(simInfo);
+    window.scrollTo(0, 0);
   };
+
+  if (purchase) return <SimCardRegistrationInner selectedSim={purchase} onClose={() => setPurchase(null)} />;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -374,6 +378,7 @@ const SimCardsInner = () => {
 };
 
 const SimCards = () => {
+  const tenantId = useTenant().tenant?.id;
   const { enabled, loading } = useSimFeature();
   if (loading) return null;
   if (!enabled) return (
@@ -381,6 +386,6 @@ const SimCards = () => {
       <p className="text-sm text-muted-foreground text-center">SIM Cards hadda lama heli karo.</p>
     </div>
   );
-  return <SimCardsInner />;
+  return <SimCardsInner key={tenantId} />;
 };
 export default SimCards;

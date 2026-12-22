@@ -1,20 +1,23 @@
+import SimCardConfirm, { type ConfirmState } from './SimCardConfirm';
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from '@/lib/router-compat';
 import { ArrowLeft, User, Users, ShieldCheck, Phone, ChevronRight, CreditCard, Calendar } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { useSimFeature } from './useSimFeature';
 
-interface SimInfo {
+export interface SimInfo {
+  id?: string;
   type?: string;
   provider?: string;
   number?: string;
   price?: string;
 }
 
-const SimCardRegistrationInner = () => {
+export const SimCardRegistrationInner = ({ selectedSim, onClose }: { selectedSim?: SimInfo; onClose?: () => void }) => {
+  const [review, setReview] = useState<ConfirmState | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const sim: SimInfo = (location.state as any)?.sim || (() => {
+  const sim: SimInfo = selectedSim || (location.state as any)?.sim || (() => {
     try { return JSON.parse(sessionStorage.getItem('sim-card-selected') || '{}'); } catch { return {}; }
   })();
 
@@ -46,16 +49,20 @@ const SimCardRegistrationInner = () => {
       return;
     }
 
-    navigate('/sim-cards/confirm', {
-      state: {
+    const state = {
         sim,
         customer: { first: customer1.trim(), father: customer2.trim(), grandfather: customer3.trim() },
         mother: { first: mother1.trim(), father: mother2.trim(), grandfather: mother3.trim() },
         guarantor: guarantor.trim(),
         dob,
-      },
-    });
+    };
+    if (onClose) {
+      setReview(state);
+      window.scrollTo(0, 0);
+    } else navigate('/sim-cards/confirm', { state });
   };
+
+  if (review && onClose) return <SimCardConfirm details={review} onEditForm={() => setReview(null)} onClose={onClose} />;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -66,7 +73,7 @@ const SimCardRegistrationInner = () => {
       >
         <div className="p-4 flex items-center gap-3">
           <button
-            onClick={() => navigate(-1)}
+            onClick={onClose ?? (() => navigate(-1))}
             className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-muted transition-colors"
           >
             <ArrowLeft className="w-5 h-5 text-primary" />
