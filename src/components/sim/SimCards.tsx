@@ -1,6 +1,5 @@
 import React from 'react';
 import { useNavigate } from '@/lib/router-compat';
-import { tenantPathPrefix } from '@/lib/tenant-basepath';
 import { ArrowLeft, Search, CreditCard, Star, Info } from 'lucide-react';
 import { BottomNavigation } from '@/components/BottomNavigation';
 import { supabase } from '@/integrations/supabase/client';
@@ -153,20 +152,7 @@ const SimCardsInner = () => {
       price: opt.price,
     };
     try { sessionStorage.setItem('sim-card-selected', JSON.stringify(simInfo)); } catch {}
-    try {
-      navigate('/sim-cards/register', { state: { sim: simInfo } });
-    } catch {
-      window.location.assign(`${tenantPathPrefix(window.location.pathname)}/sim-cards/register`);
-      return;
-    }
-    // Fallback: if router navigation silently did not move (tenant/subdomain
-    // contexts), hard-navigate to the tenant-prefixed register path.
-    const before = window.location.pathname;
-    window.setTimeout(() => {
-      if (window.location.pathname === before) {
-        window.location.assign(`${tenantPathPrefix(before)}/sim-cards/register`);
-      }
-    }, 600);
+    navigate('/sim-cards/register', { state: { sim: simInfo } });
   };
 
   return (
