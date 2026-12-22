@@ -1,5 +1,5 @@
 name: Build native tenant production
-run-name: Native • ${{ github.event_name == 'push' && 'aflax' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.7' || inputs.version_name }} (${{ github.event_name == 'push' && '8' || inputs.version_code }})
+run-name: Native • ${{ github.event_name == 'push' && 'aflax' || inputs.tenant_slug }} • ${{ github.event_name == 'push' && '1.0.8' || inputs.version_name }} (${{ github.event_name == 'push' && '9' || inputs.version_code }})
 
 on:
   workflow_dispatch:
@@ -55,15 +55,15 @@ permissions:
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Aflax Data v1.0.7 with tenant-colored offer cards' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build Aflax Data v1.0.8 with editable package labels' }}
     runs-on: ubuntu-latest
     env:
       TENANT_SLUG: ${{ github.event_name == 'push' && 'aflax' || inputs.tenant_slug }}
       NATIVE_APP_ID: ${{ github.event_name == 'push' && 'com.iftin.aflaxdata' || inputs.app_id }}
       NATIVE_APP_NAME: ${{ github.event_name == 'push' && 'Aflax Data' || inputs.app_name }}
       NEW_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.new_app }}
-      NATIVE_VERSION_NAME: ${{ github.event_name == 'push' && '1.0.7' || inputs.version_name }}
-      NATIVE_VERSION_CODE: ${{ github.event_name == 'push' && '8' || inputs.version_code }}
+      NATIVE_VERSION_NAME: ${{ github.event_name == 'push' && '1.0.8' || inputs.version_name }}
+      NATIVE_VERSION_CODE: ${{ github.event_name == 'push' && '9' || inputs.version_code }}
       NATIVE_PRODUCTION_SIGNING: 'true'
       PILOT_SPLASH_COLOR: ${{ inputs.splash_color }}
       SIGNING_PROFILE: ${{ inputs.signing_profile || 'default' }}
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 83f132cacbbc04bb299c45468a469dd5f078c132
+          ref: fb4f30b417c8948bd47e385d8a56f50856ff354c
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
