@@ -1,0 +1,60 @@
+name: Build Xirmo Test (temporary)
+
+# TEMPORARY: verifies the Kotlin tenant-android code on the branch this
+# workflow is dispatched from compiles and produces a test APK.
+# Delete this file after the test build, before merging PR #161,
+# so the PR diff stays clean. No publishing, no signing profiles.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant_slug:
+        description: 'Tenant slug (e.g. aflax)'
+        required: true
+        default: aflax
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Package the tenant storefront
+        env:
+          TENANT_SLUG: ${{ inputs.tenant_slug }}
+          PILOT_SPLASH_COLOR: ''
+          PILOT_PLAY_PACKAGE_ID: ''
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          node scripts/generate-tenant-offline-bootstrap.mjs
+          if ! command -v convert >/dev/null || ! command -v rsvg-convert >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
+          fi
+          node tenant-android/prepare-pilot-assets.mjs
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ayaan-pilot-debug-key-v1
+      - name: Build test APK (Kotlin tenant-android, pilot signing)
+        run: bash android-app/gradlew -p tenant-android :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aflax-xirmo-test
+          path: tenant-android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
