@@ -5,7 +5,9 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.util.Base64
 import android.util.Log
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +28,83 @@ internal object NativeVoicePrompts {
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 
+
+    // Al-Islaam voice prompts copied for the Kotlin native template only.
+    // Assets are base64 text (voices/*.mp3.b64) decoded to cache at runtime,
+    // because binary assets cannot be pushed through the GitHub connector.
+    private val b64Kinds = setOf("welcome","provider-selection","categories","packages",
+        "packages-hormuud","payment-method","payer-number","confirmation",
+        "receiver-5g","receiver-adsl","receiver-adsl-arday","receiver-amtel","receiver-dsl",
+        "receiver-hormuud-internet","receiver-hormuud-voice","receiver-somlink",
+        "receiver-somnet-internet","receiver-somnet-voice","receiver-somtel-internet",
+        "receiver-somtel-voice")
+    private var lastKind: String? = null
+    private var lastSequence: List<String> = emptyList()
+
+    fun isMuted(context: Context): Boolean =
+        context.getSharedPreferences("native-voices", Context.MODE_PRIVATE).getBoolean("muted", false)
+
+    fun setMuted(context: Context, muted: Boolean) {
+        context.getSharedPreferences("native-voices", Context.MODE_PRIVATE)
+            .edit().putBoolean("muted", muted).apply()
+        if (muted) stop()
+    }
+
+    fun replay(context: Context) {
+        if (lastSequence.isNotEmpty()) playSequence(context, lastSequence, force = true)
+        else lastKind?.let { play(context, it, force = true) }
+    }
+
+    fun receiverKind(providerName: String, categoryName: String, packageName: String, connection: String): String {
+        val all = "$providerName $categoryName $packageName $connection".lowercase()
+        val voice = listOf("ku hadal","kuhadal","voice","hadal").any { it in all }
+        return when {
+            Regex("ard[ae]y|student").containsMatchIn(all) -> "receiver-adsl-arday"
+            "adsl" in all -> "receiver-adsl"
+            "dsl" in all -> "receiver-dsl"
+            "5g" in all -> "receiver-5g"
+            "hormuud" in all -> if (voice) "receiver-hormuud-voice" else "receiver-hormuud-internet"
+            "somnet" in all -> if (voice) "receiver-somnet-voice" else "receiver-somnet-internet"
+            "somtel" in all -> if (voice) "receiver-somtel-voice" else "receiver-somtel-internet"
+            "amtel" in all -> "receiver-amtel"
+            "somlink" in all -> "receiver-somlink"
+            else -> "payer-number"
+        }
+    }
+
+    fun playSequence(context: Context, kinds: List<String>, force: Boolean = false) {
+        if (!force && isMuted(context)) return
+        stop()
+        lastSequence = kinds; lastKind = kinds.lastOrNull()
+        val app = context.applicationContext
+        pending = scope.launch {
+            for (kind in kinds) {
+                val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                if (!startB64(app, kind) { done.complete(Unit) }) break
+                done.await()
+            }
+        }
+    }
+
+    private fun startB64(context: Context, kind: String, onDone: () -> Unit): Boolean {
+        if (kind !in b64Kinds) { onDone(); return false }
+        return try {
+            val text = context.assets.open("voices/$kind.mp3.b64").bufferedReader().use { it.readText() }
+            val file = File(context.cacheDir, "voice-$kind.mp3")
+            if (!file.exists() || file.length() == 0L)
+                file.writeBytes(Base64.decode(text, Base64.DEFAULT))
+            val player = MediaPlayer(); fallback = player
+            player.setDataSource(file.absolutePath)
+            player.setAudioAttributes(attributes); player.setVolume(1f, 1f)
+            player.setOnPreparedListener { if (fallback === it) it.start() }
+            player.setOnCompletionListener { if (fallback === it) release(); onDone() }
+            player.setOnErrorListener { mp, _, _ -> if (fallback === mp) release(); onDone(); true }
+            player.prepareAsync(); true
+        } catch (e: Exception) {
+            Log.w("NativeVoicePrompts", "B64 playback failed for $kind", e); onDone(); false
+        }
+    }
+
     fun stop() {
         pending?.cancel()
         pending = null
@@ -39,7 +118,10 @@ internal object NativeVoicePrompts {
         fallback = null
     }
 
-    fun play(context: Context, kind: String) {
+    fun play(context: Context, kind: String, force: Boolean = false) {
+        if (!force && isMuted(context)) return
+        lastKind = kind; lastSequence = emptyList()
+        if (kind in b64Kinds) { playSequence(context, listOf(kind), force); return }
         if (kind !in setOf("phone", "otp", "offline")) return
         stop()
         val app = context.applicationContext
