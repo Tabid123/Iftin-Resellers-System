@@ -1127,12 +1127,19 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(43.dp).clip(RoundedCornerShape(13.dp))
-                                .background(if (review) Color.Transparent else paymentTone(selected.optString("provider_name"), brand)),
+                            // Payment logo fully inside popup: wide white stamp,
+                            // Fit (never Crop) + padding, so wide/tall tenant
+                            // logos show cleanly without clipping.
+                            Box(Modifier.size(if (review) 43.dp else 62.dp, 43.dp).clip(RoundedCornerShape(13.dp))
+                                .background(if (review) Color.Transparent else Color.White)
+                                .then(if (review) Modifier else Modifier.border(1.dp,
+                                    paymentTone(selected.optString("provider_name"), brand).copy(alpha = .45f),
+                                    RoundedCornerShape(13.dp)))
+                                .padding(if (review) 0.dp else 4.dp),
                                 contentAlignment = Alignment.Center) {
                                 if (review) Icon(Icons.Outlined.ReceiptLong, null, tint = Color(0xFF006C4B), modifier = Modifier.size(26.dp))
                                 else StorefrontImage(selected.optString("provider_logo"), Modifier.fillMaxSize(),
-                                    paymentLogo(selected.optString("provider_name")), crop = true, decodeWidthDp = 96,
+                                    paymentLogo(selected.optString("provider_name")), crop = false, decodeWidthDp = 160,
                                     emptyIcon = Icons.Outlined.Smartphone,
                                     iconTint = paymentTone(selected.optString("provider_name"), brand))
                             }
@@ -2091,6 +2098,7 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, providerLogoPath: String,
     usesShillings: Boolean, rewardPoints: Double, featured: Boolean, buy: () -> Unit) {
@@ -2126,10 +2134,20 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Outlined.ChevronRight, null, tint = ink, modifier = Modifier.size(16.dp))
             }
-            val flip = !validity.contains("GB", ignoreCase = true) && validity.isNotBlank()
-            Text(if (flip) validity else packageName, color = ink, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 22.sp, maxLines = 2)
-            val faceSub = if (flip) packageName else validity
-            if (faceSub.isNotBlank()) Text(faceSub, color = ink.copy(alpha = .92f), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2)
+            // Saabir: big title = package name, subtitle = duration.
+            // Long names never wrap to 2 lines: single line, marquee-scrolls
+            // only when it overflows (basicMarquee is static when it fits).
+            val faceTitle = packageName.ifBlank { validity }
+            Text(faceTitle, color = ink, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 22.sp,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.fillMaxWidth().basicMarquee(
+                    iterations = Int.MAX_VALUE, initialDelayMillis = 1000,
+                    repeatDelayMillis = 1500, velocity = 35.dp))
+            val faceSub = listOf(validity, pack.optString("data_amount"))
+                .map { it.trim() }.filter { it.isNotEmpty() && it != "null" && it != faceTitle }
+                .distinct().joinToString(" · ")
+            if (faceSub.isNotBlank()) Text(faceSub, color = ink.copy(alpha = .92f), fontSize = 12.sp, lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)) {
