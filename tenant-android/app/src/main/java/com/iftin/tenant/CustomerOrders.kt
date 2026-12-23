@@ -188,7 +188,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                     Text("Dalabyada", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
                     IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) orderQuery = "" },
                         modifier = Modifier.size(40.dp).background(Color(0xFFEDF6F1), RoundedCornerShape(14.dp))) {
-                        Icon(Icons.Outlined.Search, "Raadi dalab", tint = Color(0xFF006C49), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Search, "Raadi dalab", tint = Color(0xFF006C49), modifier = Modifier.size(21.dp))
                     }
                 }
                 if (searchOpen) OutlinedTextField(
@@ -199,13 +199,13 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                 )
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5EEE9)).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     listOf("Dhammaan", "Guulaystay", "Sugaya", "Fashilmay").forEachIndexed { index, label ->
                         val value = index - 1
                         val active = statusFilter == value
                         Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                                 .background(if (active) Color.White else Color.Transparent)
                                 .clickable { statusFilter = value }.padding(vertical = 9.dp, horizontal = 2.dp),
                             contentAlignment = Alignment.Center
@@ -443,21 +443,25 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
                     if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
                     if (source.isNotBlank()) Text(sourceLabel, fontSize = 11.sp, color = primary, fontWeight = FontWeight.SemiBold)
                 }
-                Surface(color = statusColor.copy(alpha = .12f), shape = CircleShape) {
+                Surface(color = when (status?.lowercase(Locale.ROOT)) { "delivered" -> Color(0xFFE2F8EC); "failed" -> Color(0xFFFFEAED); else -> Color(0xFFFFF1D5) }, shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.size(6.dp).background(statusColor, CircleShape))
-                        Text(nativeOrderStatusLabel(status), color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(nativeOrderStatusLabel(status), color = when (status?.lowercase(Locale.ROOT)) { "delivered" -> Color(0xFF00734A); "failed" -> Color(0xFFB52D3F); else -> Color(0xFF995000) }, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
             Spacer(Modifier.height(13.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(28) {
-                    Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFDBE6E1)))
-                    Spacer(Modifier.width(3.dp))
+            Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(28) {
+                        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFDBE6E1)))
+                        Spacer(Modifier.width(3.dp))
+                    }
                 }
+                Box(Modifier.align(Alignment.CenterStart).offset(x = (-23).dp).size(15.dp).background(Color(0xFFF4F7F6), CircleShape))
+                Box(Modifier.align(Alignment.CenterEnd).offset(x = 23.dp).size(15.dp).background(Color(0xFFF4F7F6), CircleShape))
             }
             Spacer(Modifier.height(11.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -556,16 +560,16 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
     // Prototype orderDetails: bottom-sheet dialog, title + X, ticketHead, odrows.
     Dialog(onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Surface(Modifier.fillMaxWidth().widthIn(max = 448.dp), color = Color.White,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
+        Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
+        Surface(Modifier.fillMaxWidth(0.92f).widthIn(max = 405.dp), color = Color.White,
+            shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val ref = value("id").takeLast(6).uppercase(Locale.ROOT)
                     Text(if (ref.isNotBlank()) "Dalabka #$ref" else "Dalabka", Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF122922))
-                    IconButton(onClick = onClose, modifier = Modifier.size(36.dp).background(Color(0xFFF2F5F4), CircleShape)) {
-                        Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF465954), modifier = Modifier.size(18.dp))
+                        fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color(0xFF122922))
+                    IconButton(onClick = onClose, modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                        Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                     }
                 }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFF3F8F5)).padding(13.dp),
@@ -576,7 +580,7 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                     }
                     Text(network.ifBlank { value("package_name") }, Modifier.weight(1f),
                         fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF122922))
-                    Surface(color = statusColor.copy(alpha = .12f), shape = CircleShape) {
+                    Surface(color = when (status?.lowercase(Locale.ROOT)) { "delivered" -> Color(0xFFE2F8EC); "failed" -> Color(0xFFFFEAED); else -> Color(0xFFFFF1D5) }, shape = RoundedCornerShape(18.dp)) {
                         Text(statusText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
@@ -603,7 +607,7 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                 }
                 if (status.isNullOrBlank() && value("note").isNotBlank()) TenantNotice(value("note"), primary)
                 if (exportMessage.isNotBlank()) TenantNotice(exportMessage, primary)
-                Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
                     Text("Xir", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -630,9 +634,9 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
 private fun NativeDetailRow(label: String, value: String) {
     if (value.isBlank()) return
     Column {
-        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFF62766E))
-            Text(value, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            Text(value, Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 color = Color(0xFF122922), textAlign = TextAlign.End)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEEF2F0)))
