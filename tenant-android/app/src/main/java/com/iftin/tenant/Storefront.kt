@@ -27,7 +27,6 @@ import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.History
@@ -38,6 +37,17 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Schedule
@@ -151,10 +161,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             } finally { supportBusy = false }
         }
     }
-    var assistant by remember { mutableStateOf(false) }
-    var support by remember { mutableStateOf(false) }
+    var supportSheet by remember { mutableStateOf(false) }
+    var profileSheet by remember { mutableStateOf(false) }
     val flags = catalog.optJSONObject("nativeFeatures")
-    val aiEnabled = flags?.optBoolean("ai_chatbot", true) ?: true
     val offlineEnabled = flags?.optBoolean("offline_mode", true) ?: true
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     val isHargeisa = usesHargeisaMarket(tenant)
@@ -183,6 +192,11 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 ?: return@mapNotNull null
             JSONObject(entry.toString()).put("selling_price", pack.opt("selling_price") ?: JSONObject.NULL)
                 .put("is_discovery_root", pack.optBoolean("is_discovery_root"))
+                .put("cost_price", pack.opt("cost_price") ?: JSONObject.NULL)
+                .put("hide_cost_price", pack.opt("hide_cost_price") ?: JSONObject.NULL)
+                .put("package_name", entry.optString("package_name").ifBlank { pack.optString("package_name") })
+                .put("data_amount", entry.optString("data_amount").ifBlank { pack.optString("data_amount") })
+                .put("validity_days", entry.optString("validity_days").ifBlank { pack.optString("validity_days") })
         }
     }
     val useAvailablePackages = featured.isEmpty()
@@ -204,7 +218,37 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             .getBoolean("$tenantId:offline-onboarding",false))
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Xirmo design: notification read-state is kept on this device only; the
+    // notifications table has no per-customer read flag to write back to.
+    val notificationPrefs = remember(tenantId) { context.getSharedPreferences("xirmo-notifications", android.content.Context.MODE_PRIVATE) }
+    var notificationRows by remember(tenantId) { mutableStateOf<List<JSONObject>?>(null) }
+    var notificationsFailed by remember(tenantId) { mutableStateOf(false) }
+    var notificationsAttempt by remember(tenantId) { mutableIntStateOf(0) }
+    var seenNotifications by remember(tenantId) {
+        mutableStateOf(notificationPrefs.getString("$tenantId:seen", "").orEmpty().split(",").filter { it.isNotBlank() }.toSet())
+    }
+    LaunchedEffect(tenantId, notificationsAttempt, catalogRevision) {
+        notificationsFailed = false
+        try {
+            notificationRows = withContext(Dispatchers.IO) { loadNotifications(tenantId).rows() }
+        } catch (_: java.io.IOException) {
+            notificationsFailed = true
+        } catch (_: org.json.JSONException) {
+            notificationsFailed = true
+        }
+    }
+    fun notificationKey(row: JSONObject): String =
+        row.optString("id").ifBlank { row.optString("title") + "|" + row.optString("created_at") }
+    fun markNotificationsSeen(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        seenNotifications = seenNotifications + keys
+        notificationPrefs.edit().putString("$tenantId:seen", seenNotifications.joinToString(",")).apply()
+    }
+    val unreadNotifications = notificationRows?.count { notificationKey(it) !in seenNotifications } ?: 0
+    val settingsPrefs = remember(tenantId) { context.getSharedPreferences("xirmo-settings", android.content.Context.MODE_PRIVATE) }
+    var bigText by remember(tenantId) { mutableStateOf(settingsPrefs.getBoolean("$tenantId:big_text", false)) }
     var purchaseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var purchaseFromPopular by rememberSaveable { mutableStateOf(false) }
     var offlinePurchaseId by remember { mutableStateOf<String?>(null) }
     val provider = providers.firstOrNull { it.optString("id") == providerId }
     val providerName = provider?.optString("provider_name").orEmpty()
@@ -214,9 +258,9 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
     val category = categories.firstOrNull { it.optString("id") == categoryId }
     val showPackages = category != null || (provider != null && categories.isEmpty())
-    val packages = remember(catalog, providerId, categoryId, category) {
-        visiblePackages(providerId.orEmpty())
-            .filter { category == null || it.optString("category_id") == categoryId }
+    val allProviderPackages = remember(catalog, providerId) { visiblePackages(providerId.orEmpty()) }
+    val packages = remember(allProviderPackages, categoryId, category) {
+        allProviderPackages.filter { category == null || it.optString("category_id") == categoryId }
     }
     var featuredId by rememberSaveable { mutableStateOf<String?>(null) }
     val featuredPackage = remember(catalog, providerId, featuredId) {
@@ -233,11 +277,36 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             categoryId = null; purchaseId = null; offlinePurchaseId = null; featuredId = null
         }
     }
-    val purchase = if (offline) null else packages.firstOrNull { it.optString("id") == purchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 }
-    val offlinePurchase = if (offline) packages.firstOrNull { it.optString("id") == offlinePurchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 } else null
+    val purchase = if (offline) null else allProviderPackages.firstOrNull { it.optString("id") == purchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 }
+    val offlinePurchase = if (offline) allProviderPackages.firstOrNull { it.optString("id") == offlinePurchaseId && !it.optBoolean("is_discovery_root") && (it.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 } else null
     LaunchedEffect(catalog, purchaseId, offlinePurchaseId) {
         if (purchaseId != null && purchase == null) purchaseId = null
         if (offlinePurchaseId != null && offlinePurchase == null) offlinePurchaseId = null
+    }
+    fun closePurchase() {
+        purchaseId = null
+        if (purchaseFromPopular) {
+            purchaseFromPopular = false
+            featuredId = null
+            categoryId = null
+            selectProvider(null)
+        }
+    }
+    // Xirmo design: a popular package opens the payment page directly.
+    fun quickPay(entry: JSONObject) {
+        if (!online) return
+        val entryProviderId = entry.optString("provider_id")
+        val packId = entry.optString("package_id").ifBlank { entry.optString("id") }
+        val pack = visiblePackages(entryProviderId).firstOrNull { it.optString("id") == packId } ?: return
+        val price = pack.optString("selling_price").toBigDecimalOrNull()
+        if (pack.optBoolean("is_discovery_root") || price == null || price.signum() <= 0) return
+        offline = false
+        offlinePurchaseId = null
+        featuredId = packId
+        categoryId = pack.optString("category_id").takeUnless { it.isBlank() || it == "null" }
+        purchaseFromPopular = true
+        selectProvider(entryProviderId)
+        purchaseId = packId
     }
     fun choosePackage(pack: JSONObject) {
         // Legacy cached packages must still have a valid fixed price.
@@ -248,6 +317,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             offlinePurchaseId = pack.getString("id")
         } else {
             offlinePurchaseId = null
+            purchaseFromPopular = false
             purchaseId = pack.getString("id")
         }
     }
@@ -255,7 +325,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     fun back() {
         when {
             offlinePurchaseId != null -> offlinePurchaseId = null
-            purchaseId != null -> purchaseId = null
+            purchaseId != null -> closePurchase()
             offlineSetup -> offlineSetup = false
             tab != 0 -> tab = 0
             categoryId != null -> { featuredId = null; categoryId = null }
@@ -310,8 +380,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         selectProvider(id)
         offlineSetup = false
     }
-    LaunchedEffect(offlineEnabled, aiEnabled) {
-        if (!aiEnabled) assistant = false
+    LaunchedEffect(offlineEnabled) {
         if (!offlineEnabled && (offline || offlineSetup)) {
             selectTab(0)
             context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
@@ -327,11 +396,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         return
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
-    if (home && assistant && aiEnabled) AssistantBox(tenant, online, primary, ::openSupport) { assistant=false }
-    LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
-    BackHandler(home && support) { support=false }
     val grid = showPackages && purchase == null && tab == 0
-    val titleTint = headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
     if (offlinePurchase != null && offlineEnabled) {
@@ -339,48 +404,73 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             OfflinePurchaseDialog(catalog, offlinePurchase, providerId.orEmpty(), brand, usesShillings) { offlinePurchaseId = null }
         }
     }
-    Column(Modifier.fillMaxSize().background(if (purchase != null) Color(0xFFEFEFEF) else Color(0xFFFAF9FB))) {
+    Column(Modifier.fillMaxSize().background(Color(0xFFF4F7F6))) {
+        // Xirmo design: white header for every tenant; tenant colour is the accent.
         Row(
-            Modifier.fillMaxWidth().background(primary)
-                .heightIn(min = if (showPackages) 76.dp else 56.dp).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().background(Color.White)
+                .border(0.dp, Color.Transparent)
+                .heightIn(min = 64.dp).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (providerId != null || offline || offlineSetup || tab != 0) {
-                TextButton(onClick = { back() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) {
-                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = titleTint)
+            if (home) {
+                IconButton(onClick = { profileSheet = true },
+                    modifier = Modifier.size(42.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                    Icon(Icons.Outlined.Person, "Akoonkayga", tint = primary, modifier = Modifier.size(24.dp))
+                }
+            } else {
+                IconButton(onClick = { back() },
+                    modifier = Modifier.size(42.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = Color(0xFF122922), modifier = Modifier.size(24.dp))
                 }
             }
-            Column(Modifier.weight(1f), horizontalAlignment = if (tab == 3 || providerId == null) Alignment.Start else Alignment.CenterHorizontally) {
-                Text(
-                    when {
-                        purchase != null -> "Dooro habka lacag bixinta"
-                        tab == 1 -> "Dhaq dhaqaaqaaga"
-                        tab == 2 -> "Notifications"
-                        tab == 3 -> "+252$signedInPhone"
-                        showPackages -> category?.optString("category_name") ?: providerName
-                        provider != null -> "$name - $providerName"
-                        offline || offlineSetup -> "Offline Mode"
-                        else -> name
-                    },
-                    color = titleTint,
-                    fontSize = if (tab in 1..3) 18.sp else if (providerId == null) 20.sp else 16.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (tab in 1..3) FontWeight.Medium else FontWeight.ExtraBold
-                )
-                if (tab == 3) Text("Verified Account", color = headerContent.copy(alpha = .70f), fontSize = 14.sp)
-                if (showPackages && category != null) Text(providerName, color = titleTint.copy(alpha = .8f), fontSize = 14.sp)
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (home || tab in 1..3) StorefrontImage(tenant.optString("logo_url"), Modifier.size(31.dp).clip(RoundedCornerShape(7.dp)),
+                        fallback = "tenant-login-logo.png", crop = true)
+                    Text(
+                        when {
+                            purchase != null -> "Lacag bixinta"
+                            tab in 1..3 -> name
+                            showPackages -> category?.optString("category_name")?.takeIf { it.isNotBlank() } ?: providerName
+                            provider != null -> providerName
+                            offline || offlineSetup -> "Offline Mode"
+                            else -> name
+                        },
+                        color = Color(0xFF122922), fontSize = 17.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold
+                    )
+                }
+                val subtitle = when {
+                    purchase != null -> providerName
+                    showPackages && category != null -> providerName
+                    provider != null && tab == 0 -> name
+                    else -> ""
+                }
+                if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFF62766E), fontSize = 12.sp, maxLines = 1)
             }
-            if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp)) 
-                if (home) {
-                    HelpButton(tenant,primary,::openSupport,false,{},callOnly=true)
-                    if (aiEnabled) {
-                        Spacer(Modifier.width(10.dp))
-                        IconButton(onClick = { assistant=true },modifier=Modifier.size(40.dp).background(Color.White.copy(.16f),CircleShape)) {
-                            Icon(androidx.compose.material.icons.Icons.Outlined.SmartToy,"Kaaliyaha AI",tint=Color.White)
-                        }
+            if (purchase == null) {
+                IconButton(onClick = { supportSheet = true },
+                    modifier = Modifier.size(42.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                    Icon(Icons.Outlined.SupportAgent, "Taageero", tint = primary, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Box {
+                    IconButton(onClick = { selectTab(2) },
+                        modifier = Modifier.size(42.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                        Icon(Icons.Outlined.Notifications, "Ogeysiis", tint = primary, modifier = Modifier.size(24.dp))
+                    }
+                    if (unreadNotifications > 0) Box(
+                        Modifier.align(Alignment.TopEnd).size(20.dp).background(Color(0xFFB91C1C), CircleShape)
+                            .border(2.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (unreadNotifications > 9) "9+" else unreadNotifications.toString(),
+                            color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            } else Spacer(Modifier.width(42.dp))
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE8EEEB)))
         Box(Modifier.weight(1f).fillMaxWidth()) {
         screenStates.SaveableStateProvider(screenKey) {
             val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -393,21 +483,29 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(if (grid) 0.dp else 16.dp).let { if (home) PaddingValues(start=16.dp,end=16.dp,top=16.dp,bottom=90.dp) else it },
+                contentPadding = PaddingValues(if (grid) 0.dp else 16.dp).let { if (home) PaddingValues(start=16.dp,end=16.dp,top=14.dp,bottom=24.dp) else it },
                 verticalArrangement = Arrangement.spacedBy(if (grid) 10.dp else 16.dp)
             ) {
                 if (purchase != null) {
-                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, false, signedInPhone, usesShillings) { purchaseId = null } } }
+                    item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, false, signedInPhone, usesShillings) { closePurchase() } } }
                 } else if (tab == 2) {
-                    item { NotificationsPage(tenant.getString("id"), primary, loadNotifications, catalogRevision) }
+                    item { NotificationsPage(notificationRows, notificationsFailed, primary, seenNotifications, ::notificationKey, { markNotificationsSeen(it) }, { notificationsAttempt++ }, bigText) }
                 } else if (tab == 3) {
-                    item { TenantProfile(tenant, primary, ::openSupport) }
+                    item { TenantSettings(tenant, primary, signedInPhone, ::openSupport, bigText) { value -> bigText = value; settingsPrefs.edit().putBoolean("$tenantId:big_text", value).apply() } }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (!showPackages) {
-                    item { StorefrontBanners(catalog, primary) }
+                    if (provider == null) item { StorefrontBanners(catalog, primary) }
                     item {
-                        Text(if (provider == null) "Dooro shirkada aa rabtid" else "Dooro Nooca Internet-ka", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (provider == null) "Dooro shirkadda" else providerName,
+                                Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color(0xFF122922))
+                            if (provider != null) TextButton(onClick = { back() }) {
+                                Icon(Icons.Outlined.ArrowBack, null, Modifier.size(17.dp), tint = primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Shirkadaha", color = primary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                     val labels = if (provider == null) providers else categories
                     val count = labels.size + if (provider == null && !offline && offlineEnabled) 1 else 0
@@ -420,12 +518,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                     Spacer(Modifier.weight(1f))
                                 } else {
                                     val label = item?.optString(if (provider == null) "provider_name" else "category_name") ?: "Offline Mode"
-                                    val shape = RoundedCornerShape(if (provider == null) 16.dp else 8.dp)
+                                    val shape = RoundedCornerShape(19.dp)
                                     val color = if (provider == null) providerColor(label, border = true) else brand
                                     Column(
-                                        Modifier.weight(1f).offlineEffect(home && !online && item != null, home && !online && item == null).height(if (provider == null) 100.dp else 112.dp)
-                                            .clip(shape).background(if (item == null) primary else Color.White)
-                                            .border(if (provider == null) 2.dp else 1.dp, if (item == null) primary else color, shape)
+                                        Modifier.weight(1f).offlineEffect(home && !online && item != null, home && !online && item == null).height(if (provider == null) 106.dp else 112.dp)
+                                            .shadow(2.dp, shape)
+                                            .clip(shape).background(if (item == null) Color(0xFFEFFAF4) else Color.White)
+                                            .border(1.dp, if (item == null) Color(0xFFCEEBDC) else Color(0xFFE4EBE7), shape)
                                             .clickable(enabled = !home || online || item == null) {
                                                 when {
                                                     item == null -> openSavedOffline()
@@ -436,15 +535,10 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         verticalArrangement = Arrangement.Center,
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (item == null) Box(
-                                            Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .30f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Outlined.WifiOff, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                                        }
+                                        if (item == null) Icon(Icons.Outlined.WifiOff, null, tint = Color(0xFF00683A), modifier = Modifier.size(28.dp))
                                         else StorefrontImage(
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
-                                            Modifier.size(if (provider == null) 56.dp else 48.dp),
+                                            Modifier.size(if (provider == null) 64.dp else 48.dp, if (provider == null) 48.dp else 48.dp),
                                             if (provider == null) providerLogo(label) else null,
                                             bundledPath = if (provider != null) bundledCategoryPath(catalog, item) else null,
                                             networkAvailable = online,
@@ -459,8 +553,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth().basicMarquee() else Modifier,
-                                            fontSize = if (provider == null) 12.sp else 11.sp, fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center, color = if (item == null) Color.White else Color(0xFF16131C), maxLines = if (provider != null) 1 else 2)
+                                            fontSize = if (provider == null) 13.sp else 11.sp, fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center, color = if (item == null) Color(0xFF00683A) else Color(0xFF19362B), maxLines = if (provider != null) 1 else 2)
                                     }
                                 }
                             }
@@ -483,7 +577,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.TrendingUp, null, tint = primary, modifier = Modifier.size(20.dp))
-                                Text(if (useAvailablePackages) "Xirmooyinka la heli karo" else "Xirmooyinka ugu Caansan", fontWeight = FontWeight.Bold)
+                                Text(if (useAvailablePackages) "Xirmooyinka la heli karo" else "Xirmooyinka caanka ah", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF122922))
                             }
                             Spacer(Modifier.height(12.dp))
                             Column(Modifier.offlineEffect(!online,false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -494,12 +588,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                     }
                                 }
                                 popular.forEach { featured ->
-                                    PopularPackageRow(featured, providers, primary, usesShillings) {
-                                    if (!online) return@PopularPackageRow
-                                        featuredId = featured.optString("package_id")
-                                        categoryId = null
-                                        selectProvider(featured.optString("provider_id"))
-                                    }
+                                    PopularPackageRow(featured, providers, primary, usesShillings) { quickPay(featured) }
                                 }
                             }
                         }
@@ -519,7 +608,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     pair.forEach { pack ->
-                                        Box(Modifier.weight(1f)) { TenantOffer(pack, primary, usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
+                                        Box(Modifier.weight(1f)) { TenantOffer(pack, brand, providerName, provider?.optString("provider_logo").orEmpty(), usesShillings, rewardPoints = rewardPoints(pack), featured = pack.optString("id") == featuredId) { choosePackage(pack) } }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -539,9 +628,6 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 }
             }
         } 
-            if (home) Box(Modifier.align(Alignment.BottomEnd).zIndex(10f).padding(16.dp)) {
-                HelpButton(tenant,primary,::openSupport,support,{support=!support})
-            }
         }
         if (offline && tab == 0 && provider != null && category == null && purchase == null) {
             val editShape = RoundedCornerShape(12.dp)
@@ -558,7 +644,17 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 Text("Badal Lambarka", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, unreadNotifications, ::selectTab)
+        if (profileSheet) ProfileSheet(tenant, primary, signedInPhone, unreadNotifications,
+            onClose = { profileSheet = false },
+            onOrders = { profileSheet = false; selectTab(1) },
+            onNotifications = { profileSheet = false; selectTab(2) },
+            onSettings = { profileSheet = false; selectTab(3) },
+            onSupport = { profileSheet = false; supportSheet = true })
+        if (supportSheet) SupportSheet(tenant, primary, onClose = { supportSheet = false }) { whatsapp ->
+            supportSheet = false
+            openSupport(whatsapp)
+        }
     }
 }
 
@@ -566,49 +662,156 @@ private data class StorefrontTab(val label: String, val icon: ImageVector, val s
 
 private val StorefrontTabs = listOf(
     StorefrontTab("Hoyga", Icons.Outlined.Home, Icons.Filled.Home),
-    StorefrontTab("Dalabyada", Icons.Outlined.History, Icons.Filled.History),
+    StorefrontTab("Dalabyada", Icons.Outlined.ReceiptLong, Icons.Filled.History),
     StorefrontTab("Ogeysiis", Icons.Outlined.Notifications, Icons.Filled.Notifications),
-    StorefrontTab("Profile", Icons.Outlined.Person, Icons.Filled.Person)
+    StorefrontTab("Dejinta", Icons.Outlined.Settings, Icons.Filled.Settings)
 )
 
 private fun packageLabel(value: String): String =
     value.trim().takeUnless { it.equals("null", true) || it.matches(Regex("""(?i)0\s*(sms|mins?|minutes?)""")) }.orEmpty()
 
 private fun tenantBarContentColor(primary: Color): Color =
-    if (primary.luminance() > .76f) Color.Black else Color.White
+    if (primary.luminance() > .76f) Color(0xFF122922) else Color.White
+
+// Provider brand gradient pairs from the Xirmo prototype; other providers fall
+// back to their existing provider colour darkened toward the tenant accent.
+private fun providerGradient(name: String, fallback: Color): Pair<Color, Color> = when (name.trim().lowercase(Locale.ROOT)) {
+    "hormuud" -> Color(0xFF006442) to Color(0xFF079953)
+    "somnet" -> Color(0xFF084C98) to Color(0xFF1674C4)
+    "somtel" -> Color(0xFFFFC208) to Color(0xFFFFDE55)
+    "amtel" -> Color(0xFFA8172B) to Color(0xFFDA3234)
+    "somlink" -> Color(0xFF522580) to Color(0xFF8843B8)
+    else -> fallback to providerColor(name)
+}
 
 @Composable
-private fun StorefrontNavigation(tab: Int, primary: Color, onSelect: (Int) -> Unit) {
-    val onBackground = tenantBarContentColor(primary)
-    val capsule = onBackground
-    val selectedIconTint = tenantBarContentColor(capsule)
-    val inactiveTint = onBackground
-    val selectedLabelTint = onBackground
-    val bar = Modifier.background(primary)
-    Row(Modifier.fillMaxWidth().then(bar).selectableGroup()
-        .padding(horizontal = 6.dp, vertical = 6.dp)) {
-        StorefrontTabs.forEachIndexed { index, item ->
-            val active = tab == index
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
-                    .padding(vertical = 3.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Box(
-                    Modifier.size(56.dp, 32.dp).background(if (active) capsule else Color.Transparent,
-                        RoundedCornerShape(50)),
-                    contentAlignment = Alignment.Center
+private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: Int, onSelect: (Int) -> Unit) {
+    val ink = tenantBarContentColor(primary)
+    Box(Modifier.fillMaxWidth().background(Color(0xFFF4F7F6)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(25.dp)).clip(RoundedCornerShape(25.dp))
+                .background(Color.White).border(1.dp, Color(0xFFE8EFEC), RoundedCornerShape(25.dp))
+                .selectableGroup().padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            StorefrontTabs.forEachIndexed { index, item ->
+                val active = tab == index
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(19.dp))
+                        .background(if (active) primary else Color.Transparent)
+                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
+                        .heightIn(min = 57.dp).padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(if (active) item.selectedIcon else item.icon, contentDescription = null,
-                        tint = if (active) selectedIconTint else inactiveTint, modifier = Modifier.size(23.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(if (active) item.selectedIcon else item.icon, contentDescription = null,
+                            tint = if (active) ink else Color(0xFF50665E), modifier = Modifier.size(25.dp))
+                        if (index == 2 && unreadNotifications > 0) Box(
+                            Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)
+                                .size(18.dp).background(Color(0xFFB91C1C), CircleShape)
+                                .border(2.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (unreadNotifications > 9) "9+" else unreadNotifications.toString(),
+                                color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(item.label, color = if (active) ink else Color(0xFF50665E),
+                        fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
                 }
-                Text(item.label, color = if (active) selectedLabelTint else inactiveTint,
-                    fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
         }
+    }
+}
+
+@Composable
+private fun SheetRoute(icon: ImageVector, title: String, subtitle: String, primary: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+            .border(1.dp, Color(0xFFE4EBE7), RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(primary.copy(alpha = .10f)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = primary, modifier = Modifier.size(23.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, color = Color(0xFF122922))
+            if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun XirmoSheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(14.dp), contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxHeight * .92f),
+                shape = RoundedCornerShape(26.dp), color = Color(0xFFF4F7F6)
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+                        IconButton(onClick = onClose, modifier = Modifier.size(38.dp).background(Color.White, CircleShape)) {
+                            Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF122922))
+                        }
+                    }
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileSheet(tenant: JSONObject, primary: Color, signedInPhone: String, unreadNotifications: Int,
+    onClose: () -> Unit, onOrders: () -> Unit, onNotifications: () -> Unit, onSettings: () -> Unit, onSupport: () -> Unit) {
+    XirmoSheet("Akoonkayga", onClose) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF073E30), primary))).padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(50.dp).clip(CircleShape).background(Color.White.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Person, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(tenant.optString("name"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(if (signedInPhone.isNotBlank()) "+252 $signedInPhone" else "Macmiilka ${tenant.optString("name")}",
+                    color = Color.White.copy(alpha = .82f), fontSize = 13.sp)
+            }
+        }
+        SheetRoute(Icons.Outlined.ReceiptLong, "Dalabyadayda", "Eeg rasiidyada", primary, onOrders)
+        SheetRoute(Icons.Outlined.Notifications, "Ogeysiisyada",
+            if (unreadNotifications > 0) "$unreadNotifications aan la akhrin" else "Dhammaan waad akhriday", primary, onNotifications)
+        SheetRoute(Icons.Outlined.Settings, "Dejinta", "Ogeysiisyada iyo muuqaalka", primary, onSettings)
+        SheetRoute(Icons.Outlined.SupportAgent, "Taageero", "La xiriir maamulka", primary, onSupport)
+    }
+}
+
+@Composable
+private fun SupportSheet(tenant: JSONObject, primary: Color, onClose: () -> Unit, openSupport: (Boolean) -> Unit) {
+    XirmoSheet("Taageero", onClose) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF073E30), primary))).padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(50.dp).clip(CircleShape).background(Color.White.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.SupportAgent, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(tenant.optString("name"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Dooro sida aad rabto inaad nala soo xiriirto.", color = Color.White.copy(alpha = .82f), fontSize = 13.sp)
+            }
+        }
+        SheetRoute(Icons.Outlined.Call, "Wac maamulka", "Wicitaan toos ah", primary) { openSupport(false) }
+        SheetRoute(Icons.Outlined.ChatBubbleOutline, "WhatsApp", "Farriin WhatsApp ah", primary) { openSupport(true) }
     }
 }
 
@@ -653,7 +856,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                     val displayPrice = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                         else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
                     Text("Ma hubtaa inaad $displayPrice ka dirtid $sender?",
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFDC2626)).padding(12.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFFDC2626)).padding(12.dp),
                         color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     if (error != null) TenantNotice(error, Color(0xFFB91C1C))
                     if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
@@ -693,6 +896,15 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
             }
         }
     }
+}
+
+private fun paymentTone(name: String, fallback: Color): Color = when {
+    name.contains("EVC", ignoreCase = true) || name.contains("Hormuud", ignoreCase = true) -> Color(0xFF008B50)
+    name.contains("Jeeb", ignoreCase = true) || name.contains("Somnet", ignoreCase = true) -> Color(0xFF1468CF)
+    name.contains("eDahab", ignoreCase = true) || name.contains("Somtel", ignoreCase = true) -> Color(0xFFD9A400)
+    name.contains("Zaad", ignoreCase = true) -> Color(0xFF008B50)
+    name.contains("Waafi", ignoreCase = true) -> Color(0xFF1468CF)
+    else -> fallback
 }
 
 @Composable
@@ -740,33 +952,65 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         methods.firstOrNull { it.optString("id") == methodId }
     }
     if (!offline) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Xirmo bill header: carrier, big price, package details.
+        val billProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }
+        val billAmount = pack.optDouble("selling_price")
+        val billPrice = if (usesShillings) String.format(Locale.US, "Sh%,.0f", billAmount)
+            else String.format(Locale.US, if (billAmount > 0 && billAmount < .10) "$%.4f" else "$%.2f", billAmount).trimEnd('0').trimEnd('.')
+        Surface(shape = RoundedCornerShape(26.dp), color = Color.White,
+            border = BorderStroke(1.dp, Color(0xFFE4EBE7)), shadowElevation = 2.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StorefrontImage(billProvider?.optString("provider_logo").orEmpty(), Modifier.size(34.dp),
+                        providerLogo(billProvider?.optString("provider_name").orEmpty()))
+                    Text(billProvider?.optString("provider_name").orEmpty(), fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold, color = Color(0xFF122922))
+                }
+                Text(billPrice, fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+                Text(pack.optString("package_name"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF122922), textAlign = TextAlign.Center)
+                val billDetails = listOf(pack.optString("data_amount"), pack.optString("validity_days"),
+                    packageLabel(pack.optString("connection_type_label")))
+                    .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
+                if (billDetails.isNotBlank()) Text(billDetails, fontSize = 13.sp, color = Color(0xFF62766E), textAlign = TextAlign.Center)
+            }
+        }
+        Text("Dooro habka lacag bixinta", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
         if (loading && methods.isEmpty()) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
         if (failed) TenantFeedback(Icons.Outlined.WifiOff, "Hababka lacag-bixinta lama helin", "Hubi internet-kaaga oo mar kale isku day.", brand, "Dib u isku day") { retry++ }
         if (!failed) methods.forEach { method ->
             val id = method.optString("id")
             val name = method.optString("provider_name")
-            val shape = RoundedCornerShape(16.dp)
+            val tone = paymentTone(name, brand)
+            val picked = id == methodId
+            val shape = RoundedCornerShape(17.dp)
             Row(
-                Modifier.fillMaxWidth().clip(shape).background(Color.White)
-                    .border(if (id == methodId) 2.dp else 1.dp, if (id == methodId) Color(0xFF2563EB) else Color(0xFFE5E7EB), shape)
-                    .clickable(enabled = !offline || !method.optBoolean("is_waafipay")) { message = ""; methodId = id }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().clip(shape).background(if (picked) Color(0xFFECFAF3) else Color.White)
+                    .border(if (picked) 2.dp else 1.dp, if (picked) Color(0xFF018657) else Color(0xFFE2EAE7), shape)
+                    .clickable { message = ""; methodId = id }.padding(horizontal = 15.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                StorefrontImage(method.optString("provider_logo"), Modifier.size(64.dp, 48.dp), paymentLogo(name))
-                Text(name, Modifier.weight(1f).padding(horizontal = 16.dp), fontWeight = FontWeight.SemiBold)
-                Box(Modifier.size(28.dp).background(if (id == methodId) Color(0xFF2563EB) else Color.Transparent, CircleShape).border(2.dp, if (id == methodId) Color(0xFF2563EB) else Color(0xFF9CA3AF), CircleShape), contentAlignment = Alignment.Center) {
-                    if (id == methodId) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(tone.copy(alpha = .14f)).padding(5.dp),
+                    contentAlignment = Alignment.Center) {
+                    StorefrontImage(method.optString("provider_logo"), Modifier.fillMaxSize(), paymentLogo(name),
+                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone)
+                }
+                Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Color(0xFF122922))
+                Box(Modifier.size(26.dp).background(if (picked) Color(0xFF018657) else Color.Transparent, CircleShape)
+                    .border(2.dp, if (picked) Color(0xFF018657) else Color(0xFFB9CFC6), CircleShape), contentAlignment = Alignment.Center) {
+                    if (picked) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
                 }
             }
         }
         if (!loading && !failed && methods.isEmpty()) TenantFeedback(Icons.Outlined.Smartphone, "Hab lacag-bixin lama heli karo", "Weli tenant-kan hab lacag-bixin oo shidan ma leh.", brand, "Ku laabo xirmooyinka", onClose)
         if (message.isNotBlank()) TenantNotice(message, brand)
         if (methods.isNotEmpty()) {
-            val amount = pack.optDouble("selling_price")
-            val price = if (usesShillings) String.format(Locale.US, "Sh%,.0f", amount) else String.format(Locale.US, "$%.2f", amount)
-            Button(onClick = { dialogOpen = true }, enabled = selected != null, modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White)) {
-                Text("Bixi Hadda $price", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Button(onClick = { dialogOpen = true }, enabled = selected != null, modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+                Text("Bixi Hadda $billPrice", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
     }
@@ -859,18 +1103,49 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 val maxDialogHeight = if (review) maxHeight * .9f else maxHeight
                 Surface(
                     modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
-                    shape = RoundedCornerShape(16.dp), color = Color.White
+                    shape = RoundedCornerShape(26.dp), color = Color.White
                 ) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = if (review) 24.dp else 21.dp, vertical = if (review || maxDialogHeight >= 380.dp) 24.dp else 12.dp),
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = if (review || maxDialogHeight >= 380.dp) 24.dp else 12.dp),
                         verticalArrangement = Arrangement.spacedBy(if (review) 16.dp else if (maxDialogHeight < 380.dp) 12.dp else 20.dp)) {
-                        Text(if (review) "XAQIIJIN IIBSI" else selected.optString("provider_name"),
-                            Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-                            fontWeight = if (review) FontWeight.Bold else FontWeight.SemiBold,
-                            fontSize = if (review) 20.sp else 16.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp))
+                                .background(paymentTone(selected.optString("provider_name"), brand).copy(alpha = .14f)).padding(5.dp),
+                                contentAlignment = Alignment.Center) {
+                                if (review) Icon(Icons.Outlined.ReceiptLong, null, tint = Color(0xFF006C4B), modifier = Modifier.size(26.dp))
+                                else StorefrontImage(selected.optString("provider_logo"), Modifier.fillMaxSize(),
+                                    paymentLogo(selected.optString("provider_name")),
+                                    emptyIcon = Icons.Outlined.Smartphone,
+                                    iconTint = paymentTone(selected.optString("provider_name"), brand))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(if (review) "Xaqiiji dalabka" else selected.optString("provider_name"),
+                                    fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color(0xFF122922))
+                                Text(if (review) "Hubi labada lambar iyo qiimaha xirmada." else "Geli labada lambar",
+                                    fontSize = 13.sp, color = Color(0xFF62766E))
+                            }
+                            IconButton(onClick = { if (!busy) { message = ""; if (offline) onClose() else dialogOpen = false } },
+                                modifier = Modifier.size(38.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                                Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF122922))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Color(0xFFF4F7F6)).padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(listOf(selectedNetwork.orEmpty(), pack.optString("package_name")).filter { it.isNotBlank() }.joinToString(" · "),
+                                    fontWeight = FontWeight.SemiBold, color = Color(0xFF122922))
+                                val orderDetails = listOf(pack.optString("data_amount"), pack.optString("validity_days"))
+                                    .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
+                                if (orderDetails.isNotBlank()) Text(orderDetails, fontSize = 12.sp, color = Color(0xFF62766E))
+                            }
+                            val orderAmount = pack.optDouble("selling_price")
+                            Text(if (usesShillings) String.format(Locale.US, "Sh%,.0f", orderAmount)
+                                else String.format(Locale.US, if (orderAmount > 0 && orderAmount < .10) "$%.4f" else "$%.2f", orderAmount).trimEnd('0').trimEnd('.'),
+                                fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF122922))
+                        }
                         if (review) {
-                            PackageCard(pack, brand, usesShillings, checkoutSummary = true)
-                            CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand, payment = selected)
-                            CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
+                            CheckoutNumber("Habka bixinta · laga jarayo", sender, brand, payment = selected)
+                            CheckoutNumber("Loo dirayo", receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
                             val amount = pack.optDouble("selling_price")
                             val price = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                                 else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
@@ -890,14 +1165,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 }) { Text("Copy") }
                             }
                         } else {
-                            CheckoutPhoneField("Gali Lambarka aad lacagta ka direyso", sender, senderPrefix.padEnd(9, 'X'),
+                            CheckoutPhoneField("Lambarka lacagta laga jarayo", sender, senderPrefix.padEnd(9, 'X'),
                                 { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
                                 KeyboardActions(onNext = { receiverFocus.requestFocus() }), primary = themeColor(tenant.optString("primary_color"), brand))
                             if (sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
                                 Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                             val receiverExample = if (isAdsl) "1XXXXXX" else if (enforceReceiverRoutes) allowedReceiverPrefixes.firstOrNull().orEmpty().padEnd(9,'X') else "XXXXXXXXX"
-                            CheckoutPhoneField(if (isAdsl) "Gali Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Gali Lambarka xirmada lagu shubaayo",
+                            CheckoutPhoneField(if (isAdsl) "Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Lambarka xirmada loo dirayo",
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus), primary = themeColor(tenant.optString("primary_color"), brand))
@@ -906,19 +1181,26 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             } else if (wrongNetwork) {
                                 Text("Fadlan geli lambar ku bilaabma " + allowedReceiverPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
-                        } 
+                            if (!isAdsl) TextButton(onClick = { if (sender.length == 9) receiver = sender },
+                                enabled = sender.length == 9, modifier = Modifier.align(Alignment.Start)) {
+                                Text("Isla lambarka isticmaal", color = Color(0xFF006C4B), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                         if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
                         Row(Modifier.fillMaxWidth().padding(top = if (review) 8.dp else 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (review) 12.dp else 8.dp)) {
-                            val shape = RoundedCornerShape(if (review) 6.dp else 9.dp)
-                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp)) {
-                                Text(if (review) "MAYA" else "Cancel", fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
+                            val shape = RoundedCornerShape(14.dp)
+                            OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(52.dp)) {
+                                Text(if (review) "Wax ka beddel" else "Cancel", fontWeight = FontWeight.SemiBold)
                             }
-                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(if (review) 42.dp else 46.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = if (review) Color(0xFF16A34A) else Color(0xFF2563EB),
-                                    disabledContainerColor = themeColor(tenant.optString("primary_color"), brand), disabledContentColor = Color.White, contentColor = Color.White)) {
-                                Text(if (busy) "Sug…" else if (review) "HAA IIBSO" else "Pay Now",
-                                    fontWeight = if (review) FontWeight.Bold else FontWeight.Medium)
+                            Button(onClick = proceed, enabled = canContinue && !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1.4f).height(52.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B),
+                                    disabledContainerColor = Color(0xFF9DB8AD), disabledContentColor = Color.White, contentColor = Color.White)) {
+                                val confirmAmount = pack.optDouble("selling_price")
+                                val confirmPrice = if (usesShillings) String.format(Locale.US, "Sh%,.0f", confirmAmount)
+                                    else String.format(Locale.US, if (confirmAmount > 0 && confirmAmount < .10) "$%.4f" else "$%.2f", confirmAmount).trimEnd('0').trimEnd('.')
+                                Text(if (busy) "Sug…" else if (review) "Xaqiiji oo bixi $confirmPrice" else "Hubi dalabka",
+                                    fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -933,22 +1215,26 @@ private fun CheckoutPhoneField(label: String, phone: String, example: String, on
     imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier, primary: Color) {
     var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val shape = RoundedCornerShape(8.dp)
-            Row(Modifier.height(46.dp).clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
-                .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StorefrontImage("", Modifier.size(21.dp, 14.dp), fallback = "somalia-flag-hq.png")
-                Text("+252", fontSize = 14.sp)
-            }
-            androidx.compose.foundation.text.BasicTextField(phone, onChange, modifier = Modifier.weight(1f).then(modifier).onFocusChanged { focused = it.isFocused }
-                .heightIn(min = 48.dp).clip(shape).background(Color.White).border(if (focused) 2.dp else 1.dp, if (focused) primary else Color(0xFFE5E2E8), shape).padding(horizontal = 12.dp, vertical = 12.dp),
-                singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(primary), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Color(0xFF332A3F)),
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+        val shape = RoundedCornerShape(15.dp)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 55.dp).clip(shape).background(Color.White)
+                .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF008758) else Color(0xFFDFE8E4), shape)
+                .padding(horizontal = 15.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("+252", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+            Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFFDAE6E1)))
+            androidx.compose.foundation.text.BasicTextField(phone, onChange,
+                modifier = Modifier.weight(1f).then(modifier).onFocusChanged { focused = it.isFocused }
+                    .padding(vertical = 14.dp),
+                singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(primary),
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF122922)),
                 decorationBox = { field -> Box(contentAlignment = Alignment.CenterStart) {
-                    if (phone.isEmpty()) Text(example, fontSize = 13.sp, color = Color.Gray)
+                    if (phone.isEmpty()) Text(example, fontSize = 15.sp, color = Color(0xFF91A29E))
                     field()
                 } },
-keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
                 keyboardActions = actions)
         }
     }
@@ -957,7 +1243,7 @@ keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction =
 @Composable
 private fun CheckoutNumber(label: String, phone: String, primary: Color, payment: JSONObject? = null, receiverProvider: JSONObject? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = Color(0xFF625E6B), fontSize = 12.sp)
+        Text(label, color = Color(0xFF587068), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         val network = when (phone.take(2)) {
             "61", "77" -> "Hormuud"
             "62", "65" -> "Somtel"
@@ -967,8 +1253,8 @@ private fun CheckoutNumber(label: String, phone: String, primary: Color, payment
             "71" -> "Amtel"
             else -> ""
         }
-        val shape = RoundedCornerShape(8.dp)
-        Row(Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF4F2F6)).border(1.dp, Color(0xFFE5E7EB), shape)
+        val shape = RoundedCornerShape(15.dp)
+        Row(Modifier.fillMaxWidth().clip(shape).background(Color(0xFFF4F7F6)).border(1.dp, Color(0xFFDFE8E4), shape)
             .padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val paymentName = payment?.optString("provider_name").orEmpty()
             val providerName = receiverProvider?.optString("provider_name").orEmpty().ifBlank { network }
@@ -1067,7 +1353,7 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val modifier = Modifier.fillMaxWidth().aspectRatio(2.5f).clip(RoundedCornerShape(12.dp))
+        val modifier = Modifier.fillMaxWidth().aspectRatio(2.5f).clip(RoundedCornerShape(19.dp))
         val path = banner.optString("banner_image")
         if (video) key(path) {
             val view = remember(path) { android.widget.VideoView(context) }
@@ -1201,7 +1487,7 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
     // Match the tenant storefront RotatingBanner: fixed 2.5:1, max height 320dp, object-cover.
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val bannerHeight = (maxWidth / 2.5f).coerceAtMost(320.dp)
-        Box(Modifier.fillMaxWidth().height(bannerHeight).clip(RoundedCornerShape(12.dp))
+        Box(Modifier.fillMaxWidth().height(bannerHeight).clip(RoundedCornerShape(19.dp))
             .background(primary.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
             if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
@@ -1356,53 +1642,127 @@ internal fun TenantFeedback(icon: ImageVector, title: String, description: Strin
 }
 
 @Composable
-private fun NotificationsPage(tenantId: String, primary: Color, load: (String) -> org.json.JSONArray, revision: Int) {
-    var rows by remember(tenantId) { mutableStateOf<List<JSONObject>?>(null) }
-    var failed by remember(tenantId) { mutableStateOf(false) }
-    var attempt by remember(tenantId) { mutableIntStateOf(0) }
-    LaunchedEffect(tenantId, attempt, revision) {
-        failed = false
-        try {
-            rows = withContext(Dispatchers.IO) { load(tenantId).rows() }
-        } catch (_: java.io.IOException) {
-            failed = true
-        } catch (_: org.json.JSONException) {
-            failed = true
-        }
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        val notifications = rows
-        when {
-            failed -> TenantFeedback(Icons.Outlined.WifiOff, "Fariimaha lama soo qaadi karin", "Hubi internet-kaaga oo mar kale isku day.", primary, "Dib u isku day") { attempt++ }
-            notifications == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 48.dp).size(32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            notifications.isEmpty() -> Column(
-                Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                Icon(Icons.Outlined.Notifications, null, tint = muted, modifier = Modifier.size(64.dp))
-                Spacer(Modifier.height(16.dp))
-                Text("Weli fariin kuma jirto", fontSize = 18.sp, color = muted)
-                Spacer(Modifier.height(8.dp))
-                Text("Waxaad halkan ka arki doontaa fariimaha cusub", fontSize = 14.sp, color = muted, textAlign = TextAlign.Center)
+private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary: Color,
+    seen: Set<String>, keyOf: (JSONObject) -> String, onSeen: (Collection<String>) -> Unit,
+    onRetry: () -> Unit, bigText: Boolean) {
+    val scale = if (bigText) 1.18f else 1f
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val unread = rows?.count { keyOf(it) !in seen } ?: 0
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Ogeysiisyada", fontSize = (22 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+                Text(if (unread > 0) "$unread aan la akhrin" else "Dhammaan waad akhriday",
+                    fontSize = (13 * scale).sp, color = Color(0xFF62766E))
             }
-            else -> notifications.forEach { notification ->
-                Surface(shape = RoundedCornerShape(8.dp), color = Color.White, shadowElevation = 1.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E7EB))) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Outlined.Notifications, null, tint = primary, modifier = Modifier.padding(top = 4.dp).size(20.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(notification.optString("title"), fontWeight = FontWeight.Medium)
-                            Text(notification.optString("message"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(4.dp))
-                            Text(notificationDate(notification.optString("created_at")), fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { rows?.let { onSeen(it.map(keyOf)) } }, enabled = unread > 0) {
+                Icon(Icons.Outlined.DoneAll, null, Modifier.size(19.dp),
+                    tint = if (unread > 0) Color(0xFF006C4B) else Color(0xFF9DB8AD))
+                Spacer(Modifier.width(5.dp))
+                Text("Dhammaan akhri", color = if (unread > 0) Color(0xFF006C4B) else Color(0xFF9DB8AD),
+                    fontWeight = FontWeight.SemiBold, fontSize = (13 * scale).sp)
+            }
+        }
+        // The notifications table carries no type field, so the prototype's
+        // "Dalabyada" tab has no honest data behind it and is not shown.
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE4ECE8)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf("Dhammaan", "Aan la akhrin").forEachIndexed { index, label ->
+                val active = tab == index
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                        .background(if (active) Color.White else Color.Transparent)
+                        .clickable { tab = index }.padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold,
+                        color = if (active) Color(0xFF143C31) else Color(0xFF50665E))
+                }
+            }
+        }
+        when {
+            failed -> TenantFeedback(Icons.Outlined.WifiOff, "Fariimaha lama soo qaadi karin", "Hubi internet-kaaga oo mar kale isku day.", primary, "Dib u isku day", onRetry)
+            rows == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 48.dp).size(32.dp), color = primary)
+            else -> {
+                val visible = rows.filter { tab == 0 || keyOf(it) !in seen }
+                if (visible.isEmpty()) Column(
+                    Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Outlined.Notifications, null, tint = Color(0xFF62766E), modifier = Modifier.size(64.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(if (tab == 1) "Ma jiraan ogeysiisyo aan la akhrin." else "Weli fariin kuma jirto",
+                        fontSize = (17 * scale).sp, color = Color(0xFF62766E), textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Waxaad halkan ka arki doontaa fariimaha cusub", fontSize = (14 * scale).sp,
+                        color = Color(0xFF62766E), textAlign = TextAlign.Center)
+                }
+                var lastGroup = ""
+                visible.forEach { notification ->
+                    val group = notificationGroup(notification.optString("created_at"))
+                    if (group != lastGroup) {
+                        lastGroup = group
+                        Text(group, fontSize = (13 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF62766E),
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                    val isUnread = keyOf(notification) !in seen
+                    Surface(
+                        onClick = { onSeen(listOf(keyOf(notification))); detailKey = keyOf(notification) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isUnread) Color(0xFFEFFAF4) else Color.White, shadowElevation = 1.dp,
+                        border = BorderStroke(1.dp, if (isUnread) Color(0xFFCEEBDC) else Color(0xFFE4EBE7))
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(primary.copy(alpha = .10f)),
+                                contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.Notifications, null, tint = primary, modifier = Modifier.size(23.dp))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    if (isUnread) Box(Modifier.size(9.dp).background(Color(0xFF008748), CircleShape))
+                                    Text(notification.optString("title"), Modifier.weight(1f),
+                                        fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontSize = (15 * scale).sp, color = Color(0xFF122922))
+                                    Text(notificationTime(notification.optString("created_at")),
+                                        fontSize = (12 * scale).sp, color = Color(0xFF62766E))
+                                }
+                                Text(notification.optString("message"), fontSize = (14 * scale).sp,
+                                    lineHeight = (20 * scale).sp, color = Color(0xFF40554C))
+                            }
                         }
                     }
                 }
             }
         }
     }
+    val detail = rows?.firstOrNull { keyOf(it) == detailKey }
+    if (detail != null) XirmoSheet(detail.optString("title").ifBlank { "Ogeysiis" }, { detailKey = null }) {
+        Text(notificationDate(detail.optString("created_at")), fontSize = (13 * scale).sp, color = Color(0xFF62766E))
+        Text(detail.optString("message"), fontSize = (15 * scale).sp, lineHeight = (22 * scale).sp, color = Color(0xFF122922))
+        Button(onClick = { detailKey = null }, modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+            Text("Xir", fontWeight = FontWeight.Bold)
+        }
+    }
 }
+
+private fun notificationGroup(raw: String): String {
+    val day = raw.take(10)
+    val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+    val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        .format(java.util.Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000))
+    return when (day) {
+        today -> "Maanta"
+        yesterday -> "Shalay"
+        else -> day.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString("/") ?: day
+    }
+}
+
+private fun notificationTime(raw: String): String =
+    raw.replace('T', ' ').substringAfter(" ", "").take(5)
 
 private fun notificationDate(raw: String): String {
     val normalized = raw.replace(' ', 'T')
@@ -1424,25 +1784,31 @@ private fun openExternal(context: android.content.Context, intent: android.conte
 
 @Composable
 private fun HomeLink(icon: ImageVector, title: String, subtitle: String, trailing: String, primary: Color, tinted: Boolean = true, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (tinted) primary.copy(alpha = .10f) else Color.White)
-        .border(1.dp, primary.copy(alpha = .12f), shape).clickable(onClick = onClick).padding(14.dp),
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape).background(Color.White)
+        .border(1.dp, Color(0xFFE4EBE7), shape).clickable(onClick = onClick).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = primary)
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(primary.copy(alpha = .10f)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = primary, modifier = Modifier.size(24.dp))
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, color = if (tinted) primary else Color.Unspecified)
-            Text(subtitle, fontSize = 12.sp)
+            Text(title, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+            Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
         }
         Text(trailing, color = primary, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun TenantProfile(tenant: JSONObject, primary: Color, openSupport: (Boolean) -> Unit) {
+private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: String,
+    openSupport: (Boolean) -> Unit, bigText: Boolean, onBigTextChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val name = tenant.optString("name")
     val tenantId = tenant.getString("id")
+    val scale = if (bigText) 1.18f else 1f
     var error by remember { mutableStateOf(false) }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
     fun launch(intent: android.content.Intent) {
         try {
             context.startActivity(intent)
@@ -1458,14 +1824,53 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, openSupport: (Bool
         context.getSharedPreferences("storefront-phone", android.content.Context.MODE_PRIVATE)
             .edit().remove(tenantId).apply()
     }
-    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProfileOption("Chat on Whatsapp", Icons.Outlined.ChatBubbleOutline, primary) {
-            openSupport(true)
-        }
-        ProfileOption("Customer support call", Icons.Outlined.Call, primary) {
-            openSupport(false)
-        }
+    // Demo Dejinta toggles, persisted on this device. Qoraal weyn scales the
+    // Dejinta and Ogeysiisyada text; the notification toggles are stored
+    // preferences only and do not yet gate push delivery.
+    val prefs = remember(tenantId) { context.getSharedPreferences("xirmo-settings", android.content.Context.MODE_PRIVATE) }
+    var ordersPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_orders", true)) }
+    var offersPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_offers", true)) }
+    var soundPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_sound", false)) }
+    fun savePref(key: String, value: Boolean) { prefs.edit().putBoolean("$tenantId:$key", value).apply() }
 
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Dejinta", fontSize = (22 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+        // Identity: what the demo Dejinta was missing from Profile.
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+                .border(1.dp, Color(0xFFE4EBE7), RoundedCornerShape(18.dp)).padding(15.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            StorefrontImage(tenant.optString("logo_url"), Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)),
+                fallback = "tenant-login-logo.png", crop = true)
+            Column(Modifier.weight(1f)) {
+                Text(name, fontWeight = FontWeight.Bold, fontSize = (16 * scale).sp, color = Color(0xFF122922))
+                Text("Adeegga Xirmo", fontSize = (13 * scale).sp, color = Color(0xFF62766E))
+                if (signedInPhone.isNotBlank()) Row(
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text("+252 $signedInPhone", fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF122922))
+                    Icon(Icons.Outlined.VerifiedUser, "Verified Account", tint = Color(0xFF008748), modifier = Modifier.size(16.dp))
+                    Text("Verified Account", fontSize = (12 * scale).sp, color = Color(0xFF008748))
+                }
+            }
+        }
+        SettingsGroupTitle("Ogeysiisyada", scale)
+        SettingsToggle(Icons.Outlined.ReceiptLong, "Dalabyada", "La soco dalabkaaga", Color(0xFF007550), ordersPref, scale) {
+            ordersPref = it; savePref("pref_orders", it)
+        }
+        SettingsToggle(Icons.Outlined.Campaign, "Dalacsiinta", "Qiimo-dhimis iyo xirmooyin cusub", Color(0xFF6840AC), offersPref, scale) {
+            offersPref = it; savePref("pref_offers", it)
+        }
+        SettingsToggle(Icons.Outlined.VolumeUp, "Codka", "Codka ogeysiisyada", Color(0xFF996009), soundPref, scale) {
+            soundPref = it; savePref("pref_sound", it)
+        }
+        SettingsGroupTitle("Muuqaalka", scale)
+        SettingsToggle(Icons.Outlined.TextFields, "Qoraal weyn", "Ogeysiisyada iyo dejinta", Color(0xFF236BAC), bigText, scale, onBigTextChange)
+        SettingsGroupTitle("Caawinta iyo xogta", scale)
+        ProfileOption("Taageero — WhatsApp", Icons.Outlined.ChatBubbleOutline, primary) { openSupport(true) }
+        ProfileOption("Taageero — Wac maamulka", Icons.Outlined.Call, primary) { openSupport(false) }
+        ProfileOption("Ku saabsan app-ka", Icons.Outlined.Info, primary) { aboutOpen = true }
         ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
             val packageId = tenant.optString("play_package_id")
             if (packageId.isBlank()) error = true
@@ -1483,10 +1888,21 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, openSupport: (Bool
         val danger = MaterialTheme.colorScheme.error
         ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
         ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
-            StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
-                .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
-                fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 220)
+        StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp).width(220.dp).height(76.dp)
+            .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
+            fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 220)
+        Text("Dejintani qalabkan ayay ku kaydsan tahay.", Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center, fontSize = (12 * scale).sp, color = Color(0xFF62766E))
         if (error) TenantNotice("Ficilka lama furi karin. Mar kale isku day.", Color(0xFFB91C1C))
+    }
+    if (aboutOpen) XirmoSheet(name, { aboutOpen = false }) {
+        Text("Xirmo · Iftin Digital Solutions", fontSize = (15 * scale).sp, color = Color(0xFF122922))
+        Text("Adeegga Xirmo ee $name.", fontSize = (13 * scale).sp, color = Color(0xFF62766E))
+        Button(onClick = { aboutOpen = false }, modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+            Text("Xir", fontWeight = FontWeight.Bold)
+        }
     }
     if (confirmDelete) Dialog(onDismissRequest = { confirmDelete = false }) {
         Surface(Modifier.fillMaxWidth().widthIn(max = 384.dp), shape = RoundedCornerShape(24.dp), color = Color.White) {
@@ -1515,16 +1931,45 @@ private fun TenantProfile(tenant: JSONObject, primary: Color, openSupport: (Bool
 }
 
 @Composable
+private fun SettingsGroupTitle(title: String, scale: Float) {
+    Text(title, fontSize = (13 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF62766E),
+        modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun SettingsToggle(icon: ImageVector, title: String, subtitle: String, tone: Color,
+    checked: Boolean, scale: Float, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+            .border(1.dp, Color(0xFFE4EBE7), RoundedCornerShape(16.dp))
+            .clickable { onChange(!checked) }.padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(tone.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tone, modifier = Modifier.size(23.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = (15 * scale).sp, color = Color(0xFF122922))
+            Text(subtitle, fontSize = (12 * scale).sp, color = Color(0xFF62766E))
+        }
+        Switch(checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF008748),
+                uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFCBDAD5),
+                uncheckedBorderColor = Color.Transparent, checkedBorderColor = Color.Transparent))
+    }
+}
+
+@Composable
 private fun ProfileOption(label: String, icon: ImageVector, primary: Color, destructive: Boolean = false, action: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(if (destructive) primary.copy(alpha = .08f) else Color.White)
-            .border(1.dp, if (destructive) primary.copy(alpha = .20f) else Color(0xFFE7E2EC), shape).clickable(onClick = action).padding(16.dp),
+            .border(1.dp, if (destructive) primary.copy(alpha = .20f) else Color(0xFFE4EBE7), shape).clickable(onClick = action).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(40.dp).clip(shape).background(primary.copy(alpha = if (destructive) .20f else .10f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = primary, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(44.dp).clip(CircleShape).background(primary.copy(alpha = if (destructive) .20f else .10f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = primary, modifier = Modifier.size(23.dp))
         }
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = if (destructive) primary else Color.Unspecified)
         Icon(Icons.Outlined.ChevronRight, null, tint = if (destructive) primary.copy(alpha = .70f)
@@ -1538,25 +1983,37 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
     val network = featured.optString("provider_name")
     val name = featured.optString("package_name")
     val price = featured.optDouble("selling_price")
-    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE7E2EC))) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+    val cost = featured.optDouble("cost_price").takeIf {
+        !usesShillings && featured.opt("hide_cost_price") == false && it.isFinite() && it >= 0.0
+    }
+    Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = Color.White, shadowElevation = 2.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4EBE7))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF4F7F6)).padding(5.dp),
+                contentAlignment = Alignment.Center) {
                 StorefrontImage(provider?.optString("provider_logo") ?: featured.optString("provider_logo"),
-                    Modifier.size(36.dp), providerLogo(network))
+                    Modifier.fillMaxSize(), providerLogo(network))
             }
-            Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Wifi, null, Modifier.size(16.dp), tint = primary)
-                    Text(featured.optString("data_amount").ifBlank { name }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text("$network - $name", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name.ifBlank { featured.optString("data_amount") }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    color = Color(0xFF122922), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = listOf(network, featured.optString("data_amount"), featured.optString("validity_days"))
+                    .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
+                if (details.isNotBlank()) Text(details, fontSize = 12.sp, color = Color(0xFF62766E),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (price.isFinite() && price > 0) Text(String.format(Locale.US, if (usesShillings) "SHS %,.0f" else if (price < .10) "$%.4f" else "$%.2f", price),
-                fontWeight = FontWeight.Bold, color = primary)
+            Column(horizontalAlignment = Alignment.End) {
+                if (cost != null) Text(
+                    String.format(Locale.US, if (cost > 0 && cost < .10) "$%.4f" else "$%.2f", cost).trimEnd('0').trimEnd('.'),
+                    color = Color(0xFFB91C31), fontSize = 12.sp,
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+                if (price.isFinite() && price > 0) Text(
+                    String.format(Locale.US, if (usesShillings) "Sh%,.0f" else if (price < .10) "$%.4f" else "$%.2f", price)
+                        .let { if (usesShillings) it else it.trimEnd('0').trimEnd('.') },
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFF122922))
+            }
+            Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -1581,7 +2038,8 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
 }
 
 @Composable
-private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean, rewardPoints: Double, featured: Boolean, buy: () -> Unit) {
+private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, providerLogoPath: String,
+    usesShillings: Boolean, rewardPoints: Double, featured: Boolean, buy: () -> Unit) {
     val price = pack.optDouble("selling_price")
     val old = when {
         usesShillings -> pack.optDouble("original_price_sh")
@@ -1592,34 +2050,58 @@ private fun TenantOffer(pack: JSONObject, primary: Color, usesShillings: Boolean
     val percent = if (discounted) Math.round((1 - price / old) * 100).coerceAtMost(99L) else 0L
     fun money(n: Double) = if (usesShillings) String.format(Locale.US, "Sh%,.0f", n)
         else "$" + java.math.BigDecimal.valueOf(n).stripTrailingZeros().toPlainString()
-    val shape = RoundedCornerShape(18.dp)
-    val ink = tenantBarContentColor(primary)
-    Column(Modifier.fillMaxWidth().shadow(4.dp, shape).clip(shape).background(Color.White)
-        .border(if (featured) 2.dp else 1.dp, if (featured) primary else primary.copy(alpha = .25f), shape).clickable(onClick = buy)) {
-        Box(Modifier.fillMaxWidth().background(primary).heightIn(min = 76.dp).padding(8.dp)) {
-            if (percent > 0) Text("$percent% OFF", Modifier.align(Alignment.TopStart).background(Color.Black, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
-                color = Color.White, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
-            Text(pack.optString("package_name").trim(), Modifier.align(Alignment.Center).padding(top = 10.dp),
-                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
-        }
-        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(money(price), color = Color(0xFF182433), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                if (discounted || (!usesShillings && old.isFinite() && old >= 0))
-                    Text(money(old), color = Color(0xFFB91C1C), fontSize = 12.sp, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
-            }
-            if (rewardPoints.isFinite() && rewardPoints > 0) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFF935300), fontSize = 11.sp)
-            listOf(pack.optString("data_amount"), pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }?.let { "Valid: $it" } ?: "", packageLabel(pack.optString("connection_type_label"))).map { it.trim() }
-                .filter { it.isNotEmpty() && it != "null" }.distinct().forEach { value ->
-                    Text(value, Modifier.padding(top = 3.dp), textAlign = TextAlign.Center, color = Color.DarkGray, fontSize = 12.sp, lineHeight = 16.sp)
+    val shape = RoundedCornerShape(19.dp)
+    val (deep, brand) = providerGradient(providerName, primary)
+    val ink = tenantBarContentColor(brand)
+    val validity = pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+    val dataAmount = pack.optString("data_amount").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+    val packageName = pack.optString("package_name").trim()
+    Column(Modifier.fillMaxWidth().shadow(3.dp, shape).clip(shape).background(Color.White)
+        .border(if (featured) 2.dp else 1.dp, if (featured) primary else Color(0xFFE1EBE5), shape).clickable(onClick = buy)) {
+        // Xirmo gradient face with the provider's own colours.
+        Column(
+            Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(deep, brand)))
+                .heightIn(min = 104.dp).padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(27.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(3.dp),
+                    contentAlignment = Alignment.Center) {
+                    StorefrontImage(providerLogoPath, Modifier.fillMaxSize(), providerLogo(providerName))
                 }
+                Text(providerName, Modifier.weight(1f), color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (percent > 0) Text("$percent% OFF",
+                    Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    color = Color.White, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
+                else Icon(Icons.Outlined.ChevronRight, null, tint = ink, modifier = Modifier.size(17.dp))
+            }
+            Text(packageName, color = ink, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 21.sp, maxLines = 2)
+            val faceDetails = listOf(dataAmount, validity).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            if (faceDetails.isNotBlank()) Text(faceDetails, color = ink.copy(alpha = .88f), fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(money(price), color = Color(0xFF122922), fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                if (discounted || (!usesShillings && old.isFinite() && old >= 0))
+                    Text(money(old), color = Color(0xFFB91C31), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+            }
+            if (rewardPoints.isFinite() && rewardPoints > 0)
+                Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points",
+                    color = Color(0xFF935300), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            val connection = packageLabel(pack.optString("connection_type_label"))
+            if (connection.isNotBlank()) Text(connection, color = Color(0xFF62766E), fontSize = 12.sp, lineHeight = 15.sp)
             val left = if (pack.isNull("card_left")) "" else packageLabel(pack.optString("card_left"))
             val right = if (pack.isNull("card_right")) "" else packageLabel(pack.optString("card_right"))
             if (left.isNotBlank() || right.isNotBlank()) {
-                Spacer(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(primary.copy(alpha = .22f)))
+                Spacer(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(1.dp).background(Color(0xFFE4EBE7)))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(left, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp)
-                    Text(right, Modifier.weight(1f), color = Color.DarkGray, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
+                    Text(left, Modifier.weight(1f), color = Color(0xFF62766E), fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(right, Modifier.weight(1f), color = Color(0xFF62766E), fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
                 }
             }
         }

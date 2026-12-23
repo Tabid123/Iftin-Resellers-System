@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.ui.window.Dialog
@@ -162,12 +164,67 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             TenantAuthBrand(tenantName, logo, "Internet aad ku kalsoon tahay")
         }
         if (registered != null) {
+            var orderQuery by rememberSaveable(tenant) { mutableStateOf("") }
+            var searchOpen by rememberSaveable(tenant) { mutableStateOf(false) }
+            var statusFilter by rememberSaveable(tenant) { mutableIntStateOf(-1) }
+            fun orderStatusGroup(order: JSONObject): Int = when (statuses[order.optString("id")]?.lowercase(Locale.ROOT)) {
+                "delivered" -> 0
+                "failed" -> 2
+                else -> 1
+            }
+            val visibleOrders = orders.filter { order ->
+                val providerName = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
+                    ?.optString("provider_name").orEmpty()
+                val term = orderQuery.lowercase(Locale.ROOT).replace(" ", "").replace("+", "").replace("-", "")
+                val matchesQuery = term.isBlank() || listOf(
+                    order.optString("package_name"), providerName, order.optString("receiver_phone"),
+                    order.optString("sender_phone"), order.optString("id"), order.optString("created_at"),
+                    order.optString("payment_provider")
+                ).any { it.lowercase(Locale.ROOT).replace(" ", "").replace("+", "").replace("-", "").contains(term) }
+                matchesQuery && (statusFilter < 0 || orderStatusGroup(order) == statusFilter)
+            }
+            if (onBrowse != null && orders.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dalabyada", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) orderQuery = "" },
+                        modifier = Modifier.size(42.dp).background(Color(0xFFF2F7F5), CircleShape)) {
+                        Icon(Icons.Outlined.Search, "Raadi dalab", tint = primary, modifier = Modifier.size(23.dp))
+                    }
+                }
+                if (searchOpen) OutlinedTextField(
+                    orderQuery, { orderQuery = it },
+                    placeholder = { Text("Lambar, shirkad ama xirmo") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Color(0xFF62766E)) },
+                    shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE4ECE8)).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    listOf("Dhammaan", "Guulaystay", "Sugaya", "Fashilmay").forEachIndexed { index, label ->
+                        val value = index - 1
+                        val active = statusFilter == value
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                                .background(if (active) Color.White else Color.Transparent)
+                                .clickable { statusFilter = value }.padding(vertical = 8.dp, horizontal = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                color = if (active) Color(0xFF143C31) else Color(0xFF50665E))
+                        }
+                    }
+                }
+            }
             if (orders.isEmpty() && onBrowse != null) {
                 TenantFeedback(Icons.Outlined.History, "Wali dalabo ma samayn lambarkaan",
                     "Lambarka: +252 $registered", primary, "Bilow Iibsashada", onBrowse)
             } else if (orders.isEmpty()) TenantFeedback(Icons.Outlined.History, "Weli dalab ma jiro",
                 "Waxaad halkan ka arki doontaa dalabyadaada.", primary)
-            orders.forEach { order ->
+            if (orders.isNotEmpty() && visibleOrders.isEmpty()) TenantFeedback(
+                Icons.Outlined.History, "Wax dalab ah lama helin",
+                "Isku day lambar, shirkad ama xirmo kale.", primary)
+            visibleOrders.forEach { order ->
                 val provider = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
                 NativeOrderCard(order, provider, statuses[order.optString("id")], primary, usesShillings)
             }
@@ -329,48 +386,74 @@ private fun TenantAuthBrand(title: String, logo: String, subtitle: String) {
     }
 }
 
+private fun nativeOrderStatusLabel(status: String?): String = when (status?.lowercase(Locale.ROOT)) {
+    "delivered" -> "Guulaystay"
+    "failed" -> "Fashilmay"
+    null, "" -> "Sugaya"
+    else -> status.replaceFirstChar { it.uppercase() }
+}
+
 @Composable
 private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: String?, primary: Color, usesShillings: Boolean) {
     val network = provider?.optString("provider_name").orEmpty()
-    val date = order.optString("created_at").take(10)
+    val createdAt = order.optString("created_at")
+    val date = createdAt.take(10)
+    val time = createdAt.replace('T', ' ').substringAfter(" ", "").take(5)
     val source = order.optString("source")
     var details by remember(order.optString("id")) { mutableStateOf(false) }
     val sourceLabel = nativeOrderSource(source)
     val displayDate = date.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString("/") ?: date
     val price = order.optDouble("selling_price")
     val statusColor = when (status?.lowercase(Locale.ROOT)) {
-        "delivered" -> Color(0xFF087443)
-        "failed" -> MaterialTheme.colorScheme.error
-        else -> Color(0xFF854D0E)
+        "delivered" -> Color(0xFF008754)
+        "failed" -> Color(0xFFD54053)
+        else -> Color(0xFFE49916)
     }
-    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { details = true }, shape = RoundedCornerShape(12.dp), color = Color.White,
-        shadowElevation = 1.dp, border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (provider != null) Box(Modifier.size(56.dp).border(2.dp, Color(0xFF22C55E), CircleShape).padding(8.dp),
-                contentAlignment = Alignment.Center) {
-                StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(order.optString("package_name"), fontWeight = FontWeight.Bold)
-                if (network.isNotBlank()) Text(network, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (source.isNotBlank()) Surface(color = primary.copy(alpha = .10f), shape = RoundedCornerShape(4.dp)) {
-                        Text(sourceLabel, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = primary, fontSize = 10.sp)
+    // Xirmo ticket-stub row: package + status on top, receiver/price stub below.
+    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { details = true },
+        shape = RoundedCornerShape(18.dp), color = Color.White,
+        shadowElevation = 1.dp, border = BorderStroke(1.dp, Color(0xFFE4EBE7))) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF4F7F6)).padding(5.dp),
+                    contentAlignment = Alignment.Center) {
+                    if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
+                    else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(order.optString("package_name"), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF122922))
+                    val subtitle = listOf(network, displayDate).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
+                    if (source.isNotBlank()) Text(sourceLabel, fontSize = 11.sp, color = primary, fontWeight = FontWeight.SemiBold)
+                }
+                Surface(color = statusColor.copy(alpha = .12f), shape = CircleShape) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(8.dp).background(statusColor, CircleShape))
+                        Text(nativeOrderStatusLabel(status), color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (displayDate.isNotBlank()) Text(displayDate, fontSize = 12.sp)
-                }
-                if (status == null) Text(order.optString("note"), fontSize = 12.sp)
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (price.isFinite()) {
-                    val display = if (usesShillings) String.format(Locale.US, "SHS %,.0f", price)
-                        else String.format(Locale.US, "$%.2f", price)
-                    Text(display, color = primary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                }
-                if (!status.isNullOrBlank()) Surface(color = statusColor.copy(alpha = .10f), shape = CircleShape) {
-                    Text(status.replaceFirstChar { it.uppercase() }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = statusColor, fontSize = 11.sp)
                 }
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(28) {
+                    Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFCBDAD5)))
+                    Spacer(Modifier.width(3.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val receiver = order.optString("receiver_phone")
+                Text(listOf(receiver, time).filter { it.isNotBlank() }.joinToString(" · "),
+                    Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFF40554C))
+                if (price.isFinite()) Text(
+                    if (usesShillings) String.format(Locale.US, "Sh%,.0f", price)
+                    else String.format(Locale.US, "$%.2f", price).trimEnd('0').trimEnd('.'),
+                    color = Color(0xFF122922), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(20.dp))
+            }
+            if (status == null && order.optString("note").isNotBlank())
+                Text(order.optString("note"), fontSize = 12.sp, color = Color(0xFF62766E))
         }
     }
     if (details) NativeOrderDetails(order, provider, status, primary, usesShillings) { details = false }
@@ -393,7 +476,7 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
     val displayPrice = if (price.isFinite()) {
         if (usesShillings) String.format(Locale.US, "SHS %,.0f", price) else String.format(Locale.US, "$%.2f", price)
     } else ""
-    val statusText = status?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: "Lama xaqiijin"
+    val statusText = nativeOrderStatusLabel(status)
     val statusColor = when (status?.lowercase(Locale.ROOT)) {
         "delivered" -> Color(0xFF087443)
         "failed" -> Color(0xFFB91C1C)
@@ -464,7 +547,7 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                     if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
                     else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(40.dp))
                 }
-                Text("Faahfaahinta Dalabka", Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
+                Text("Rasiidka Dalabka", Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
                 NativeDetailRow("Xirmada", value("package_name"))
                 NativeDetailRow("Shirkadda", network)
                 NativeDetailRow("Lambarka lacagta laga diray", value("sender_phone"))
