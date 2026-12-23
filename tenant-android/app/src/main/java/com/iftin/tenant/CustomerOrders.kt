@@ -101,7 +101,14 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         }
     }
 
-    var orders by remember(tenant) { mutableStateOf(emptyList<JSONObject>()) }
+    // Cache last orders per tenant+phone so revisiting shows instantly,
+    // and never flash the empty message before the first load finishes.
+    var orders by remember(tenant, registered) {
+        mutableStateOf(ordersCache["$tenant:${registered.orEmpty()}"] ?: emptyList())
+    }
+    var ordersLoaded by remember(tenant, registered) {
+        mutableStateOf(ordersCache.containsKey("$tenant:${registered.orEmpty()}"))
+    }
     var statuses by remember(tenant) { mutableStateOf(emptyMap<String, String>()) }
     LaunchedEffect(registered, tenant) {
         val sender = registered ?: return@LaunchedEffect
@@ -117,6 +124,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             orders = (remoteOrders + localOrders)
                 .distinctBy { it.optString("id") }
                 .sortedByDescending { it.optString("created_at") }
+            ordersCache["$tenant:$sender"] = orders
+            ordersLoaded = true
             val ids = orders.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
                 runCatching { UUID.fromString(row.optString("id")).toString() }.getOrNull()
             }.take(50)
@@ -183,7 +192,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                 ).any { it.lowercase(Locale.ROOT).replace(" ", "").replace("+", "").replace("-", "").contains(term) }
                 matchesQuery && (statusFilter < 0 || orderStatusGroup(order) == statusFilter)
             }
-            if (onBrowse != null && orders.isNotEmpty()) {
+            if (onBrowse != null && (orders.isNotEmpty() || !ordersLoaded)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Dalabyada", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
                     IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) orderQuery = "" },
@@ -216,7 +225,12 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                     }
                 }
             }
-            if (orders.isEmpty() && onBrowse != null) {
+            if (!ordersLoaded && orders.isEmpty()) {
+                repeat(3) {
+                    Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(19.dp))
+                        .background(Color(0xFFE9F0ED)))
+                }
+            } else if (orders.isEmpty() && onBrowse != null) {
                 TenantFeedback(Icons.Outlined.History, "Wali dalabo ma samayn lambarkaan",
                     "Lambarka: +252 $registered", primary, "Bilow Iibsashada", onBrowse)
             } else if (orders.isEmpty()) TenantFeedback(Icons.Outlined.History, "Weli dalab ma jiro",
@@ -358,8 +372,7 @@ private fun fetchCustomerOrderHistory(context: Context, tenant: String, sender: 
         return connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }.rows().map { row ->
             JSONObject(row.toString())
                 .put("source", row.optString("payment_source"))
-                .put("note", row.optString("delivery_notes"))
-                .put("sender_phone", row.optString("sender_phone").ifBlank { sender })
+                                .put("sender_phone", row.optString("sender_phone").ifBlank { sender })
         }
     } finally {
         connection.disconnect()
@@ -475,8 +488,6 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
                     color = Color(0xFF10362C), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(16.dp))
             }
-            if (status == null && order.optString("note").isNotBlank())
-                Text(order.optString("note"), fontSize = 12.sp, color = Color(0xFF62766E))
         }
     }
     if (details) NativeOrderDetails(order, provider, status, primary, usesShillings) { details = false }
@@ -605,7 +616,6 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                     Text("Qiimaha", Modifier.weight(1f), color = Color(0xFF62766E), fontSize = 13.sp)
                     Text(displayPrice, color = Color(0xFF006842), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 }
-                if (status.isNullOrBlank() && value("note").isNotBlank()) TenantNotice(value("note"), primary)
                 if (exportMessage.isNotBlank()) TenantNotice(exportMessage, primary)
                 Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -1002,3 +1012,5 @@ private fun OfflinePrefixError(phone: String, prefixes: List<String>) {
     else if (phone.length >= 2 && phone.take(2) !in prefixes)
         Text("Fadlan geli lambar ku bilaabma " + prefixes.joinToString(" ama "),color=Color(0xFFB91C1C),fontSize=13.sp)
 }
+
+private val ordersCache = mutableMapOf<String, List<JSONObject>>()
