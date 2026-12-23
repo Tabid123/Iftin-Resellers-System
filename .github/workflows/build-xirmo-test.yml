@@ -6,6 +6,9 @@ name: Build Xirmo Test (temporary)
 # so the PR diff stays clean. No publishing, no signing profiles.
 
 on:
+  push:
+    branches: [feat/xirmo-native-design]
+    paths: ['.github/workflows/build-xirmo-test.yml', 'tenant-android/**']
   workflow_dispatch:
     inputs:
       tenant_slug:
@@ -36,7 +39,7 @@ jobs:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - name: Package the tenant storefront
         env:
-          TENANT_SLUG: ${{ inputs.tenant_slug }}
+          TENANT_SLUG: ${{ inputs.tenant_slug || 'aflax' }}
           PILOT_SPLASH_COLOR: ''
           PILOT_PLAY_PACKAGE_ID: ''
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
