@@ -185,10 +185,10 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             }
             if (onBrowse != null && orders.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dalabyada", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+                    Text("Dalabyada", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
                     IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) orderQuery = "" },
-                        modifier = Modifier.size(42.dp).background(Color(0xFFF2F7F5), CircleShape)) {
-                        Icon(Icons.Outlined.Search, "Raadi dalab", tint = primary, modifier = Modifier.size(23.dp))
+                        modifier = Modifier.size(40.dp).background(Color(0xFFEDF6F1), RoundedCornerShape(14.dp))) {
+                        Icon(Icons.Outlined.Search, "Raadi dalab", tint = Color(0xFF006C49), modifier = Modifier.size(22.dp))
                     }
                 }
                 if (searchOpen) OutlinedTextField(
@@ -198,7 +198,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                     shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE4ECE8)).padding(4.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5EEE9)).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     listOf("Dhammaan", "Guulaystay", "Sugaya", "Fashilmay").forEachIndexed { index, label ->
@@ -207,11 +207,11 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                         Box(
                             Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
                                 .background(if (active) Color.White else Color.Transparent)
-                                .clickable { statusFilter = value }.padding(vertical = 8.dp, horizontal = 2.dp),
+                                .clickable { statusFilter = value }.padding(vertical = 9.dp, horizontal = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                color = if (active) Color(0xFF143C31) else Color(0xFF50665E))
+                                color = if (active) Color(0xFF00653E) else Color(0xFF5C6E68))
                         }
                     }
                 }
@@ -224,7 +224,22 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             if (orders.isNotEmpty() && visibleOrders.isEmpty()) TenantFeedback(
                 Icons.Outlined.History, "Wax dalab ah lama helin",
                 "Isku day lambar, shirkad ama xirmo kale.", primary)
+            var lastOrderGroup = ""
             visibleOrders.forEach { order ->
+                val day = order.optString("created_at").take(10)
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+                val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                    .format(java.util.Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000))
+                val group = when (day) {
+                    today -> "Maanta"
+                    yesterday -> "Shalay"
+                    else -> day.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString("/") ?: day
+                }
+                if (group.isNotBlank() && group != lastOrderGroup) {
+                    lastOrderGroup = group
+                    Text(group, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF5F746D),
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                }
                 val provider = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
                 NativeOrderCard(order, provider, statuses[order.optString("id")], primary, usesShillings)
             }
@@ -410,47 +425,51 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
         else -> Color(0xFFE49916)
     }
     // Xirmo ticket-stub row: package + status on top, receiver/price stub below.
-    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { details = true },
-        shape = RoundedCornerShape(18.dp), color = Color.White,
-        shadowElevation = 1.dp, border = BorderStroke(1.dp, Color(0xFFE4EBE7))) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).clickable { details = true },
+        shape = RoundedCornerShape(19.dp), color = Color.White,
+        shadowElevation = 1.dp, border = BorderStroke(1.dp, Color(0xFFE7EEEA))) {
+        Column(Modifier.padding(15.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF4F7F6)).padding(5.dp),
+                Box(Modifier.size(37.dp).padding(2.dp),
                     contentAlignment = Alignment.Center) {
                     if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
                     else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(order.optString("package_name"), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF122922))
-                    val subtitle = listOf(network, displayDate).filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(order.optString("package_name"), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF122922))
+                    val subtitle = listOf(network, order.optString("validity_days").ifBlank { order.optString("data_amount") })
+                        .map { it.trim() }.filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" · ")
+                        .ifBlank { listOf(network, displayDate).filter { it.isNotBlank() }.joinToString(" · ") }
                     if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
                     if (source.isNotBlank()) Text(sourceLabel, fontSize = 11.sp, color = primary, fontWeight = FontWeight.SemiBold)
                 }
                 Surface(color = statusColor.copy(alpha = .12f), shape = CircleShape) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(8.dp).background(statusColor, CircleShape))
+                        Box(Modifier.size(6.dp).background(statusColor, CircleShape))
                         Text(nativeOrderStatusLabel(status), color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
+            Spacer(Modifier.height(13.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 repeat(28) {
-                    Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFCBDAD5)))
+                    Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFDBE6E1)))
                     Spacer(Modifier.width(3.dp))
                 }
             }
+            Spacer(Modifier.height(11.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val receiver = order.optString("receiver_phone")
                 Text(listOf(receiver, time).filter { it.isNotBlank() }.joinToString(" · "),
-                    Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFF40554C))
+                    Modifier.weight(1f), fontSize = 12.sp, color = Color(0xFF526A62))
                 if (price.isFinite()) Text(
                     if (usesShillings) String.format(Locale.US, "Sh%,.0f", price)
                     else String.format(Locale.US, "$%.2f", price).trimEnd('0').trimEnd('.'),
-                    color = Color(0xFF122922), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(20.dp))
+                    color = Color(0xFF10362C), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(16.dp))
             }
             if (status == null && order.optString("note").isNotBlank())
                 Text(order.optString("note"), fontSize = 12.sp, color = Color(0xFF62766E))
@@ -534,52 +553,75 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
             finally { exportBusy = false }
         }
     }
-    Dialog(onDismissRequest = onClose) {
-        Surface(Modifier.fillMaxWidth().widthIn(max = 448.dp), color = Color.White, shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Close, "Xir") }
-                }
-                Box(Modifier.align(Alignment.CenterHorizontally).size(96.dp).clip(CircleShape)
-                    .background(primary.copy(alpha = .05f)).border(3.dp, primary.copy(alpha = .35f), CircleShape).padding(16.dp),
-                    contentAlignment = Alignment.Center) {
-                    if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
-                    else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(40.dp))
-                }
-                Text("Rasiidka Dalabka", Modifier.fillMaxWidth(), fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
-                NativeDetailRow("Xirmada", value("package_name"))
-                NativeDetailRow("Shirkadda", network)
-                NativeDetailRow("Lambarka lacagta laga diray", value("sender_phone"))
-                NativeDetailRow("Habka lacag bixinta", value("payment_provider"))
-                NativeDetailRow("Lambarka xirmada loo rabay", value("receiver_phone"))
-                NativeDetailRow("Qiimaha xirmada", displayPrice)
-                NativeDetailRow("Tariikhda dalabka", value("created_at").replace('T', ' ').take(19))
-                NativeDetailRow("Nooca dalabka", nativeOrderSource(value("source")))
-                Divider(color = Color(0xFFE5E7EB))
+    // Prototype orderDetails: bottom-sheet dialog, title + X, ticketHead, odrows.
+    Dialog(onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Surface(Modifier.fillMaxWidth().widthIn(max = 448.dp), color = Color.White,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Xaaladda dalabka", Modifier.weight(1f), color = Color(0xFF64748B), fontSize = 13.sp)
-                    Surface(color = statusColor.copy(alpha = .10f), shape = CircleShape) {
-                        Text(statusText, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    val ref = value("id").takeLast(6).uppercase(Locale.ROOT)
+                    Text(if (ref.isNotBlank()) "Dalabka #$ref" else "Dalabka", Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF122922))
+                    IconButton(onClick = onClose, modifier = Modifier.size(36.dp).background(Color(0xFFF2F5F4), CircleShape)) {
+                        Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF465954), modifier = Modifier.size(18.dp))
                     }
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFF3F8F5)).padding(13.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
+                        else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
+                    }
+                    Text(network.ifBlank { value("package_name") }, Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF122922))
+                    Surface(color = statusColor.copy(alpha = .12f), shape = CircleShape) {
+                        Text(statusText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                NativeDetailRow("Taariikhda", value("created_at").replace('T', ' ').take(19))
+                NativeDetailRow("Xirmada", listOf(value("package_name"),
+                    value("validity_days").ifBlank { value("data_amount") })
+                    .filter { it.isNotBlank() }.joinToString(" · "))
+                NativeDetailRow("Loo dirayo", value("receiver_phone"))
+                NativeDetailRow("Laga diray", value("sender_phone"))
+                NativeDetailRow("Habka bixinta", value("payment_provider"))
+                NativeDetailRow("Nooca dalabka", nativeOrderSource(value("source")))
+                // Prototype last odrow: dashed top border, price big green.
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(28) {
+                        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFFCBDAD1)))
+                        Spacer(Modifier.width(3.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Qiimaha", Modifier.weight(1f), color = Color(0xFF62766E), fontSize = 13.sp)
+                    Text(displayPrice, color = Color(0xFF006842), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 }
                 if (status.isNullOrBlank() && value("note").isNotBlank()) TenantNotice(value("note"), primary)
                 if (exportMessage.isNotBlank()) TenantNotice(exportMessage, primary)
+                Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+                    Text("Xir", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { saveInvoice.launch("Faahfaahinta-Dalabka.png") }, enabled = !exportBusy,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
-                        Text("Download")
+                    OutlinedButton(onClick = { saveInvoice.launch("Faahfaahinta-Dalabka.png") }, enabled = !exportBusy,
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp), shape = RoundedCornerShape(14.dp)) {
+                        Text("Download", color = Color(0xFF00653D), fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = ::shareInvoice, enabled = !exportBusy,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
-                        Text("Share")
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp), shape = RoundedCornerShape(14.dp)) {
+                        Text("Share", color = Color(0xFF00653D), fontWeight = FontWeight.SemiBold)
                     }
                 }
-                OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) {
-                    Text("Xir", fontWeight = FontWeight.SemiBold)
-                }
+                Spacer(Modifier.height(10.dp))
             }
+        }
         }
     }
 }
@@ -587,9 +629,13 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
 @Composable
 private fun NativeDetailRow(label: String, value: String) {
     if (value.isBlank()) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        Text(label, Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFF64748B))
-        Text(value, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+    Column {
+        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            Text(label, Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFF62766E))
+            Text(value, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF122922), textAlign = TextAlign.End)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEEF2F0)))
     }
 }
 
