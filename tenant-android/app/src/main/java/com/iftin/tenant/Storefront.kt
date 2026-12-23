@@ -2142,7 +2142,7 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
                 maxLines = 1, softWrap = false,
                 modifier = Modifier.fillMaxWidth().basicMarquee(
                     iterations = Int.MAX_VALUE, initialDelayMillis = 1000,
-                    repeatDelayMillis = 1500, velocity = 35.dp))
+                    velocity = 35.dp))
             val faceSub = listOf(validity, pack.optString("data_amount"))
                 .map { it.trim() }.filter { it.isNotEmpty() && it != "null" && it != faceTitle }
                 .distinct().joinToString(" · ")
