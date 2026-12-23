@@ -959,6 +959,8 @@ export type Database = {
       }
       data_packages_config: {
         Row: {
+          card_left: string | null
+          card_right: string | null
           category_id: string | null
           connection_type_label: string
           cost_price: number
@@ -984,6 +986,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          card_left?: string | null
+          card_right?: string | null
           category_id?: string | null
           connection_type_label?: string
           cost_price?: number
@@ -1008,6 +1012,8 @@ export type Database = {
           validity_days?: string
         }
         Update: {
+          card_left?: string | null
+          card_right?: string | null
           category_id?: string | null
           connection_type_label?: string
           cost_price?: number
@@ -2247,6 +2253,7 @@ export type Database = {
           commission_rate: number
           created_at: string
           display_order: number
+          enabled_for_sim_cards: boolean
           id: string
           is_active: boolean
           is_waafipay: boolean
@@ -2263,6 +2270,7 @@ export type Database = {
           commission_rate?: number
           created_at?: string
           display_order?: number
+          enabled_for_sim_cards?: boolean
           id?: string
           is_active?: boolean
           is_waafipay?: boolean
@@ -2278,6 +2286,7 @@ export type Database = {
           commission_rate?: number
           created_at?: string
           display_order?: number
+          enabled_for_sim_cards?: boolean
           id?: string
           is_active?: boolean
           is_waafipay?: boolean
@@ -2818,6 +2827,144 @@ export type Database = {
           },
         ]
       }
+      sim_card_orders: {
+        Row: {
+          created_at: string
+          date_of_birth: string | null
+          error_message: string | null
+          full_name: string
+          guarantor_phone: string
+          id: string
+          mother_name: string
+          order_status: string
+          payment_phone: string | null
+          payment_provider: string | null
+          payment_status: string
+          price: number
+          sim_number: string
+          sim_provider: string | null
+          sim_type: string | null
+          tenant_id: string
+          updated_at: string
+          user_id: string | null
+          waafipay_reference_id: string | null
+          waafipay_response: Json | null
+          waafipay_transaction_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          date_of_birth?: string | null
+          error_message?: string | null
+          full_name: string
+          guarantor_phone: string
+          id?: string
+          mother_name: string
+          order_status?: string
+          payment_phone?: string | null
+          payment_provider?: string | null
+          payment_status?: string
+          price?: number
+          sim_number: string
+          sim_provider?: string | null
+          sim_type?: string | null
+          tenant_id: string
+          updated_at?: string
+          user_id?: string | null
+          waafipay_reference_id?: string | null
+          waafipay_response?: Json | null
+          waafipay_transaction_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          date_of_birth?: string | null
+          error_message?: string | null
+          full_name?: string
+          guarantor_phone?: string
+          id?: string
+          mother_name?: string
+          order_status?: string
+          payment_phone?: string | null
+          payment_provider?: string | null
+          payment_status?: string
+          price?: number
+          sim_number?: string
+          sim_provider?: string | null
+          sim_type?: string | null
+          tenant_id?: string
+          updated_at?: string
+          user_id?: string | null
+          waafipay_reference_id?: string | null
+          waafipay_response?: Json | null
+          waafipay_transaction_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sim_card_orders_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sim_cards_catalog: {
+        Row: {
+          created_at: string
+          features: string
+          id: string
+          is_active: boolean
+          name: string | null
+          number: string
+          popular: boolean
+          providers: NonNullable<Json>
+          sim_type: string
+          sold_at: string | null
+          sort_order: number
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          features?: string
+          id?: string
+          is_active?: boolean
+          name?: string | null
+          number: string
+          popular?: boolean
+          providers?: NonNullable<Json>
+          sim_type?: string
+          sold_at?: string | null
+          sort_order?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          features?: string
+          id?: string
+          is_active?: boolean
+          name?: string | null
+          number?: string
+          popular?: boolean
+          providers?: NonNullable<Json>
+          sim_type?: string
+          sold_at?: string | null
+          sort_order?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sim_cards_catalog_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sim_pins: {
         Row: {
           created_at: string
@@ -3276,6 +3423,52 @@ export type Database = {
           },
           {
             foreignKeyName: "tenant_shop_features_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tenant_sim_features: {
+        Row: {
+          activated_at: string | null
+          enabled: boolean
+          expires_at: string | null
+          plan_id: string | null
+          tenant_id: string
+          waafipay_enabled: boolean
+          whatsapp_number: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          activated_at?: string | null
+          enabled?: boolean
+          expires_at?: string | null
+          plan_id?: string | null
+          tenant_id: string
+          waafipay_enabled?: boolean
+          whatsapp_number?: string | null
+        }
+        Update: {
+          activated_at?: string | null
+          enabled?: boolean
+          expires_at?: string | null
+          plan_id?: string | null
+          tenant_id?: string
+          waafipay_enabled?: boolean
+          whatsapp_number?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_sim_features_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "subscription_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tenant_sim_features_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: true
             referencedRelation: "tenants"
@@ -4222,6 +4415,14 @@ export type Database = {
       get_package_discovery:
         | { Args: { p_id: string }; Returns: Json }
         | { Args: { p_id: string; p_tenant_id: string }; Returns: Json }
+      get_public_package_labels: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          card_left: string
+          card_right: string
+          package_id: string
+        }[]
+      }
       get_public_packages: {
         Args: { p_provider_id: string }
         Returns: {
@@ -4477,6 +4678,8 @@ export type Database = {
           p_value: number
         }
         Returns: {
+          card_left: string | null
+          card_right: string | null
           category_id: string | null
           connection_type_label: string
           cost_price: number
@@ -4549,6 +4752,7 @@ export type Database = {
         }
         Returns: Json
       }
+      sim_is_enabled: { Args: Record<PropertyKey, never>; Returns: boolean }
       somlink_admin_configure_runtime: {
         Args: { p_edge_base_url: string; p_enabled?: boolean }
         Returns: Json
