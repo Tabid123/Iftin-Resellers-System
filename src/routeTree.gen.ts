@@ -20,10 +20,8 @@ import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ProvidersRouteImport } from './routes/providers'
 import { Route as RewardsRouteImport } from './routes/rewards'
-import { Route as SimCardsRouteImport } from './routes/sim-cards'
-import { Route as SimCardsRegisterRouteImport } from './routes/sim-cards.register'
-import { Route as SimCardsConfirmRouteImport } from './routes/sim-cards.confirm'
 import { Route as ShopRouteImport } from './routes/shop'
+import { Route as SimCardsRouteImport } from './routes/sim-cards'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAppsRouteImport } from './routes/admin.apps'
 import { Route as AdminBankGatewayRouteImport } from './routes/admin.bank-gateway'
@@ -35,6 +33,8 @@ import { Route as DashboardTypeRouteImport } from './routes/dashboard.$type'
 import { Route as DashboardLoginRouteImport } from './routes/dashboard.login'
 import { Route as PackagesProviderRouteImport } from './routes/packages.$provider'
 import { Route as PaymentProviderRouteImport } from './routes/payment.$provider'
+import { Route as SimCardsConfirmRouteImport } from './routes/sim-cards.confirm'
+import { Route as SimCardsRegisterRouteImport } from './routes/sim-cards.register'
 import { Route as AdminResellersIndexRouteImport } from './routes/admin.resellers.index'
 import { Route as AdminResellersIdRouteImport } from './routes/admin.resellers.$id'
 import { Route as AdminResellersNewRouteImport } from './routes/admin.resellers.new'
@@ -53,16 +53,16 @@ import { Route as TSlugPrivacyPolicyRouteImport } from './routes/t.$slug.privacy
 import { Route as TSlugProfileRouteImport } from './routes/t.$slug.profile'
 import { Route as TSlugProvidersRouteImport } from './routes/t.$slug.providers'
 import { Route as TSlugRewardsRouteImport } from './routes/t.$slug.rewards'
-import { Route as TSlugSimCardsRouteImport } from './routes/t.$slug.sim-cards'
-import { Route as TSlugSimCardsRegisterRouteImport } from './routes/t.$slug.sim-cards.register'
-import { Route as TSlugSimCardsConfirmRouteImport } from './routes/t.$slug.sim-cards.confirm'
 import { Route as TSlugShopRouteImport } from './routes/t.$slug.shop'
+import { Route as TSlugSimCardsRouteImport } from './routes/t.$slug.sim-cards'
 import { Route as TSlugCategoriesProviderRouteImport } from './routes/t.$slug.categories.$provider'
 import { Route as TSlugDashboardIndexRouteImport } from './routes/t.$slug.dashboard.index'
 import { Route as TSlugDashboardTypeRouteImport } from './routes/t.$slug.dashboard.$type'
 import { Route as TSlugDashboardLoginRouteImport } from './routes/t.$slug.dashboard.login'
 import { Route as TSlugPackagesProviderRouteImport } from './routes/t.$slug.packages.$provider'
 import { Route as TSlugPaymentProviderRouteImport } from './routes/t.$slug.payment.$provider'
+import { Route as TSlugSimCardsConfirmRouteImport } from './routes/t.$slug.sim-cards.confirm'
+import { Route as TSlugSimCardsRegisterRouteImport } from './routes/t.$slug.sim-cards.register'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -119,24 +119,14 @@ const RewardsRoute = RewardsRouteImport.update({
   path: '/rewards',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SimCardsRoute = SimCardsRouteImport.update({
-  id: '/sim-cards',
-  path: '/sim-cards',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SimCardsRegisterRoute = SimCardsRegisterRouteImport.update({
-  id: '/sim-cards/register',
-  path: '/sim-cards/register',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SimCardsConfirmRoute = SimCardsConfirmRouteImport.update({
-  id: '/sim-cards/confirm',
-  path: '/sim-cards/confirm',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ShopRoute = ShopRouteImport.update({
   id: '/shop',
   path: '/shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SimCardsRoute = SimCardsRouteImport.update({
+  id: '/sim-cards',
+  path: '/sim-cards',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -193,6 +183,16 @@ const PaymentProviderRoute = PaymentProviderRouteImport.update({
   id: '/payment/$provider',
   path: '/payment/$provider',
   getParentRoute: () => rootRouteImport,
+} as any)
+const SimCardsConfirmRoute = SimCardsConfirmRouteImport.update({
+  id: '/confirm',
+  path: '/confirm',
+  getParentRoute: () => SimCardsRoute,
+} as any)
+const SimCardsRegisterRoute = SimCardsRegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
+  getParentRoute: () => SimCardsRoute,
 } as any)
 const AdminResellersIndexRoute = AdminResellersIndexRouteImport.update({
   id: '/resellers/',
@@ -285,24 +285,14 @@ const TSlugRewardsRoute = TSlugRewardsRouteImport.update({
   path: '/t/$slug/rewards',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TSlugSimCardsRoute = TSlugSimCardsRouteImport.update({
-  id: '/t/$slug/sim-cards',
-  path: '/t/$slug/sim-cards',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TSlugSimCardsRegisterRoute = TSlugSimCardsRegisterRouteImport.update({
-  id: '/t/$slug/sim-cards/register',
-  path: '/t/$slug/sim-cards/register',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TSlugSimCardsConfirmRoute = TSlugSimCardsConfirmRouteImport.update({
-  id: '/t/$slug/sim-cards/confirm',
-  path: '/t/$slug/sim-cards/confirm',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const TSlugShopRoute = TSlugShopRouteImport.update({
   id: '/t/$slug/shop',
   path: '/t/$slug/shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TSlugSimCardsRoute = TSlugSimCardsRouteImport.update({
+  id: '/t/$slug/sim-cards',
+  path: '/t/$slug/sim-cards',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TSlugCategoriesProviderRoute = TSlugCategoriesProviderRouteImport.update({
@@ -335,6 +325,16 @@ const TSlugPaymentProviderRoute = TSlugPaymentProviderRouteImport.update({
   path: '/t/$slug/payment/$provider',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TSlugSimCardsConfirmRoute = TSlugSimCardsConfirmRouteImport.update({
+  id: '/confirm',
+  path: '/confirm',
+  getParentRoute: () => TSlugSimCardsRoute,
+} as any)
+const TSlugSimCardsRegisterRoute = TSlugSimCardsRegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
+  getParentRoute: () => TSlugSimCardsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -348,10 +348,8 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/providers': typeof ProvidersRoute
   '/rewards': typeof RewardsRoute
-  '/sim-cards': typeof SimCardsRoute
-  '/sim-cards/register': typeof SimCardsRegisterRoute
-  '/sim-cards/confirm': typeof SimCardsConfirmRoute
   '/shop': typeof ShopRoute
+  '/sim-cards': typeof SimCardsRouteWithChildren
   '/admin/apps': typeof AdminAppsRoute
   '/admin/bank-gateway': typeof AdminBankGatewayRoute
   '/admin/features': typeof AdminFeaturesRoute
@@ -361,6 +359,8 @@ export interface FileRoutesByFullPath {
   '/dashboard/login': typeof DashboardLoginRoute
   '/packages/$provider': typeof PackagesProviderRoute
   '/payment/$provider': typeof PaymentProviderRoute
+  '/sim-cards/confirm': typeof SimCardsConfirmRoute
+  '/sim-cards/register': typeof SimCardsRegisterRoute
   '/admin/': typeof AdminIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/admin/resellers/$id': typeof AdminResellersIdRoute
@@ -379,10 +379,8 @@ export interface FileRoutesByFullPath {
   '/t/$slug/profile': typeof TSlugProfileRoute
   '/t/$slug/providers': typeof TSlugProvidersRoute
   '/t/$slug/rewards': typeof TSlugRewardsRoute
-  '/t/$slug/sim-cards': typeof TSlugSimCardsRoute
-  '/t/$slug/sim-cards/register': typeof TSlugSimCardsRegisterRoute
-  '/t/$slug/sim-cards/confirm': typeof TSlugSimCardsConfirmRoute
   '/t/$slug/shop': typeof TSlugShopRoute
+  '/t/$slug/sim-cards': typeof TSlugSimCardsRouteWithChildren
   '/admin/resellers/': typeof AdminResellersIndexRoute
   '/t/$slug/': typeof TSlugIndexRoute
   '/t/$slug/categories/$provider': typeof TSlugCategoriesProviderRoute
@@ -390,6 +388,8 @@ export interface FileRoutesByFullPath {
   '/t/$slug/dashboard/login': typeof TSlugDashboardLoginRoute
   '/t/$slug/packages/$provider': typeof TSlugPackagesProviderRoute
   '/t/$slug/payment/$provider': typeof TSlugPaymentProviderRoute
+  '/t/$slug/sim-cards/confirm': typeof TSlugSimCardsConfirmRoute
+  '/t/$slug/sim-cards/register': typeof TSlugSimCardsRegisterRoute
   '/t/$slug/dashboard/': typeof TSlugDashboardIndexRoute
 }
 export interface FileRoutesByTo {
@@ -403,10 +403,8 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/providers': typeof ProvidersRoute
   '/rewards': typeof RewardsRoute
-  '/sim-cards': typeof SimCardsRoute
-  '/sim-cards/register': typeof SimCardsRegisterRoute
-  '/sim-cards/confirm': typeof SimCardsConfirmRoute
   '/shop': typeof ShopRoute
+  '/sim-cards': typeof SimCardsRouteWithChildren
   '/admin/apps': typeof AdminAppsRoute
   '/admin/bank-gateway': typeof AdminBankGatewayRoute
   '/admin/features': typeof AdminFeaturesRoute
@@ -416,6 +414,8 @@ export interface FileRoutesByTo {
   '/dashboard/login': typeof DashboardLoginRoute
   '/packages/$provider': typeof PackagesProviderRoute
   '/payment/$provider': typeof PaymentProviderRoute
+  '/sim-cards/confirm': typeof SimCardsConfirmRoute
+  '/sim-cards/register': typeof SimCardsRegisterRoute
   '/admin': typeof AdminIndexRoute
   '/dashboard': typeof DashboardIndexRoute
   '/admin/resellers/$id': typeof AdminResellersIdRoute
@@ -434,10 +434,8 @@ export interface FileRoutesByTo {
   '/t/$slug/profile': typeof TSlugProfileRoute
   '/t/$slug/providers': typeof TSlugProvidersRoute
   '/t/$slug/rewards': typeof TSlugRewardsRoute
-  '/t/$slug/sim-cards': typeof TSlugSimCardsRoute
-  '/t/$slug/sim-cards/register': typeof TSlugSimCardsRegisterRoute
-  '/t/$slug/sim-cards/confirm': typeof TSlugSimCardsConfirmRoute
   '/t/$slug/shop': typeof TSlugShopRoute
+  '/t/$slug/sim-cards': typeof TSlugSimCardsRouteWithChildren
   '/admin/resellers': typeof AdminResellersIndexRoute
   '/t/$slug': typeof TSlugIndexRoute
   '/t/$slug/categories/$provider': typeof TSlugCategoriesProviderRoute
@@ -445,6 +443,8 @@ export interface FileRoutesByTo {
   '/t/$slug/dashboard/login': typeof TSlugDashboardLoginRoute
   '/t/$slug/packages/$provider': typeof TSlugPackagesProviderRoute
   '/t/$slug/payment/$provider': typeof TSlugPaymentProviderRoute
+  '/t/$slug/sim-cards/confirm': typeof TSlugSimCardsConfirmRoute
+  '/t/$slug/sim-cards/register': typeof TSlugSimCardsRegisterRoute
   '/t/$slug/dashboard': typeof TSlugDashboardIndexRoute
 }
 export interface FileRoutesById {
@@ -460,10 +460,8 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/providers': typeof ProvidersRoute
   '/rewards': typeof RewardsRoute
-  '/sim-cards': typeof SimCardsRoute
-  '/sim-cards/register': typeof SimCardsRegisterRoute
-  '/sim-cards/confirm': typeof SimCardsConfirmRoute
   '/shop': typeof ShopRoute
+  '/sim-cards': typeof SimCardsRouteWithChildren
   '/admin/apps': typeof AdminAppsRoute
   '/admin/bank-gateway': typeof AdminBankGatewayRoute
   '/admin/features': typeof AdminFeaturesRoute
@@ -473,6 +471,8 @@ export interface FileRoutesById {
   '/dashboard/login': typeof DashboardLoginRoute
   '/packages/$provider': typeof PackagesProviderRoute
   '/payment/$provider': typeof PaymentProviderRoute
+  '/sim-cards/confirm': typeof SimCardsConfirmRoute
+  '/sim-cards/register': typeof SimCardsRegisterRoute
   '/admin/': typeof AdminIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/admin/resellers/$id': typeof AdminResellersIdRoute
@@ -491,10 +491,8 @@ export interface FileRoutesById {
   '/t/$slug/profile': typeof TSlugProfileRoute
   '/t/$slug/providers': typeof TSlugProvidersRoute
   '/t/$slug/rewards': typeof TSlugRewardsRoute
-  '/t/$slug/sim-cards': typeof TSlugSimCardsRoute
-  '/t/$slug/sim-cards/register': typeof TSlugSimCardsRegisterRoute
-  '/t/$slug/sim-cards/confirm': typeof TSlugSimCardsConfirmRoute
   '/t/$slug/shop': typeof TSlugShopRoute
+  '/t/$slug/sim-cards': typeof TSlugSimCardsRouteWithChildren
   '/admin/resellers/': typeof AdminResellersIndexRoute
   '/t/$slug/': typeof TSlugIndexRoute
   '/t/$slug/categories/$provider': typeof TSlugCategoriesProviderRoute
@@ -502,6 +500,8 @@ export interface FileRoutesById {
   '/t/$slug/dashboard/login': typeof TSlugDashboardLoginRoute
   '/t/$slug/packages/$provider': typeof TSlugPackagesProviderRoute
   '/t/$slug/payment/$provider': typeof TSlugPaymentProviderRoute
+  '/t/$slug/sim-cards/confirm': typeof TSlugSimCardsConfirmRoute
+  '/t/$slug/sim-cards/register': typeof TSlugSimCardsRegisterRoute
   '/t/$slug/dashboard/': typeof TSlugDashboardIndexRoute
 }
 export interface FileRouteTypes {
@@ -518,10 +518,8 @@ export interface FileRouteTypes {
     | '/profile'
     | '/providers'
     | '/rewards'
-    | '/sim-cards'
-    | '/sim-cards/register'
-    | '/sim-cards/confirm'
     | '/shop'
+    | '/sim-cards'
     | '/admin/apps'
     | '/admin/bank-gateway'
     | '/admin/features'
@@ -531,6 +529,8 @@ export interface FileRouteTypes {
     | '/dashboard/login'
     | '/packages/$provider'
     | '/payment/$provider'
+    | '/sim-cards/confirm'
+    | '/sim-cards/register'
     | '/admin/'
     | '/dashboard/'
     | '/admin/resellers/$id'
@@ -549,10 +549,8 @@ export interface FileRouteTypes {
     | '/t/$slug/profile'
     | '/t/$slug/providers'
     | '/t/$slug/rewards'
-    | '/t/$slug/sim-cards'
-    | '/t/$slug/sim-cards/register'
-    | '/t/$slug/sim-cards/confirm'
     | '/t/$slug/shop'
+    | '/t/$slug/sim-cards'
     | '/admin/resellers/'
     | '/t/$slug/'
     | '/t/$slug/categories/$provider'
@@ -560,6 +558,8 @@ export interface FileRouteTypes {
     | '/t/$slug/dashboard/login'
     | '/t/$slug/packages/$provider'
     | '/t/$slug/payment/$provider'
+    | '/t/$slug/sim-cards/confirm'
+    | '/t/$slug/sim-cards/register'
     | '/t/$slug/dashboard/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -573,10 +573,8 @@ export interface FileRouteTypes {
     | '/profile'
     | '/providers'
     | '/rewards'
-    | '/sim-cards'
-    | '/sim-cards/register'
-    | '/sim-cards/confirm'
     | '/shop'
+    | '/sim-cards'
     | '/admin/apps'
     | '/admin/bank-gateway'
     | '/admin/features'
@@ -586,6 +584,8 @@ export interface FileRouteTypes {
     | '/dashboard/login'
     | '/packages/$provider'
     | '/payment/$provider'
+    | '/sim-cards/confirm'
+    | '/sim-cards/register'
     | '/admin'
     | '/dashboard'
     | '/admin/resellers/$id'
@@ -604,10 +604,8 @@ export interface FileRouteTypes {
     | '/t/$slug/profile'
     | '/t/$slug/providers'
     | '/t/$slug/rewards'
-    | '/t/$slug/sim-cards'
-    | '/t/$slug/sim-cards/register'
-    | '/t/$slug/sim-cards/confirm'
     | '/t/$slug/shop'
+    | '/t/$slug/sim-cards'
     | '/admin/resellers'
     | '/t/$slug'
     | '/t/$slug/categories/$provider'
@@ -615,6 +613,8 @@ export interface FileRouteTypes {
     | '/t/$slug/dashboard/login'
     | '/t/$slug/packages/$provider'
     | '/t/$slug/payment/$provider'
+    | '/t/$slug/sim-cards/confirm'
+    | '/t/$slug/sim-cards/register'
     | '/t/$slug/dashboard'
   id:
     | '__root__'
@@ -629,10 +629,8 @@ export interface FileRouteTypes {
     | '/profile'
     | '/providers'
     | '/rewards'
-    | '/sim-cards'
-    | '/sim-cards/register'
-    | '/sim-cards/confirm'
     | '/shop'
+    | '/sim-cards'
     | '/admin/apps'
     | '/admin/bank-gateway'
     | '/admin/features'
@@ -642,6 +640,8 @@ export interface FileRouteTypes {
     | '/dashboard/login'
     | '/packages/$provider'
     | '/payment/$provider'
+    | '/sim-cards/confirm'
+    | '/sim-cards/register'
     | '/admin/'
     | '/dashboard/'
     | '/admin/resellers/$id'
@@ -660,10 +660,8 @@ export interface FileRouteTypes {
     | '/t/$slug/profile'
     | '/t/$slug/providers'
     | '/t/$slug/rewards'
-    | '/t/$slug/sim-cards'
-    | '/t/$slug/sim-cards/register'
-    | '/t/$slug/sim-cards/confirm'
     | '/t/$slug/shop'
+    | '/t/$slug/sim-cards'
     | '/admin/resellers/'
     | '/t/$slug/'
     | '/t/$slug/categories/$provider'
@@ -671,6 +669,8 @@ export interface FileRouteTypes {
     | '/t/$slug/dashboard/login'
     | '/t/$slug/packages/$provider'
     | '/t/$slug/payment/$provider'
+    | '/t/$slug/sim-cards/confirm'
+    | '/t/$slug/sim-cards/register'
     | '/t/$slug/dashboard/'
   fileRoutesById: FileRoutesById
 }
@@ -686,10 +686,8 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   ProvidersRoute: typeof ProvidersRoute
   RewardsRoute: typeof RewardsRoute
-  SimCardsRoute: typeof SimCardsRoute
-  SimCardsRegisterRoute: typeof SimCardsRegisterRoute
-  SimCardsConfirmRoute: typeof SimCardsConfirmRoute
   ShopRoute: typeof ShopRoute
+  SimCardsRoute: typeof SimCardsRouteWithChildren
   CategoriesProviderRoute: typeof CategoriesProviderRoute
   DashboardTypeRoute: typeof DashboardTypeRoute
   DashboardLoginRoute: typeof DashboardLoginRoute
@@ -710,10 +708,8 @@ export interface RootRouteChildren {
   TSlugProfileRoute: typeof TSlugProfileRoute
   TSlugProvidersRoute: typeof TSlugProvidersRoute
   TSlugRewardsRoute: typeof TSlugRewardsRoute
-  TSlugSimCardsRoute: typeof TSlugSimCardsRoute
-  TSlugSimCardsRegisterRoute: typeof TSlugSimCardsRegisterRoute
-  TSlugSimCardsConfirmRoute: typeof TSlugSimCardsConfirmRoute
   TSlugShopRoute: typeof TSlugShopRoute
+  TSlugSimCardsRoute: typeof TSlugSimCardsRouteWithChildren
   TSlugIndexRoute: typeof TSlugIndexRoute
   TSlugCategoriesProviderRoute: typeof TSlugCategoriesProviderRoute
   TSlugDashboardTypeRoute: typeof TSlugDashboardTypeRoute
@@ -802,32 +798,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RewardsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sim-cards': {
-      id: '/sim-cards'
-      path: '/sim-cards'
-      fullPath: '/sim-cards'
-      preLoaderRoute: typeof SimCardsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sim-cards/register': {
-      id: '/sim-cards/register'
-      path: '/sim-cards/register'
-      fullPath: '/sim-cards/register'
-      preLoaderRoute: typeof SimCardsRegisterRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sim-cards/confirm': {
-      id: '/sim-cards/confirm'
-      path: '/sim-cards/confirm'
-      fullPath: '/sim-cards/confirm'
-      preLoaderRoute: typeof SimCardsConfirmRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/shop': {
       id: '/shop'
       path: '/shop'
       fullPath: '/shop'
       preLoaderRoute: typeof ShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sim-cards': {
+      id: '/sim-cards'
+      path: '/sim-cards'
+      fullPath: '/sim-cards'
+      preLoaderRoute: typeof SimCardsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -906,6 +888,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/payment/$provider'
       preLoaderRoute: typeof PaymentProviderRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/sim-cards/confirm': {
+      id: '/sim-cards/confirm'
+      path: '/confirm'
+      fullPath: '/sim-cards/confirm'
+      preLoaderRoute: typeof SimCardsConfirmRouteImport
+      parentRoute: typeof SimCardsRoute
+    }
+    '/sim-cards/register': {
+      id: '/sim-cards/register'
+      path: '/register'
+      fullPath: '/sim-cards/register'
+      preLoaderRoute: typeof SimCardsRegisterRouteImport
+      parentRoute: typeof SimCardsRoute
     }
     '/admin/resellers/': {
       id: '/admin/resellers/'
@@ -1033,32 +1029,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TSlugRewardsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/t/$slug/sim-cards': {
-      id: '/t/$slug/sim-cards'
-      path: '/t/$slug/sim-cards'
-      fullPath: '/t/$slug/sim-cards'
-      preLoaderRoute: typeof TSlugSimCardsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/t/$slug/sim-cards/register': {
-      id: '/t/$slug/sim-cards/register'
-      path: '/t/$slug/sim-cards/register'
-      fullPath: '/t/$slug/sim-cards/register'
-      preLoaderRoute: typeof TSlugSimCardsRegisterRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/t/$slug/sim-cards/confirm': {
-      id: '/t/$slug/sim-cards/confirm'
-      path: '/t/$slug/sim-cards/confirm'
-      fullPath: '/t/$slug/sim-cards/confirm'
-      preLoaderRoute: typeof TSlugSimCardsConfirmRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/t/$slug/shop': {
       id: '/t/$slug/shop'
       path: '/t/$slug/shop'
       fullPath: '/t/$slug/shop'
       preLoaderRoute: typeof TSlugShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/t/$slug/sim-cards': {
+      id: '/t/$slug/sim-cards'
+      path: '/t/$slug/sim-cards'
+      fullPath: '/t/$slug/sim-cards'
+      preLoaderRoute: typeof TSlugSimCardsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/t/$slug/categories/$provider': {
@@ -1103,6 +1085,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TSlugPaymentProviderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/t/$slug/sim-cards/confirm': {
+      id: '/t/$slug/sim-cards/confirm'
+      path: '/confirm'
+      fullPath: '/t/$slug/sim-cards/confirm'
+      preLoaderRoute: typeof TSlugSimCardsConfirmRouteImport
+      parentRoute: typeof TSlugSimCardsRoute
+    }
+    '/t/$slug/sim-cards/register': {
+      id: '/t/$slug/sim-cards/register'
+      path: '/register'
+      fullPath: '/t/$slug/sim-cards/register'
+      preLoaderRoute: typeof TSlugSimCardsRegisterRouteImport
+      parentRoute: typeof TSlugSimCardsRoute
+    }
   }
 }
 
@@ -1130,6 +1126,34 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
+interface SimCardsRouteChildren {
+  SimCardsConfirmRoute: typeof SimCardsConfirmRoute
+  SimCardsRegisterRoute: typeof SimCardsRegisterRoute
+}
+
+const SimCardsRouteChildren: SimCardsRouteChildren = {
+  SimCardsConfirmRoute: SimCardsConfirmRoute,
+  SimCardsRegisterRoute: SimCardsRegisterRoute,
+}
+
+const SimCardsRouteWithChildren = SimCardsRoute._addFileChildren(
+  SimCardsRouteChildren,
+)
+
+interface TSlugSimCardsRouteChildren {
+  TSlugSimCardsConfirmRoute: typeof TSlugSimCardsConfirmRoute
+  TSlugSimCardsRegisterRoute: typeof TSlugSimCardsRegisterRoute
+}
+
+const TSlugSimCardsRouteChildren: TSlugSimCardsRouteChildren = {
+  TSlugSimCardsConfirmRoute: TSlugSimCardsConfirmRoute,
+  TSlugSimCardsRegisterRoute: TSlugSimCardsRegisterRoute,
+}
+
+const TSlugSimCardsRouteWithChildren = TSlugSimCardsRoute._addFileChildren(
+  TSlugSimCardsRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
@@ -1142,10 +1166,8 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   ProvidersRoute: ProvidersRoute,
   RewardsRoute: RewardsRoute,
-  SimCardsRoute: SimCardsRoute,
-  SimCardsRegisterRoute: SimCardsRegisterRoute,
-  SimCardsConfirmRoute: SimCardsConfirmRoute,
   ShopRoute: ShopRoute,
+  SimCardsRoute: SimCardsRouteWithChildren,
   CategoriesProviderRoute: CategoriesProviderRoute,
   DashboardTypeRoute: DashboardTypeRoute,
   DashboardLoginRoute: DashboardLoginRoute,
@@ -1166,10 +1188,8 @@ const rootRouteChildren: RootRouteChildren = {
   TSlugProfileRoute: TSlugProfileRoute,
   TSlugProvidersRoute: TSlugProvidersRoute,
   TSlugRewardsRoute: TSlugRewardsRoute,
-  TSlugSimCardsRoute: TSlugSimCardsRoute,
-  TSlugSimCardsRegisterRoute: TSlugSimCardsRegisterRoute,
-  TSlugSimCardsConfirmRoute: TSlugSimCardsConfirmRoute,
   TSlugShopRoute: TSlugShopRoute,
+  TSlugSimCardsRoute: TSlugSimCardsRouteWithChildren,
   TSlugIndexRoute: TSlugIndexRoute,
   TSlugCategoriesProviderRoute: TSlugCategoriesProviderRoute,
   TSlugDashboardTypeRoute: TSlugDashboardTypeRoute,
