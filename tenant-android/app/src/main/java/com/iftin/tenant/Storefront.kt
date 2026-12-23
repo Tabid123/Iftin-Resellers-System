@@ -341,7 +341,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             grid -> NativeVoicePrompts.play(context,
                 if (providerName.contains("hormuud", true)) "packages-hormuud" else "packages")
             providerId != null && tab == 0 -> NativeVoicePrompts.play(context, "categories")
-            home -> NativeVoicePrompts.playSequence(context, listOf("welcome", "provider-selection"))
+            home -> NativeVoicePrompts.play(context, "provider-selection")
         }
     }
     val titleTint = headerContent

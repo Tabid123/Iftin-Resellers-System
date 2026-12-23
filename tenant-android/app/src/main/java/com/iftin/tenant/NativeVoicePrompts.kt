@@ -32,7 +32,7 @@ internal object NativeVoicePrompts {
     // Al-Islaam voice prompts copied for the Kotlin native template only.
     // Assets are base64 text (voices/*.mp3.b64) decoded to cache at runtime,
     // because binary assets cannot be pushed through the GitHub connector.
-    private val b64Kinds = setOf("welcome","provider-selection","categories","packages",
+    private val b64Kinds = setOf("provider-selection","categories","packages",
         "packages-hormuud","payment-method","payer-number","confirmation",
         "receiver-5g","receiver-adsl","receiver-adsl-arday","receiver-amtel","receiver-dsl",
         "receiver-hormuud-internet","receiver-hormuud-voice","receiver-somlink",
