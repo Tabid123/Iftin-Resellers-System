@@ -109,7 +109,11 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
     var ordersLoaded by remember(tenant, registered) {
         mutableStateOf(ordersCache.containsKey("$tenant:${registered.orEmpty()}"))
     }
-    var statuses by remember(tenant) { mutableStateOf(emptyMap<String, String>()) }
+    // Statuses cached with orders: first render must show the real status,
+    // never a guessed "Sugaya" while the status request is in flight.
+    var statuses by remember(tenant, registered) {
+        mutableStateOf(statusesCache["$tenant:${registered.orEmpty()}"] ?: emptyMap())
+    }
     LaunchedEffect(registered, tenant) {
         val sender = registered ?: return@LaunchedEffect
         while (true) {
@@ -121,22 +125,30 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                     catch (_: org.json.JSONException) { emptyList() }
                 }
             } else emptyList()
-            orders = (remoteOrders + localOrders)
+            val merged = (remoteOrders + localOrders)
                 .distinctBy { it.optString("id") }
                 .sortedByDescending { it.optString("created_at") }
-            ordersCache["$tenant:$sender"] = orders
-            ordersLoaded = true
-            val ids = orders.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
+            val ids = merged.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
                 runCatching { UUID.fromString(row.optString("id")).toString() }.getOrNull()
             }.take(50)
-            if (ids.isNotEmpty() && connectedNow(context)) {
-                val fresh = withContext(Dispatchers.IO) {
+            // Fetch statuses BEFORE publishing orders, then set both together
+            // so no frame ever renders an order with an unknown status.
+            val fresh = if (ids.isNotEmpty() && connectedNow(context)) {
+                withContext(Dispatchers.IO) {
                     try { fetchNativeOrderStatuses(context, tenant, sender, ids) }
                     catch (_: java.io.IOException) { emptyMap() }
                     catch (_: org.json.JSONException) { emptyMap() }
                 }
-                statuses = statuses + fresh
-            }
+            } else emptyMap()
+            val mergedStatuses = statuses + merged.mapNotNull { row ->
+                row.optString("delivery_status").takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { row.optString("id") to it }
+            }.toMap() + fresh
+            statuses = mergedStatuses
+            statusesCache["$tenant:$sender"] = mergedStatuses
+            orders = merged
+            ordersCache["$tenant:$sender"] = merged
+            ordersLoaded = true
             delay(15_000)
         }
     }
@@ -176,7 +188,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             var orderQuery by rememberSaveable(tenant) { mutableStateOf("") }
             var searchOpen by rememberSaveable(tenant) { mutableStateOf(false) }
             var statusFilter by rememberSaveable(tenant) { mutableIntStateOf(-1) }
-            fun orderStatusGroup(order: JSONObject): Int = when (statuses[order.optString("id")]?.lowercase(Locale.ROOT)) {
+            fun orderStatusGroup(order: JSONObject): Int = when (orderStatusOf(order, statuses)?.lowercase(Locale.ROOT)) {
                 "delivered" -> 0
                 "failed" -> 2
                 else -> 1
@@ -255,7 +267,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
                 }
                 val provider = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
-                NativeOrderCard(order, provider, statuses[order.optString("id")], primary, usesShillings)
+                NativeOrderCard(order, provider, orderStatusOf(order, statuses), primary, usesShillings)
             }
             if (onBrowse == null) TextButton(onClick = {
                 prefs.edit().remove(tenant).apply()
@@ -414,10 +426,19 @@ private fun TenantAuthBrand(title: String, logo: String, subtitle: String) {
     }
 }
 
+// Real status only: fetched/cached status, else the order's own field,
+// else "pending" only for a genuinely queued offline order. Unknown stays
+// unknown ("Hubinaya…") instead of being guessed as Sugaya.
+private fun orderStatusOf(order: JSONObject, statuses: Map<String, String>): String? =
+    statuses[order.optString("id")]
+        ?: order.optString("delivery_status").takeIf { it.isNotBlank() && it != "null" }
+        ?: if (order.optBoolean("queued")) "pending" else null
+
 private fun nativeOrderStatusLabel(status: String?): String = when (status?.lowercase(Locale.ROOT)) {
     "delivered" -> "Guulaystay"
     "failed" -> "Fashilmay"
-    null, "" -> "Sugaya"
+    "pending", "queued" -> "Sugaya"
+    null, "" -> "Hubinaya…"
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
@@ -1014,3 +1035,4 @@ private fun OfflinePrefixError(phone: String, prefixes: List<String>) {
 }
 
 private val ordersCache = mutableMapOf<String, List<JSONObject>>()
+private val statusesCache = mutableMapOf<String, Map<String, String>>()

@@ -455,7 +455,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else if (tenant.optString("logo_url").isNotBlank()) {
                     // Prototype centre is the tenant logo only (56px).
                     StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp),
-                        fallback = "tenant-login-logo.png")
+                        fallback = "tenant-login-logo.png", placeholderText = name)
                 } else {
                     Text(name, color = Color(0xFF122922), fontSize = 17.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -506,18 +506,21 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     listState.scrollToItem((if (grid) featuredIndex / 2 else featuredIndex) + 1)
                 }
             }
-            LazyColumn(
+            // Dejinta renders its own LazyColumn (below): as one giant item
+            // in this list the whole page was measured/composed at once,
+            // which made its scroll heavy unlike the subdivided home page.
+            if (tab == 3 && purchase == null) {
+                TenantSettings(tenant, primary, signedInPhone, ::openSupport, bigText) { value -> bigText = value; settingsPrefs.edit().putBoolean("$tenantId:big_text", value).apply() }
+            } else LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = when { purchase != null -> PaddingValues(0.dp); grid -> PaddingValues(0.dp); home -> PaddingValues(start=17.dp,end=17.dp,top=14.dp,bottom=24.dp); else -> PaddingValues(start=17.dp,end=17.dp,top=0.dp,bottom=24.dp) },
+                contentPadding = when { purchase != null -> PaddingValues(0.dp); grid -> PaddingValues(top = 18.dp, bottom = 24.dp); home -> PaddingValues(start=17.dp,end=17.dp,top=14.dp,bottom=24.dp); else -> PaddingValues(start=17.dp,end=17.dp,top=0.dp,bottom=24.dp) },
                 verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else if (tab == 0 && provider == null) 0.dp else 12.dp)
             ) {
                 if (purchase != null) {
                     item { key(purchaseId) { PurchasePreview(catalog, purchase, providerId.orEmpty(), brand, loadPayments, false, signedInPhone, usesShillings) { closePurchase() } } }
                 } else if (tab == 2) {
                     item { NotificationsPage(notificationRows, notificationsFailed, primary, seenNotifications, ::notificationKey, { markNotificationsSeen(it) }, { notificationsAttempt++ }, bigText) }
-                } else if (tab == 3) {
-                    item { TenantSettings(tenant, primary, signedInPhone, ::openSupport, bigText) { value -> bigText = value; settingsPrefs.edit().putBoolean("$tenantId:big_text", value).apply() } }
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (!showPackages) {
@@ -575,7 +578,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                                 "vip bundle" -> Icons.Outlined.Star
                                                 else -> Icons.Outlined.Wifi
                                             },
-                                            iconTint = color
+                                            iconTint = color,
+                                            placeholderText = if (provider == null) label else null
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth() else Modifier,
@@ -1376,13 +1380,25 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 @Composable
 internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
-    bundledPath: String? = null, networkAvailable: Boolean = true, imageRevision: Int = 0) {
+    bundledPath: String? = null, networkAvailable: Boolean = true, imageRevision: Int = 0,
+    placeholderText: String? = null) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = (decodeWidthDp * density).toInt().coerceAtLeast(1)
     val cacheKey = remember(path, fallback, limit, bundledPath, imageRevision) { "$path|$fallback|$limit|$bundledPath|$imageRevision" }
-    val bitmap by produceState<ImageBitmap?>(storefrontImages.get(cacheKey), cacheKey, networkAvailable) {
-        if (value == null) value = withContext(Dispatchers.IO) {
+    // Logos (small decode) are pinned in a never-evicted map: the shared
+    // 6MB LruCache evicts them while browsing categories/packages, so on
+    // returning home the header/provider logo fell back to a placeholder.
+    val pinned = decodeWidthDp <= 160 && fallback != null
+    fun cached(): ImageBitmap? = (if (pinned) pinnedStorefrontImages[cacheKey] else null)
+        ?: storefrontImages.get(cacheKey)
+        ?: fallback?.let { storefrontImages.get("$it:$limit") }
+    val bitmap by produceState<ImageBitmap?>(cached(), cacheKey, networkAvailable) {
+        var attempt = 0
+        while (value == null && attempt < 3) {
+            if (attempt > 0) delay(1200L * attempt)
+            attempt++
+            value = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             local?.let { decodeAsset(context.assets, it, limit) }
                 ?: bundledPath?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
@@ -1397,11 +1413,19 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                     }.getOrNull()
                 } else null)
                 ?: fallback?.let { decodeAsset(context.assets, it, limit) }
-        }.also { decoded -> if (decoded != null) storefrontImages.put(cacheKey, decoded) }
+            }.also { decoded ->
+                if (decoded != null) {
+                    storefrontImages.put(cacheKey, decoded)
+                    if (pinned) pinnedStorefrontImages[cacheKey] = decoded
+                }
+            }
+        }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         val image = bitmap
         if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+        else if (!placeholderText.isNullOrBlank()) Text(placeholderText.trim().take(1).uppercase(Locale.ROOT),
+            color = Color(0xFF006943), fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
         else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) Color(0xFF94A3B8) else iconTint, modifier = Modifier.size(28.dp))
     }
 }
@@ -1554,6 +1578,10 @@ private fun decodeSvgImage(bytes: ByteArray, limit: Int): ImageBitmap? = runCatc
     android.graphics.Canvas(bitmap).drawPicture(svg.renderToPicture(size, size))
     bitmap.asImageBitmap()
 }.getOrNull()
+
+// Never-evicted cache for small logos only (header, provider, payment):
+// a handful of tiny bitmaps, so the logo always shows after navigation.
+private val pinnedStorefrontImages = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
 private val storefrontImages = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
@@ -1830,10 +1858,11 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
     var soundPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_sound", false)) }
     fun savePref(key: String, value: Boolean) { prefs.edit().putBoolean("$tenantId:$key", value).apply() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Dejinta", fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item(key = "title") { Text("Dejinta", fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922)) }
         // Identity: what the demo Dejinta was missing from Profile.
-        Row(
+        item(key = "identity") { Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp))
                 .background(remember { Brush.linearGradient(listOf(Color(0xFF054637), Color(0xFF00895A))) }).padding(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
@@ -1853,8 +1882,8 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
                     Text("Verified Account", fontSize = (12 * scale).sp, color = Color(0xFFDAF5E7))
                 }
             }
-        }
-        SettingsGroupTitle("Ogeysiisyada", scale)
+        } }
+        item(key = "notif") { Column { SettingsGroupTitle("Ogeysiisyada", scale)
         SettingsBlock {
             SettingsToggle(Icons.Outlined.ReceiptLong, "Dalabyada", "La soco dalabkaaga", Color(0xFF007550), ordersPref, scale) {
                 ordersPref = it; savePref("pref_orders", it)
@@ -1867,12 +1896,12 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
             SettingsToggle(Icons.Outlined.VolumeUp, "Codka", "Codka ogeysiisyada", Color(0xFF996009), soundPref, scale) {
                 soundPref = it; savePref("pref_sound", it)
             }
-        }
-        SettingsGroupTitle("Muuqaalka", scale)
+        } } }
+        item(key = "look") { Column { SettingsGroupTitle("Muuqaalka", scale)
         SettingsBlock {
             SettingsToggle(Icons.Outlined.TextFields, "Qoraal weyn", "Ogeysiisyada iyo dejinta", Color(0xFF236BAC), bigText, scale, onBigTextChange)
-        }
-        SettingsGroupTitle("Caawinta iyo xogta", scale)
+        } } }
+        item(key = "help") { Column { SettingsGroupTitle("Caawinta iyo xogta", scale)
         SettingsBlock {
         ProfileOption("Taageero — WhatsApp", Icons.Outlined.ChatBubbleOutline, primary) { openSupport(true) }
         SettingsDivider()
@@ -1900,13 +1929,15 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
         SettingsDivider()
         ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
-        }
-        StorefrontImage("", Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).width(150.dp).height(52.dp)
+        } } }
+        item(key = "iftin") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        StorefrontImage("", Modifier.padding(top = 10.dp).width(150.dp).height(52.dp)
             .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
             fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 150)
-        Text("Dejintani qalabkan ayay ku kaydsan tahay.", Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center, fontSize = (12 * scale).sp, color = Color(0xFF62766E))
-        if (error) TenantNotice("Ficilka lama furi karin. Mar kale isku day.", Color(0xFFB91C1C))
+        } }
+        item(key = "note") { Text("Dejintani qalabkan ayay ku kaydsan tahay.", Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center, fontSize = (12 * scale).sp, color = Color(0xFF62766E)) }
+        if (error) item(key = "error") { TenantNotice("Ficilka lama furi karin. Mar kale isku day.", Color(0xFFB91C1C)) }
     }
     if (aboutOpen) XirmoSheet(name, { aboutOpen = false }) {
         Text("Xirmo · Iftin Digital Solutions", fontSize = (15 * scale).sp, color = Color(0xFF122922))
