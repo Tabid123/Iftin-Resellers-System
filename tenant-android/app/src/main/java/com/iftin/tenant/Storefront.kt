@@ -63,6 +63,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -331,6 +333,17 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     LaunchedEffect(home) { if (!home) { support=false; assistant=false } }
     BackHandler(home && support) { support=false }
     val grid = showPackages && purchase == null && tab == 0
+    // Native voice prompts (Al-Islaam recordings, Kotlin template only)
+    LaunchedEffect(home, providerId, categoryId, grid, purchase?.optString("id"), offline) {
+        when {
+            offline -> Unit // offline voice already played by openSavedOffline
+            purchase != null -> NativeVoicePrompts.play(context, "payment-method")
+            grid -> NativeVoicePrompts.play(context,
+                if (providerName.contains("hormuud", true)) "packages-hormuud" else "packages")
+            providerId != null && tab == 0 -> NativeVoicePrompts.play(context, "categories")
+            home -> NativeVoicePrompts.play(context, "provider-selection")
+        }
+    }
     val titleTint = headerContent
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
@@ -372,6 +385,16 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             }
             if (providerId != null || offline || offlineSetup || tab != 0) Spacer(Modifier.width(40.dp)) 
                 if (home) {
+                    var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
+                    IconButton(onClick = {
+                        voiceMuted = !voiceMuted
+                        NativeVoicePrompts.setMuted(context, voiceMuted)
+                        if (!voiceMuted) NativeVoicePrompts.replay(context)
+                    }, modifier = Modifier.size(40.dp).background(Color.White.copy(.16f), CircleShape)) {
+                        Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
+                            if (voiceMuted) "Codka shid" else "Codka demi", tint = Color.White)
+                    }
+                    Spacer(Modifier.width(10.dp))
                     HelpButton(tenant,primary,::openSupport,false,{},callOnly=true)
                     if (aiEnabled) {
                         Spacer(Modifier.width(10.dp))
@@ -784,6 +807,15 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val configuredReceiverRules = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes") != null
         var receiver by rememberSaveable(methodId, providerId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) allowedReceiverPrefixes.firstOrNull().orEmpty() else "") }
         var review by rememberSaveable(methodId, offline) { mutableStateOf(offline) }
+        LaunchedEffect(review, methodId) {
+            if (review) NativeVoicePrompts.play(context, "confirmation")
+            else NativeVoicePrompts.playSequence(context, listOf("payer-number",
+                NativeVoicePrompts.receiverKind(
+                    catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }
+                        ?.optString("provider_name").orEmpty(),
+                    pack.optString("category_name"), pack.optString("package_name").ifBlank { pack.optString("name") },
+                    pack.optString("connection_type_label"))))
+        }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
