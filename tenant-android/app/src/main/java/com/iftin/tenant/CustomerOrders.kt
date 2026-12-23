@@ -1027,8 +1027,7 @@ private fun AyaanOfflineForm(
         Spacer(Modifier.height(24.dp))
         StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", crop = true)
         Spacer(Modifier.height(24.dp))
-        Text("Iibso Internet adigoo
-Offline ah!", Modifier.widthIn(max = 384.dp),
+        Text("Iibso Internet adigoo\nOffline ah!", Modifier.widthIn(max = 384.dp),
             style = androidx.compose.ui.text.TextStyle(
                 brush = Brush.linearGradient(listOf(primary, lerp(primary, Color(0xFF22C55E), .45f))),
                 textAlign = TextAlign.Center, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold))
