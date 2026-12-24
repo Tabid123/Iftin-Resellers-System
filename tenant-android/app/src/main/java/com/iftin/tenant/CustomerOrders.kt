@@ -725,23 +725,24 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                 Spacer(Modifier.height(6.dp))
             } else {
                 val logoShape = RoundedCornerShape(30.dp)
-                Box(Modifier.size(132.dp).shadow(3.dp, logoShape).clip(logoShape).background(blue)) {
+                Box(Modifier.size(if (showControls) 92.dp else 132.dp).shadow(3.dp, logoShape).clip(logoShape).background(blue)) {
                     StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", crop = true)
                 }
-                Spacer(Modifier.height(16.dp))
-                Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = 36.sp,
-                    lineHeight = 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(if (showControls) 10.dp else 16.dp))
+                Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = if (showControls) 30.sp else 36.sp,
+                    lineHeight = if (showControls) 30.sp else 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(if (showControls) 8.dp else 14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
                     Text(tr("Internet aad ku kalsoon tahay"), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(if (showControls) 12.dp else 22.dp))
             }
             content()
             run {
-                Spacer(Modifier.height(if (compact) 4.dp else 28.dp))
+                Spacer(Modifier.height(if (compact) 4.dp else if (showControls) 10.dp else 28.dp))
+                if (showControls) AppUiControls(blue)
                 TextButton(onClick = { openLink("https://iftindigital.com") }) {
                     Text(tr("Powered by Iftin Digital Solutions"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
                 }
@@ -749,7 +750,6 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                     Text(tr("Secure privacy policy"), color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline)
                 }
                 if (linkError) Text(tr("Bogga lama furi karin."), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                if (showControls) AppUiControls(blue)
             }
         }
     }
@@ -974,7 +974,7 @@ private fun AyaanOfflineForm(
                 textAlign = TextAlign.Center, color = P.ink, fontSize = 14.sp, lineHeight = 21.sp)
             Text(tr("🎉 Mahadsanid!"), fontSize = 17.sp, color = P.ink)
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(if (showControls) 12.dp else 22.dp))
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OfflinePhoneField(tr("📤 Lambarka lacagta laga dirayo"), sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue, senderName, providers, true)
             OfflinePrefixError(sender,senderPrefixes)

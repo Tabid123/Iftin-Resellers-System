@@ -114,7 +114,7 @@ internal object AppUi {
     fun load(context: android.content.Context) {
         if (loaded) return; loaded = true
         val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-        lang = prefs.getString("lang", "en") ?: "en"
+        lang = prefs.getString("lang_v2", "en") ?: "en" // v2: ignore pre-selector installs, default English
         dark = when (prefs.getString("dark_mode", "system")) {
             "dark" -> true; "light" -> false
             else -> (context.resources.configuration.uiMode and
@@ -125,7 +125,7 @@ internal object AppUi {
     fun setLang(context: android.content.Context, value: String) {
         lang = value
         context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-            .edit().putString("lang", value).apply()
+            .edit().putString("lang_v2", value).apply()
     }
     fun setDark(context: android.content.Context, value: Boolean) {
         dark = value
@@ -160,7 +160,9 @@ internal fun AppUiRoot(content: @Composable () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     val dark = AppUi.dark
     SideEffect {
-        val window = (view.context as? android.app.Activity)?.window
+        var ctx: android.content.Context? = view.context
+            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+            val window = (ctx as? android.app.Activity)?.window
         if (window != null) {
             val bar = if (dark) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
             @Suppress("DEPRECATION") window.statusBarColor = bar
