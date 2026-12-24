@@ -25,6 +25,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +90,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = P.header) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
+                    var splashDone by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(catalog != null) { if (catalog != null && !splashDone) { delay(3030); splashDone = true } }
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -151,12 +170,12 @@ class MainActivity : ComponentActivity() {
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
                         val darkBars = AppUi.dark
                         SideEffect {
-                            val bar = if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
+                            val bar = if (!splashDone) barColor.toArgb() else if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
                             window.statusBarColor = bar
                             window.navigationBarColor = bar
                             WindowCompat.getInsetsController(window, window.decorView).apply {
-                                isAppearanceLightStatusBars = !darkBars
-                                isAppearanceLightNavigationBars = !darkBars
+                                isAppearanceLightStatusBars = splashDone && !darkBars
+                                isAppearanceLightNavigationBars = splashDone && !darkBars
                             }
                         }
                         val tenantId = tenant.getString("id")
@@ -260,6 +279,7 @@ class MainActivity : ComponentActivity() {
                         }
                             }
                         }
+                        if (!splashDone) CircularRevealSplash(tenant, barColor)
                     }
                 }
             }
@@ -562,4 +582,48 @@ internal fun nativeReceiverRoutes(catalog: JSONObject): Map<String, String> {
     val selected = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes")
     val allowed = selected?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.toSet() }
     return if (allowed == null) routes else routes.filterKeys { it in allowed }
+}
+
+// Splash option 3 (preview__7.html): Circular Reveal.
+// Tenant-primary circle expands from centre (0 -> 13% in 520ms after 100ms,
+// then to full in 780ms, ease-in-out), logo pops scale .3 -> 1 + fade over
+// 850ms from 420ms, hold, then at 2250ms the home/login circle-reveals over
+// 780ms (splash clipped to a shrinking circle). Total ~3030ms.
+@Composable
+private fun CircularRevealSplash(tenant: JSONObject, primary: Color) {
+    val circle = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(0.3f) }
+    val logoAlpha = remember { Animatable(0f) }
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        launch { delay(100); circle.animateTo(0.13f, tween(520)); circle.animateTo(1.25f, tween(780)) }
+        launch { delay(420); launch { logoAlpha.animateTo(1f, tween(850)) }; logoScale.animateTo(1f, tween(850)) }
+        delay(2250); reveal.animateTo(0f, tween(780))
+    }
+    val clipShape = remember(reveal.value) {
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val r = maxOf(size.width, size.height) * 0.75f * reveal.value
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(size.width / 2 - r, size.height / 2 - r, size.width / 2 + r, size.height / 2 + r))
+                }
+                return Outline.Generic(path)
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().clip(clipShape).background(P.header), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(primary, radius = maxOf(size.width, size.height) * 0.75f * circle.value,
+                center = Offset(size.width / 2, size.height / 2))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.alpha(logoAlpha.value).scale(logoScale.value)) {
+            StorefrontImage(tenant.optString("logo_url"), Modifier.size(150.dp),
+                fallback = "tenant-login-logo.png", placeholderText = tenant.optString("name"),
+                decodeWidthDp = 220, stripBackground = true)
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.material3.Text(tenant.optString("name").uppercase(), color = Color.White,
+                fontSize = 26.sp, fontWeight = FontWeight.Black)
+        }
+    }
 }

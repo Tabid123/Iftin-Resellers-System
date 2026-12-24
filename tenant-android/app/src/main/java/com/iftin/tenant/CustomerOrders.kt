@@ -434,7 +434,7 @@ private fun TenantAuthBrand(title: String, logo: String, subtitle: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (logo.isNotBlank() && logo != "null") StorefrontImage(logo, Modifier.size(100.dp))
+        if (logo.isNotBlank() && logo != "null") StorefrontImage(logo, Modifier.size(100.dp), stripBackground = true)
         Text(title, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(subtitle, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
@@ -481,7 +481,7 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(37.dp).padding(2.dp),
                     contentAlignment = Alignment.Center) {
-                    if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
+                    if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network), stripBackground = true)
                     else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -622,7 +622,7 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(P.tint).padding(13.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network))
+                        if (provider != null) StorefrontImage(provider.optString("provider_logo"), Modifier.fillMaxSize(), providerLogo(network), stripBackground = true)
                         else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
                     }
                     Text(network.ifBlank { value("package_name") }, Modifier.weight(1f),
@@ -718,7 +718,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
         ) {
             if (compact) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StorefrontImage(logo, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), fallback = "tenant-login-logo.png", crop = true)
+                    StorefrontImage(logo, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), fallback = "tenant-login-logo.png", stripBackground = true)
                     Text(name.uppercase(Locale.ROOT), color = blue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(tr("Internet aad ku kalsoon tahay"), color = ink, fontSize = 12.sp)
@@ -726,7 +726,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
             } else {
                 val logoShape = RoundedCornerShape(30.dp)
                 Box(Modifier.size(if (showControls) 92.dp else 132.dp).shadow(3.dp, logoShape).clip(logoShape).background(blue)) {
-                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", crop = true)
+                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", stripBackground = true)
                 }
                 Spacer(Modifier.height(if (showControls) 10.dp else 16.dp))
                 Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = if (showControls) 30.sp else 36.sp,
@@ -962,7 +962,7 @@ private fun AyaanOfflineForm(
             OfflineStep("3", tr("Iibso"), false, blue)
         }
         Spacer(Modifier.height(24.dp))
-        StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", crop = true)
+        StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", stripBackground = true)
         Spacer(Modifier.height(16.dp))
         Text(tr("Iibso Internet adigoo Offline ah!"), Modifier.widthIn(max = 384.dp),
             style = androidx.compose.ui.text.TextStyle(brush = Brush.linearGradient(listOf(blue, accent)),
@@ -1026,7 +1026,7 @@ private fun OfflinePhoneField(label: String, value: String, onChange: (String) -
                     Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(P.border))
                 }
             },
-            trailingIcon = { if (network != null) StorefrontImage(providers.firstOrNull { it.optString("provider_name").equals(network,true) }?.optString("provider_logo").orEmpty(), Modifier.size(32.dp), providerLogo(network)) },
+            trailingIcon = { if (network != null) StorefrontImage(providers.firstOrNull { it.optString("provider_name").equals(network,true) }?.optString("provider_logo").orEmpty(), Modifier.size(32.dp), providerLogo(network), stripBackground = true) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = if(next) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = P.border))
     }

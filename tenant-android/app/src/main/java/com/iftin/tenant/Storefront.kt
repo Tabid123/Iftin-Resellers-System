@@ -57,6 +57,8 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.activity.compose.BackHandler
@@ -1029,7 +1031,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 } else if (tenant.optString("logo_url").isNotBlank()) {
                     // Prototype centre is the tenant logo only (56px).
                     StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp),
-                        fallback = "tenant-login-logo.png", placeholderText = name)
+                        fallback = "tenant-login-logo.png", placeholderText = name, stripBackground = true)
                 } else {
                     Text(name, color = P.ink, fontSize = 17.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -1043,7 +1045,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             } else if (subScreen) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     StorefrontImage(provider?.optString("provider_logo").orEmpty(), Modifier.size(44.dp),
-                        providerLogo(providerName))
+                        providerLogo(providerName), stripBackground = true)
                 }
             } else {
                 var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
@@ -1549,7 +1551,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 StorefrontImage(billProvider?.optString("provider_logo").orEmpty(), Modifier.size(29.dp),
-                    providerLogo(billProvider?.optString("provider_name").orEmpty()))
+                    providerLogo(billProvider?.optString("provider_name").orEmpty()), stripBackground = true)
                 Text(billProvider?.optString("provider_name").orEmpty(), fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold, color = P.ink)
             }
@@ -1587,7 +1589,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     contentAlignment = Alignment.Center) {
                     StorefrontImage(method.optString("provider_logo"), Modifier.fillMaxSize(), paymentLogo(name),
                         crop = false, decodeWidthDp = 128,
-                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone)
+                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone, stripBackground = true)
                 }
                 Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
                 Box(Modifier.size(20.dp).background(if (picked) Color(0xFF007952) else Color.Transparent, CircleShape)
@@ -1733,7 +1735,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 else StorefrontImage(selected.optString("provider_logo"), Modifier.fillMaxSize(),
                                     paymentLogo(selected.optString("provider_name")), crop = false, decodeWidthDp = 160,
                                     emptyIcon = Icons.Outlined.Smartphone,
-                                    iconTint = paymentTone(selected.optString("provider_name"), brand))
+                                    iconTint = paymentTone(selected.optString("provider_name"), brand), stripBackground = true)
                             }
                             Column(Modifier.weight(1f)) {
                                 if (!review) {
@@ -1977,15 +1979,75 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
     }
 }
 
+
+// Remove a solid logo background at runtime (Saabir: all logos, even ones
+// shipped with a background, must show without it). Flood-fill from the
+// edges: only background connected to the border is cleared, so white
+// details inside the logo survive. Already-transparent logos pass through
+// (only trimmed). Result is cached by StorefrontImage's cache key.
+internal fun stripLogoBackground(source: ImageBitmap): ImageBitmap = runCatching {
+    val w = source.width; val h = source.height
+    if (w < 4 || h < 4) return@runCatching source
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawBitmap(source.asAndroidBitmap(), 0f, 0f, null)
+    val px = IntArray(w * h); bmp.getPixels(px, 0, w, 0, 0, w, h)
+    fun alpha(c: Int) = (c ushr 24) and 0xFF
+    // Corner samples: if mostly transparent already, just trim below.
+    val corners = listOf(px[0], px[w - 1], px[(h - 1) * w], px[h * w - 1])
+    val opaqueCorners = corners.filter { alpha(it) > 200 }
+    if (opaqueCorners.isNotEmpty()) {
+        val br = opaqueCorners.sumOf { (it shr 16) and 0xFF } / opaqueCorners.size
+        val bg = opaqueCorners.sumOf { (it shr 8) and 0xFF } / opaqueCorners.size
+        val bb = opaqueCorners.sumOf { it and 0xFF } / opaqueCorners.size
+        // Only strip a light/near-solid background; a dark photo-like edge is left alone.
+        val light = (br + bg + bb) / 3 >= 200
+        val solid = opaqueCorners.all {
+            kotlin.math.abs(((it shr 16) and 0xFF) - br) < 28 &&
+            kotlin.math.abs(((it shr 8) and 0xFF) - bg) < 28 &&
+            kotlin.math.abs((it and 0xFF) - bb) < 28
+        }
+        if (light && solid) {
+            val tol = 42
+            fun isBg(c: Int): Boolean {
+                if (alpha(c) < 12) return true
+                val dr = ((c shr 16) and 0xFF) - br; val dg = ((c shr 8) and 0xFF) - bg; val db = (c and 0xFF) - bb
+                return dr * dr + dg * dg + db * db <= tol * tol
+            }
+            val seen = BooleanArray(w * h)
+            val queue = ArrayDeque<Int>()
+            fun push(i: Int) { if (!seen[i] && isBg(px[i])) { seen[i] = true; queue.addLast(i) } }
+            for (x in 0 until w) { push(x); push((h - 1) * w + x) }
+            for (y in 0 until h) { push(y * w); push(y * w + w - 1) }
+            while (queue.isNotEmpty()) {
+                val i = queue.removeFirst(); px[i] = 0
+                val x = i % w; val y = i / w
+                if (x > 0) push(i - 1); if (x < w - 1) push(i + 1)
+                if (y > 0) push(i - w); if (y < h - 1) push(i + w)
+            }
+            bmp.setPixels(px, 0, w, 0, 0, w, h)
+        }
+    }
+    // Trim fully-transparent borders so the logo fills its box.
+    var minX = w; var minY = h; var maxX = -1; var maxY = -1
+    for (y in 0 until h) for (x in 0 until w) if (alpha(px[y * w + x]) > 12) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x
+        if (y < minY) minY = y; if (y > maxY) maxY = y
+    }
+    if (maxX < 0) return@runCatching source
+    if (minX == 0 && minY == 0 && maxX == w - 1 && maxY == h - 1) bmp.asImageBitmap()
+    else Bitmap.createBitmap(bmp, minX, minY, maxX - minX + 1, maxY - minY + 1).asImageBitmap()
+}.getOrDefault(source)
+
 @Composable
 internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
     bundledPath: String? = null, networkAvailable: Boolean = true, imageRevision: Int = 0,
-    placeholderText: String? = null) {
+    placeholderText: String? = null, stripBackground: Boolean = false) {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = (decodeWidthDp * density).toInt().coerceAtLeast(1)
-    val cacheKey = remember(path, fallback, limit, bundledPath, imageRevision) { "$path|$fallback|$limit|$bundledPath|$imageRevision" }
+    val cacheKey = remember(path, fallback, limit, bundledPath, imageRevision, stripBackground) { "$path|$fallback|$limit|$bundledPath|$imageRevision|strip=$stripBackground" }
     // Logos (small decode) are pinned in a never-evicted map: the shared
     // 6MB LruCache evicts them while browsing categories/packages, so on
     // returning home the header/provider logo fell back to a placeholder.
@@ -2013,7 +2075,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                     }.getOrNull()
                 } else null)
                 ?: fallback?.let { decodeAsset(context.assets, it, limit) }
-            }.also { decoded ->
+            }.let { decoded -> if (stripBackground && decoded != null) stripLogoBackground(decoded) else decoded }.also { decoded ->
                 if (decoded != null) {
                     storefrontImages.put(cacheKey, decoded)
                     if (pinned) pinnedStorefrontImages[cacheKey] = decoded
@@ -2465,7 +2527,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         ) {
             Box(Modifier.size(55.dp).clip(RoundedCornerShape(13.dp)).background(P.card).padding(5.dp), contentAlignment = Alignment.Center) {
                 StorefrontImage(tenant.optString("logo_url"), Modifier.fillMaxSize(),
-                    fallback = "tenant-login-logo.png", crop = true, decodeWidthDp = 64)
+                    fallback = "tenant-login-logo.png", decodeWidthDp = 64, stripBackground = true)
             }
             Column(Modifier.weight(1f)) {
                 Text(name, fontWeight = FontWeight.Bold, fontSize = (17 * scale).sp, color = Color.White)
@@ -2657,7 +2719,7 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
             .border(1.dp, P.tint, RoundedCornerShape(14.dp)).padding(4.dp),
             contentAlignment = Alignment.Center) {
             StorefrontImage(provider?.optString("provider_logo") ?: featured.optString("provider_logo"),
-                Modifier.fillMaxSize(), providerLogo(network))
+                Modifier.fillMaxSize(), providerLogo(network), stripBackground = true)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name.ifBlank { featured.optString("data_amount") }, fontSize = 14.sp, fontWeight = FontWeight.Bold,
