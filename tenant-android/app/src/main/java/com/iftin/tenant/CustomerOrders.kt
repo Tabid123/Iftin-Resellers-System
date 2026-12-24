@@ -321,7 +321,6 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
 }
 
 @Composable
-@Composable
 internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>, primary: Color, accent: Color,
     kaafiye: Boolean, senders: List<String>, receiverRoutes: Map<String, String>, onExit: () -> Unit) {
     AppUiRoot { OfflineNumbersInner(tenantData, providers, primary, accent, kaafiye, senders, receiverRoutes, onExit) }

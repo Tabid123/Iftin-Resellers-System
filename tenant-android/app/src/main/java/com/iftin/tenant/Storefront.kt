@@ -137,14 +137,14 @@ internal object AppUi {
 // Professional palette: light = white header/nav (Saabir item 1), dark = deep
 // green-charcoal surfaces with soft borders, tenant colour stays the accent.
 internal object P {
-    val bg get() = if (AppUi.dark) Color(0xFF0D1512) else P.bg
-    val card get() = if (AppUi.dark) Color(0xFF16211C) else Color.White
-    val header get() = if (AppUi.dark) Color(0xFF101A15) else Color.White
-    val ink get() = if (AppUi.dark) Color(0xFFEDF5F0) else P.ink
-    val muted get() = if (AppUi.dark) Color(0xFF9DB4A8) else P.muted
-    val border get() = if (AppUi.dark) Color(0xFF26362E) else P.border
-    val tint get() = if (AppUi.dark) Color(0xFF1B2B22) else P.tint
-    val chip get() = if (AppUi.dark) Color(0xFF1E3328) else P.tint
+    val bg: Color get() = if (AppUi.dark) Color(0xFF0D1512) else Color(0xFFF4F7F6)
+    val card: Color get() = if (AppUi.dark) Color(0xFF16211C) else Color.White
+    val header: Color get() = if (AppUi.dark) Color(0xFF101A15) else Color.White
+    val ink: Color get() = if (AppUi.dark) Color(0xFFEDF5F0) else Color(0xFF122922)
+    val muted: Color get() = if (AppUi.dark) Color(0xFF9DB4A8) else Color(0xFF62766E)
+    val border: Color get() = if (AppUi.dark) Color(0xFF26362E) else Color(0xFFE4EBE7)
+    val tint: Color get() = if (AppUi.dark) Color(0xFF1B2B22) else Color(0xFFF2F7F5)
+    val chip: Color get() = if (AppUi.dark) Color(0xFF1E3328) else Color(0xFFE2F6ED)
 }
 
 internal fun tr(source: String): String = when (AppUi.lang) {
