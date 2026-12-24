@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = P.header) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
                     var splashDone by rememberSaveable { mutableStateOf(false) }
-                    LaunchedEffect(catalog != null) { if (catalog != null && !splashDone) { delay(3030); splashDone = true } }
+                    LaunchedEffect(Unit) { delay(3200); splashDone = true } // fallback: splash always ends
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -591,13 +591,13 @@ internal fun nativeReceiverRoutes(catalog: JSONObject): Map<String, String> {
 // 780ms (splash clipped to a shrinking circle). Total ~3030ms.
 @Composable
 private fun CircularRevealSplash(tenant: JSONObject, primary: Color) {
-    val circle = remember { Animatable(0f) }
-    val logoScale = remember { Animatable(0.3f) }
-    val logoAlpha = remember { Animatable(0f) }
+    val circle = remember { Animatable(1.25f) }
+    val logoScale = remember { Animatable(0.85f) }
+    val logoAlpha = remember { Animatable(1f) }
     val reveal = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
-        launch { delay(100); circle.animateTo(0.13f, tween(520)); circle.animateTo(1.25f, tween(780)) }
-        launch { delay(420); launch { logoAlpha.animateTo(1f, tween(850)) }; logoScale.animateTo(1f, tween(850)) }
+        launch { logoScale.animateTo(1f, tween(850)) }
+        
         delay(2250); reveal.animateTo(0f, tween(780))
     }
     val clipShape = remember(reveal.value) {
