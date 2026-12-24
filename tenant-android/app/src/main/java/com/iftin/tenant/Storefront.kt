@@ -117,12 +117,7 @@ internal object AppUi {
         if (loaded) return; loaded = true
         val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
         lang = prefs.getString("lang_v2", "en") ?: "en" // v2: ignore pre-selector installs, default English
-        dark = when (prefs.getString("dark_mode", "system")) {
-            "dark" -> true; "light" -> false
-            else -> (context.resources.configuration.uiMode and
-                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
-        }
+        dark = prefs.getString("dark_v2", "light") == "dark" // first install always LIGHT; dark only after user toggles
     }
     fun setLang(context: android.content.Context, value: String) {
         lang = value
@@ -132,7 +127,7 @@ internal object AppUi {
     fun setDark(context: android.content.Context, value: Boolean) {
         dark = value
         context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-            .edit().putString("dark_mode", if (value) "dark" else "light").apply()
+            .edit().putString("dark_v2", if (value) "dark" else "light").apply()
     }
 }
 

@@ -725,7 +725,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                 Spacer(Modifier.height(6.dp))
             } else {
                 val logoShape = RoundedCornerShape(30.dp)
-                Box(Modifier.size(if (showControls) 92.dp else 132.dp).shadow(3.dp, logoShape).clip(logoShape).background(blue)) {
+                Box(Modifier.size(if (showControls) 92.dp else 132.dp).shadow(3.dp, logoShape).clip(logoShape).background(Color.White)) {
                     StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", stripBackground = true)
                 }
                 Spacer(Modifier.height(if (showControls) 10.dp else 16.dp))
