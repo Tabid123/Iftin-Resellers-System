@@ -72,6 +72,12 @@ import java.util.UUID
 @Composable
 internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
     providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false, privacyUrl: String = "") {
+    AppUiRoot { CustomerOrdersInner(tenant, tenantName, logo, primary, providers, usesShillings, ayaanLogin, supportPhone, onBrowse, phoneExample, kaafiye, privacyUrl) }
+}
+
+@Composable
+private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
+    providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false, privacyUrl: String = "") {
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
@@ -91,8 +97,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 
     fun verifyCode() {
         when {
-            SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = "Koodhku wuu dhacay. Codso mid cusub."
-            input != challenge -> error = "Koodhku waa khaldan yahay."
+            SystemClock.elapsedRealtime() - issuedAt > 120_000 -> error = tr("Koodhku wuu dhacay. Codso mid cusub.")
+            input != challenge -> error = tr("Koodhku waa khaldan yahay.")
             else -> {
                 prefs.edit().putString(tenant, phone)
                     .putBoolean("$tenant:offline-onboarding", true).apply()
@@ -113,7 +119,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         mutableStateOf(ordersCache.containsKey("$tenant:${registered.orEmpty()}"))
     }
     // Statuses cached with orders: first render must show the real status,
-    // never a guessed "Sugaya" while the status request is in flight.
+    // never a guessed tr("Sugaya") while the status request is in flight.
     var statuses by remember(tenant, registered) {
         mutableStateOf(statusesCache["$tenant:${registered.orEmpty()}"] ?: emptyMap())
     }
@@ -185,7 +191,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (tenantName != null) {
-            TenantAuthBrand(tenantName, logo, "Internet aad ku kalsoon tahay")
+            TenantAuthBrand(tenantName, logo, tr("Internet aad ku kalsoon tahay"))
         }
         if (registered != null) {
             var orderQuery by rememberSaveable(tenant) { mutableStateOf("") }
@@ -209,23 +215,23 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             }
             if (onBrowse != null && (orders.isNotEmpty() || !ordersLoaded)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dalabyada", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+                    Text(tr("Dalabyada"), Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = P.ink)
                     IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) orderQuery = "" },
                         modifier = Modifier.size(40.dp).background(Color(0xFFEDF6F1), RoundedCornerShape(14.dp))) {
-                        Icon(Icons.Outlined.Search, "Raadi dalab", tint = Color(0xFF006C49), modifier = Modifier.size(21.dp))
+                        Icon(Icons.Outlined.Search, tr("Raadi dalab"), tint = Color(0xFF006C49), modifier = Modifier.size(21.dp))
                     }
                 }
                 if (searchOpen) OutlinedTextField(
                     orderQuery, { orderQuery = it },
-                    placeholder = { Text("Lambar, shirkad ama xirmo") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Color(0xFF62766E)) },
+                    placeholder = { Text(tr("Lambar, shirkad ama xirmo")) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null, tint = P.muted) },
                     shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5EEE9)).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    listOf("Dhammaan", "Guulaystay", "Sugaya", "Fashilmay").forEachIndexed { index, label ->
+                    listOf(tr("Dhammaan"), tr("Guulaystay"), tr("Sugaya"), tr("Fashilmay")).forEachIndexed { index, label ->
                         val value = index - 1
                         val active = statusFilter == value
                         Box(
@@ -246,13 +252,13 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                         .background(Color(0xFFE9F0ED)))
                 }
             } else if (orders.isEmpty() && onBrowse != null) {
-                TenantFeedback(Icons.Outlined.History, "Wali dalabo ma samayn lambarkaan",
-                    "Lambarka: +252 $registered", primary, "Bilow Iibsashada", onBrowse)
-            } else if (orders.isEmpty()) TenantFeedback(Icons.Outlined.History, "Weli dalab ma jiro",
-                "Waxaad halkan ka arki doontaa dalabyadaada.", primary)
+                TenantFeedback(Icons.Outlined.History, tr("Wali dalabo ma samayn lambarkaan"),
+                    "Lambarka: +252 $registered", primary, tr("Bilow Iibsashada"), onBrowse)
+            } else if (orders.isEmpty()) TenantFeedback(Icons.Outlined.History, tr("Weli dalab ma jiro"),
+                tr("Waxaad halkan ka arki doontaa dalabyadaada."), primary)
             if (orders.isNotEmpty() && visibleOrders.isEmpty()) TenantFeedback(
-                Icons.Outlined.History, "Wax dalab ah lama helin",
-                "Isku day lambar, shirkad ama xirmo kale.", primary)
+                Icons.Outlined.History, tr("Wax dalab ah lama helin"),
+                tr("Isku day lambar, shirkad ama xirmo kale."), primary)
             var lastOrderGroup = ""
             visibleOrders.forEach { order ->
                 val day = order.optString("created_at").take(10)
@@ -260,8 +266,8 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                 val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
                     .format(java.util.Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000))
                 val group = when (day) {
-                    today -> "Maanta"
-                    yesterday -> "Shalay"
+                    today -> tr("Maanta")
+                    yesterday -> tr("Shalay")
                     else -> day.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString("/") ?: day
                 }
                 if (group.isNotBlank() && group != lastOrderGroup) {
@@ -279,9 +285,9 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                 phone = ""
                 input = ""
                 error = ""
-            }) { Text("Ka bax") }
+            }) { Text(tr("Ka bax")) }
         } else if (challenge.isEmpty()) {
-            Text("Geli lambarka telefoonkaaga", fontWeight = FontWeight.Medium)
+            Text(tr("Geli lambarka telefoonkaaga"), fontWeight = FontWeight.Medium)
             OutlinedTextField(
                 phone, { phone = it.filter { digit -> digit in '0'..'9' }.take(9) },
                 placeholder = { Text(phoneExample) }, prefix = { Text("🇸🇴 +252  ") },
@@ -289,10 +295,10 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
-            Button(enabled = phone.length == 9, onClick = ::newCode, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Login") }
+            Button(enabled = phone.length == 9, onClick = ::newCode, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text(tr("Login")) }
         } else {
-            Text("Xaqiijinta lambarka +252 $phone", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Text("Koodkaagu waa", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+            Text(tr("Xaqiijinta lambarka") + " +252 $phone", Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(tr("Koodkaagu waa"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 challenge.forEach { digit ->
                     Card { Text(digit.toString(), Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge) }
@@ -300,22 +306,29 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
             }
             OutlinedTextField(
                 input, { input = it.filter { digit -> digit in '0'..'9' }.take(4) },
-                label = { Text("Koodhka xaqiijinta") }, modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("Koodhka xaqiijinta")) }, modifier = Modifier.fillMaxWidth(),
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
             Button(enabled = input.length == 4, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), onClick = {
                 verifyCode()
-            }) { Text("Verify") }
-            TextButton(onClick = ::newCode) { Text("Koodh cusub") }
-            TextButton(onClick = { challenge = ""; input = ""; error = "" }) { Text("Bedel Lambarka Telefoonka") }
+            }) { Text(tr("Verify")) }
+            TextButton(onClick = ::newCode) { Text(tr("Koodh cusub")) }
+            TextButton(onClick = { challenge = ""; input = ""; error = "" }) { Text(tr("Bedel Lambarka Telefoonka")) }
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
-        if (tenantName != null) Text("Powered by Iftin Digital Solutions", Modifier.fillMaxWidth().padding(top = 12.dp), textAlign = TextAlign.Center)
+        if (tenantName != null) Text(tr("Powered by Iftin Digital Solutions"), Modifier.fillMaxWidth().padding(top = 12.dp), textAlign = TextAlign.Center)
     }
 }
 
 @Composable
+@Composable
 internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>, primary: Color, accent: Color,
+    kaafiye: Boolean, senders: List<String>, receiverRoutes: Map<String, String>, onExit: () -> Unit) {
+    AppUiRoot { OfflineNumbersInner(tenantData, providers, primary, accent, kaafiye, senders, receiverRoutes, onExit) }
+}
+
+@Composable
+private fun OfflineNumbersInner(tenantData: JSONObject, providers: List<JSONObject>, primary: Color, accent: Color,
     kaafiye: Boolean, senders: List<String>, receiverRoutes: Map<String, String>, onExit: () -> Unit) {
     val tenant = tenantData.getString("id")
     val context = LocalContext.current
@@ -332,13 +345,13 @@ internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>,
     fun saveNumbers() {
         if (busy || !validOfflinePhone(sender,senders) || !validOfflinePhone(receiver,receivers)) return
         if (!connectedNow(context)) {
-            error = "Waxaad u baahan tahay internet si aad u diiwaangeliso lambarrada."
+            error = tr("Waxaad u baahan tahay internet si aad u diiwaangeliso lambarrada.")
             return
         }
         val name = network(receiver) ?: return
         val provider = providers.firstOrNull { it.optString("provider_name").trim().equals(name,true) }
         if (provider == null) {
-            error = "$name hadda kama furna app-kan."
+            error = "$name " + tr("hadda kama furna app-kan.")
             return
         }
         val from = sender
@@ -353,11 +366,11 @@ internal fun OfflineNumbers(tenantData: JSONObject, providers: List<JSONObject>,
                         .putBoolean("$tenant:registered", true).commit()
                 }
                 if (saved) {
-                    android.widget.Toast.makeText(context,"Lambarrada waa la diiwaangeliyey.",android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context,tr("Lambarrada waa la diiwaangeliyey."),android.widget.Toast.LENGTH_SHORT).show()
                     onExit()
-                } else error = "Lambarrada telefoonka laguma kaydin. Mar kale isku day."
-            } catch (_: java.io.IOException) { error = "Lama diiwaangelin. Hubi internet-ka oo mar kale isku day." }
-            catch (_: org.json.JSONException) { error = "Xogta shirkadda lama helin." }
+                } else error = tr("Lambarrada telefoonka laguma kaydin. Mar kale isku day.")
+            } catch (_: java.io.IOException) { error = tr("Lama diiwaangelin. Hubi internet-ka oo mar kale isku day.") }
+            catch (_: org.json.JSONException) { error = tr("Xogta shirkadda lama helin.") }
             finally { busy = false }
         }
     }
@@ -431,17 +444,17 @@ private fun TenantAuthBrand(title: String, logo: String, subtitle: String) {
 
 // Real status only: fetched/cached status, else the order's own field,
 // else "pending" only for a genuinely queued offline order. Unknown stays
-// unknown ("Hubinaya…") instead of being guessed as Sugaya.
+// unknown (tr("Hubinaya…")) instead of being guessed as Sugaya.
 private fun orderStatusOf(order: JSONObject, statuses: Map<String, String>): String? =
     statuses[order.optString("id")]
         ?: order.optString("delivery_status").takeIf { it.isNotBlank() && it != "null" }
         ?: if (order.optBoolean("queued")) "pending" else null
 
 private fun nativeOrderStatusLabel(status: String?): String = when (status?.lowercase(Locale.ROOT)) {
-    "delivered" -> "Guulaystay"
-    "failed" -> "Fashilmay"
-    "pending", "queued" -> "Sugaya"
-    null, "" -> "Hubinaya…"
+    "delivered" -> tr("Guulaystay")
+    "failed" -> tr("Fashilmay")
+    "pending", "queued" -> tr("Sugaya")
+    null, "" -> tr("Hubinaya…")
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
@@ -463,7 +476,7 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
     }
     // Xirmo ticket-stub row: package + status on top, receiver/price stub below.
     Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).clickable { details = true },
-        shape = RoundedCornerShape(19.dp), color = Color.White,
+        shape = RoundedCornerShape(19.dp), color = P.card,
         shadowElevation = 1.dp, border = BorderStroke(1.dp, Color(0xFFE7EEEA))) {
         Column(Modifier.padding(15.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -473,11 +486,11 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
                     else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(order.optString("package_name"), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF122922))
+                    Text(order.optString("package_name"), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = P.ink)
                     val subtitle = listOf(network, order.optString("validity_days").ifBlank { order.optString("data_amount") })
                         .map { it.trim() }.filter { it.isNotBlank() && it != "null" }.distinct().joinToString(" · ")
                         .ifBlank { listOf(network, displayDate).filter { it.isNotBlank() }.joinToString(" · ") }
-                    if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
+                    if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = P.muted)
                     if (source.isNotBlank()) Text(sourceLabel, fontSize = 11.sp, color = primary, fontWeight = FontWeight.SemiBold)
                 }
                 Surface(color = when (status?.lowercase(Locale.ROOT)) { "delivered" -> Color(0xFFE2F8EC); "failed" -> Color(0xFFFFEAED); else -> Color(0xFFFFF1D5) }, shape = RoundedCornerShape(18.dp)) {
@@ -497,8 +510,8 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
                         Spacer(Modifier.width(3.dp))
                     }
                 }
-                Box(Modifier.align(Alignment.CenterStart).offset(x = (-23).dp).size(15.dp).background(Color(0xFFF4F7F6), CircleShape))
-                Box(Modifier.align(Alignment.CenterEnd).offset(x = 23.dp).size(15.dp).background(Color(0xFFF4F7F6), CircleShape))
+                Box(Modifier.align(Alignment.CenterStart).offset(x = (-23).dp).size(15.dp).background(P.bg, CircleShape))
+                Box(Modifier.align(Alignment.CenterEnd).offset(x = 23.dp).size(15.dp).background(P.bg, CircleShape))
             }
             Spacer(Modifier.height(11.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -510,7 +523,7 @@ private fun NativeOrderCard(order: JSONObject, provider: JSONObject?, status: St
                     if (usesShillings) String.format(Locale.US, "Sh%,.0f", price)
                     else String.format(Locale.US, "$%.2f", price).trimEnd('0').trimEnd('.'),
                     color = Color(0xFF10362C), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.ChevronRight, null, tint = P.muted, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -562,8 +575,8 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                         val output = context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Unable to save")
                         output.use { writeNativeInvoice(context, it, invoiceRows, primary.toArgb()) }
                     }
-                    exportMessage = "Faahfaahinta dalabka waa la kaydiyey."
-                } catch (_: Exception) { exportMessage = "Sawirka dalabka lama kaydin. Mar kale isku day." }
+                    exportMessage = tr("Faahfaahinta dalabka waa la kaydiyey.")
+                } catch (_: Exception) { exportMessage = tr("Sawirka dalabka lama kaydin. Mar kale isku day.") }
                 finally { exportBusy = false }
             }
         }
@@ -584,11 +597,11 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = android.content.ClipData.newRawUri("Faahfaahinta Dalabka", uri)
+                    clipData = android.content.ClipData.newRawUri(tr("Faahfaahinta Dalabka"), uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(Intent.createChooser(intent, "Lawadaag"))
-            } catch (_: Exception) { exportMessage = "Sawirka dalabka lama wadaagi karin. Mar kale isku day." }
+                context.startActivity(Intent.createChooser(intent, tr("Lawadaag")))
+            } catch (_: Exception) { exportMessage = tr("Sawirka dalabka lama wadaagi karin. Mar kale isku day.") }
             finally { exportBusy = false }
         }
     }
@@ -596,15 +609,15 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
     Dialog(onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
-        Surface(Modifier.fillMaxWidth(0.92f).widthIn(max = 405.dp), color = Color.White,
+        Surface(Modifier.fillMaxWidth(0.92f).widthIn(max = 405.dp), color = P.card,
             shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val ref = value("id").takeLast(6).uppercase(Locale.ROOT)
-                    Text(if (ref.isNotBlank()) "Dalabka #$ref" else "Dalabka", Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color(0xFF122922))
-                    IconButton(onClick = onClose, modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), CircleShape)) {
-                        Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    Text(if (ref.isNotBlank()) "Dalabka #$ref" else tr("Dalabka"), Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold, fontSize = 19.sp, color = P.ink)
+                    IconButton(onClick = onClose, modifier = Modifier.size(44.dp).background(P.tint, CircleShape)) {
+                        Icon(Icons.Outlined.Close, tr("Xir"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                     }
                 }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFF3F8F5)).padding(13.dp),
@@ -614,21 +627,21 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                         else Icon(Icons.Outlined.Smartphone, null, tint = primary, modifier = Modifier.size(24.dp))
                     }
                     Text(network.ifBlank { value("package_name") }, Modifier.weight(1f),
-                        fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF122922))
+                        fontWeight = FontWeight.Bold, fontSize = 15.sp, color = P.ink)
                     Surface(color = when (status?.lowercase(Locale.ROOT)) { "delivered" -> Color(0xFFE2F8EC); "failed" -> Color(0xFFFFEAED); else -> Color(0xFFFFF1D5) }, shape = RoundedCornerShape(18.dp)) {
                         Text(statusText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                NativeDetailRow("Taariikhda", value("created_at").replace('T', ' ').take(19))
-                NativeDetailRow("Xirmada", listOf(value("package_name"),
+                NativeDetailRow(tr("Taariikhda"), value("created_at").replace('T', ' ').take(19))
+                NativeDetailRow(tr("Xirmada"), listOf(value("package_name"),
                     value("validity_days").ifBlank { value("data_amount") })
                     .filter { it.isNotBlank() }.joinToString(" · "))
-                NativeDetailRow("Loo dirayo", value("receiver_phone"))
-                NativeDetailRow("Laga diray", value("sender_phone"))
-                NativeDetailRow("Habka bixinta", value("payment_provider"))
-                NativeDetailRow("Nooca dalabka", nativeOrderSource(value("source")))
+                NativeDetailRow(tr("Loo dirayo"), value("receiver_phone"))
+                NativeDetailRow(tr("Laga diray"), value("sender_phone"))
+                NativeDetailRow(tr("Habka bixinta"), value("payment_provider"))
+                NativeDetailRow(tr("Nooca dalabka"), nativeOrderSource(value("source")))
                 // Prototype last odrow: dashed top border, price big green.
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     repeat(28) {
@@ -637,24 +650,24 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Qiimaha", Modifier.weight(1f), color = Color(0xFF62766E), fontSize = 13.sp)
+                    Text(tr("Qiimaha"), Modifier.weight(1f), color = P.muted, fontSize = 13.sp)
                     Text(displayPrice, color = Color(0xFF006842), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 }
                 if (exportMessage.isNotBlank()) TenantNotice(exportMessage, primary)
                 Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
-                    Text("Xir", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(tr("Xir"), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { saveInvoice.launch("Faahfaahinta-Dalabka.png") }, enabled = !exportBusy,
                         modifier = Modifier.weight(1f).heightIn(min = 46.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text("Download", color = Color(0xFF00653D), fontWeight = FontWeight.SemiBold)
+                        Text(tr("Download"), color = Color(0xFF00653D), fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = ::shareInvoice, enabled = !exportBusy,
                         modifier = Modifier.weight(1f).heightIn(min = 46.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text("Share", color = Color(0xFF00653D), fontWeight = FontWeight.SemiBold)
+                        Text(tr("Share"), color = Color(0xFF00653D), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -669,18 +682,18 @@ private fun NativeDetailRow(label: String, value: String) {
     if (value.isBlank()) return
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFF62766E))
+            Text(label, Modifier.weight(1f), fontSize = 13.sp, color = P.muted)
             Text(value, Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                color = Color(0xFF122922), textAlign = TextAlign.End)
+                color = P.ink, textAlign = TextAlign.End)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEEF2F0)))
     }
 }
 
 @Composable
-private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: () -> Unit, content: @Composable () -> Unit) {
-    val ink = Color(0xFF182138)
-    val border = Color(0xFFDCE3F0)
+private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: () -> Unit, showControls: Boolean = false, content: @Composable () -> Unit) {
+    val ink = P.ink
+    val border = P.border
     val context = LocalContext.current
     var linkError by remember { mutableStateOf(false) }
     fun openLink(url: String) {
@@ -693,7 +706,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
     }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding(),
+        Modifier.fillMaxSize().background(P.header).imePadding(),
         contentAlignment = Alignment.Center
     ) {
         val compact = WindowInsets.ime.getBottom(LocalDensity.current) > 0 || maxHeight < 430.dp
@@ -709,11 +722,11 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                     StorefrontImage(logo, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), fallback = "tenant-login-logo.png", crop = true)
                     Text(name.uppercase(Locale.ROOT), color = blue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("Internet aad ku kalsoon tahay", color = ink, fontSize = 12.sp)
+                Text(tr("Internet aad ku kalsoon tahay"), color = ink, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
             } else {
                 val logoShape = RoundedCornerShape(30.dp)
-                Box(Modifier.size(132.dp).shadow(9.dp, logoShape).clip(logoShape).background(blue)) {
+                Box(Modifier.size(132.dp).shadow(3.dp, logoShape).clip(logoShape).background(blue)) {
                     StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", crop = true)
                 }
                 Spacer(Modifier.height(16.dp))
@@ -722,7 +735,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
-                    Text("Internet aad ku kalsoon tahay", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(tr("Internet aad ku kalsoon tahay"), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
                 }
                 Spacer(Modifier.height(22.dp))
@@ -731,36 +744,35 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
             run {
                 Spacer(Modifier.height(if (compact) 4.dp else 28.dp))
                 TextButton(onClick = { openLink("https://iftindigital.com") }) {
-                    Text("Powered by Iftin Digital Solutions", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
+                    Text(tr("Powered by Iftin Digital Solutions"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = blue)
                 }
                 TextButton(onClick = onPrivacy) {
-                    Text("Secure privacy policy", color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline)
+                    Text(tr("Secure privacy policy"), color = blue, fontSize = 12.sp, textDecoration = TextDecoration.Underline)
                 }
-                if (linkError) Text("Bogga lama furi karin.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (linkError) Text(tr("Bogga lama furi karin."), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                if (showControls) AppUiControls(blue)
             }
         }
     }
 }
 
 private val AyaanBlue = Color(0xFF143DD8)
-private val AyaanInk = Color(0xFF182138)
-private val AyaanBorder = Color(0xFFDCE3F0)
 
 @Composable
 private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: String, kaafiye: Boolean, phone: String, changePhone: (String) -> Unit, onLogin: () -> Unit, onPrivacy: () -> Unit) {
-    val ink = AyaanInk
-    val border = AyaanBorder
+    val ink = P.ink
+    val border = P.border
     var showPhoneError by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var phoneFocused by remember { mutableStateOf(false) }
-    AyaanAuthPage(name, logo, blue, onPrivacy) {
+    AyaanAuthPage(name, logo, blue, onPrivacy, showControls = true) {
         Surface(
             modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp), color = Color.White,
+            shape = RoundedCornerShape(16.dp), color = P.card,
             border = BorderStroke(1.dp, border), shadowElevation = 2.dp
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Geli lambarka telefoonkaaga", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(tr("Geli lambarka telefoonkaaga"), color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val shape = RoundedCornerShape(12.dp)
                     Row(
@@ -778,18 +790,18 @@ private fun AyaanLogin(name: String, logo: String, blue: Color, phoneExample: St
                             if (state.isFocused && !phoneFocused) NativeVoicePrompts.play(context, "phone")
                             phoneFocused = state.isFocused
                         }, shape = shape, singleLine = true,
-                        placeholder = { Text(phoneExample, color = Color(0xFF566078)) },
+                        placeholder = { Text(phoneExample, color = P.muted) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = border),
                         isError = showPhoneError
                     )
                 }
-                if (showPhoneError) TenantNotice(if (kaafiye) "Geli 9 tiro oo ku bilaabma 63 ama 65." else "Geli lambar 9-god ah.", Color(0xFFB91C1C))
+                if (showPhoneError) TenantNotice(if (kaafiye) tr("Geli 9 tiro oo ku bilaabma 63 ama 65.") else tr("Geli lambar 9-god ah."), Color(0xFFB91C1C))
                 Button(
                     onClick = { if (validPilotPhone(phone, kaafiye)) onLogin() else showPhoneError = true },
                     modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White)
-                ) { Text("Login", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text(tr("Login"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
@@ -800,15 +812,15 @@ private fun AyaanVerification(
     name: String, logo: String, blue: Color, phone: String, challenge: String, input: String, error: String,
     onInput: (String) -> Unit, verify: () -> Unit, newCode: () -> Unit, onPrivacy: () -> Unit, changePhone: () -> Unit
 ) {
-    val border = AyaanBorder
+    val border = P.border
     val shape = RoundedCornerShape(12.dp)
     var codeFocused by remember { mutableStateOf(false) }
     AyaanAuthPage(name, logo, blue, onPrivacy) {
         Surface(Modifier.widthIn(max = 448.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-            color = Color.White, border = BorderStroke(1.dp, border), shadowElevation = 2.dp) {
+            color = P.card, border = BorderStroke(1.dp, border), shadowElevation = 2.dp) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("Xaqiijinta lambarka +252 $phone", Modifier.fillMaxWidth(),
-                    fontSize = 13.sp, textAlign = TextAlign.Center, color = AyaanInk)
+                Text(tr("Xaqiijinta lambarka") + " +252 $phone", Modifier.fillMaxWidth(),
+                    fontSize = 13.sp, textAlign = TextAlign.Center, color = P.ink)
                 Spacer(Modifier.height(10.dp))
                 Column(Modifier.fillMaxWidth().clip(shape).background(blue.copy(alpha = .05f))
                     .border(1.dp, blue.copy(alpha = .12f), shape).padding(12.dp),
@@ -816,7 +828,7 @@ private fun AyaanVerification(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.VerifiedUser, null, tint = blue, modifier = Modifier.size(15.dp))
-                        Text("Koodkaagu waa", color = blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Koodkaagu waa"), color = blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         challenge.forEach { digit ->
@@ -826,14 +838,14 @@ private fun AyaanVerification(
                             }
                         }
                     }
-                    Text("Geli koodkan hoosta", fontSize = 12.sp, color = AyaanInk)
+                    Text(tr("Geli koodkan hoosta"), fontSize = 12.sp, color = P.ink)
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Koodka Xaqiijinta", color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(tr("Koodka Xaqiijinta"), color = P.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
                 BasicTextField(input, onInput, modifier = Modifier.fillMaxWidth()
                     .onFocusChanged { codeFocused = it.isFocused }
-                    .semantics { contentDescription = "Koodka Xaqiijinta" }, singleLine = true,
+                    .semantics { contentDescription = tr("Koodka Xaqiijinta") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     cursorBrush = SolidColor(Color.Transparent),
                     decorationBox = { innerTextField ->
@@ -856,14 +868,14 @@ private fun AyaanVerification(
                     },
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.Transparent, fontSize = 1.sp))
                 if (error.isNotEmpty()) TenantNotice(error, Color(0xFFB91C1C))
-                TextButton(onClick = newCode, modifier = Modifier.align(Alignment.End)) { Text("Code cusub", color = blue) }
+                TextButton(onClick = newCode, modifier = Modifier.align(Alignment.End)) { Text(tr("Code cusub"), color = blue) }
                 Button(onClick = verify, enabled = input.length == 4, modifier = Modifier.fillMaxWidth().height(44.dp),
                     shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = blue,
                         disabledContainerColor = blue.copy(alpha = .72f), disabledContentColor = Color.White)) {
-                    Text("Verify", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Verify"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = changePhone, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Bedel Lambarka Telefoonka", color = AyaanInk)
+                    Text(tr("Bedel Lambarka Telefoonka"), color = P.ink)
                 }
             }
         }
@@ -875,10 +887,10 @@ private fun TenantPrivacyPolicy(brand: String, supportPhone: String, primary: Co
     val context = LocalContext.current
     val remotePolicy = privacyUrl.takeIf { it.startsWith("https://") }
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF))) {
+    Column(Modifier.fillMaxSize().background(P.bg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = primary) }
-            Text("Privacy Policy", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = AyaanInk)
+            IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = primary) }
+            Text(tr("Privacy Policy"), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = P.ink)
         }
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -896,9 +908,9 @@ private fun TenantPrivacyPolicy(brand: String, supportPhone: String, primary: Co
             }
             items(tenantPrivacySections.size) { index ->
                 val (title, description) = tenantPrivacySections[index]
-                Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, AyaanBorder)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = P.card, border = BorderStroke(1.dp, P.border)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(title, color = AyaanInk, fontWeight = FontWeight.SemiBold)
+                        Text(title, color = P.ink, fontWeight = FontWeight.SemiBold)
                         Text(description, fontSize = 14.sp)
                     }
                 }
@@ -936,21 +948,21 @@ private fun AyaanOfflineForm(
     onSkip: () -> Unit, onContinue: () -> Unit, senderPrefixes: List<String>, receiverPrefixes: List<String>,
     accent: Color, busy: Boolean, error: String, senderName: String?, receiverName: String?, providers: List<JSONObject>
 ) {
-    Column(Modifier.fillMaxSize().background(Color(0xFFF8FAFF)).imePadding()
+    Column(Modifier.fillMaxSize().background(P.header).imePadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            OfflineStep("✓", "Login", true, blue)
+            OfflineStep("✓", tr("Login"), true, blue)
             Box(Modifier.weight(1f).height(1.dp).background(blue))
-            OfflineStep("2", "Lambarada", true, blue)
-            Box(Modifier.weight(1f).height(1.dp).background(AyaanBorder))
-            OfflineStep("3", "Iibso", false, blue)
+            OfflineStep("2", tr("Lambarada"), true, blue)
+            Box(Modifier.weight(1f).height(1.dp).background(P.border))
+            OfflineStep("3", tr("Iibso"), false, blue)
         }
         Spacer(Modifier.height(24.dp))
         StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", crop = true)
         Spacer(Modifier.height(16.dp))
-        Text("Iibso Internet adigoo\nOffline ah!", Modifier.widthIn(max = 384.dp),
+        Text(tr("Iibso Internet adigoo Offline ah!"), Modifier.widthIn(max = 384.dp),
             style = androidx.compose.ui.text.TextStyle(brush = Brush.linearGradient(listOf(blue, accent)),
                 textAlign = TextAlign.Center, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold))
         Spacer(Modifier.height(16.dp))
@@ -959,23 +971,17 @@ private fun AyaanOfflineForm(
             .border(1.dp, blue.copy(alpha = .15f), noticeShape).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val emphasis = SpanStyle(color = blue, fontWeight = FontWeight.SemiBold)
-        Text(buildAnnotatedString {
-            append("Diiwaangeli lambarka aad ")
-            withStyle(emphasis) { append("lacagta ka direysid") }
-            append(" iyo lambarka aad ")
-            withStyle(emphasis) { append("internet-ka u rabtid") }
-            append(", si aad ugu shubtid adigoo offline ah.")
-        },
-                textAlign = TextAlign.Center, color = AyaanInk, fontSize = 14.sp, lineHeight = 21.sp)
-            Text("🎉 Mahadsanid!", fontSize = 17.sp, color = AyaanInk)
+        Text(tr("Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah."),
+                textAlign = TextAlign.Center, color = P.ink, fontSize = 14.sp, lineHeight = 21.sp)
+            Text(tr("🎉 Mahadsanid!"), fontSize = 17.sp, color = P.ink)
         }
         Spacer(Modifier.height(22.dp))
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            OfflinePhoneField("📤 Lambarka lacagta laga dirayo", sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue, senderName, providers, true)
+            OfflinePhoneField(tr("📤 Lambarka lacagta laga dirayo"), sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue, senderName, providers, true)
             OfflinePrefixError(sender,senderPrefixes)
-            OfflinePhoneField("📥 Lambarka internet-ka loo rabo", receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue, receiverName, providers, false)
+            OfflinePhoneField(tr("📥 Lambarka internet-ka loo rabo"), receiver, changeReceiver, if (kaafiye) "65 xxx xxxx" else "61 xxx xxxx", blue, receiverName, providers, false)
             OfflinePrefixError(receiver,receiverPrefixes)
-            if (receiverName != null) Text("●  Provider: $receiverName", color=blue, fontSize=14.sp)
+            if (receiverName != null) Text("●  " + tr("Shirkadda") + ": $receiverName", color=blue, fontSize=14.sp)
             if (error.isNotBlank()) TenantNotice(error, Color(0xFFB91C1C))
             val ready = !busy && validOfflinePhone(sender,senderPrefixes) && validOfflinePhone(receiver,receiverPrefixes)
             val buttonShape = RoundedCornerShape(12.dp)
@@ -984,10 +990,10 @@ private fun AyaanOfflineForm(
                     .background(blue.copy(alpha = if (ready) 1f else .50f)),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White,
                     disabledContainerColor = Color.Transparent, disabledContentColor = Color.White)) {
-                Text(if (busy) "Sugayso..." else "Sii wad →", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text(if (busy) tr("Sugayso...") else tr("Sii wad →"), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             }
             OutlinedButton(onClick = onSkip, enabled = !busy, shape=buttonShape, modifier = Modifier.fillMaxWidth().height(46.dp)) {
-                Text("Skip →", color = Color(0xFF625E6B))
+                Text(tr("Skip →"), color = P.muted)
             }
         }
     }
@@ -996,11 +1002,11 @@ private fun AyaanOfflineForm(
 @Composable
 private fun OfflineStep(number: String, title: String, active: Boolean, blue: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(27.dp).clip(CircleShape).background(if (active) blue else AyaanBorder),
+        Box(Modifier.size(27.dp).clip(CircleShape).background(if (active) blue else P.border),
             contentAlignment = Alignment.Center) {
-            Text(number, fontSize = 13.sp, color = if (active) Color.White else AyaanInk, fontWeight = FontWeight.Bold)
+            Text(number, fontSize = 13.sp, color = if (active) Color.White else P.ink, fontWeight = FontWeight.Bold)
         }
-        Text(title, fontSize = 12.sp, color = if (active) blue else AyaanInk, fontWeight = FontWeight.Medium)
+        Text(title, fontSize = 12.sp, color = if (active) blue else P.ink, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1008,19 +1014,19 @@ private fun OfflineStep(number: String, title: String, active: Boolean, blue: Co
 private fun OfflinePhoneField(label: String, value: String, onChange: (String) -> Unit, example: String, blue: Color, network: String?, providers: List<JSONObject>, next: Boolean) {
     val shape = RoundedCornerShape(12.dp)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = AyaanInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = P.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            singleLine = true, shape = shape, placeholder = { Text(example, color = AyaanInk.copy(alpha = .65f)) },
+            singleLine = true, shape = shape, placeholder = { Text(example, color = P.ink.copy(alpha = .65f)) },
             leadingIcon = {
                 Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StorefrontImage("", Modifier.size(22.dp, 15.dp).clip(RoundedCornerShape(3.dp)), fallback = "somalia-flag-hq.png")
-                    Text("+252", color = AyaanInk, fontWeight = FontWeight.Medium)
-                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(AyaanBorder))
+                    Text("+252", color = P.ink, fontWeight = FontWeight.Medium)
+                    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(P.border))
                 }
             },
             trailingIcon = { if (network != null) StorefrontImage(providers.firstOrNull { it.optString("provider_name").equals(network,true) }?.optString("provider_logo").orEmpty(), Modifier.size(32.dp), providerLogo(network)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = if(next) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = AyaanBorder))
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = blue, unfocusedBorderColor = P.border))
     }
 }
 
@@ -1032,9 +1038,9 @@ internal fun validOfflinePhone(phone: String, prefixes: Collection<String>): Boo
 
 @Composable
 private fun OfflinePrefixError(phone: String, prefixes: List<String>) {
-    if (prefixes.isEmpty()) Text("Hadda adeeggan ma furna.", color=Color(0xFFB91C1C), fontSize=13.sp)
+    if (prefixes.isEmpty()) Text(tr("Hadda adeeggan ma furna."), color=Color(0xFFB91C1C), fontSize=13.sp)
     else if (phone.length >= 2 && phone.take(2) !in prefixes)
-        Text("Fadlan geli lambar ku bilaabma " + prefixes.joinToString(" ama "),color=Color(0xFFB91C1C),fontSize=13.sp)
+        Text(tr("Fadlan geli lambar ku bilaabma") + " " + prefixes.joinToString(" " + tr("ama") + " "),color=Color(0xFFB91C1C),fontSize=13.sp)
 }
 
 private val ordersCache = mutableMapOf<String, List<JSONObject>>()

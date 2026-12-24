@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Close
@@ -101,9 +103,507 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
+
+// ---- App-wide language (EN default / SO / AR-RTL) + dark mode + palette ----
+// Persisted in "app-ui" prefs. Somali strings in code are the source keys, so
+// Soomaali stays exactly as written; English/Arabic come from the maps below.
+internal object AppUi {
+    var lang by mutableStateOf("en")
+    var dark by mutableStateOf(false)
+    private var loaded = false
+    fun load(context: android.content.Context) {
+        if (loaded) return; loaded = true
+        val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
+        lang = prefs.getString("lang", "en") ?: "en"
+        dark = when (prefs.getString("dark_mode", "system")) {
+            "dark" -> true; "light" -> false
+            else -> (context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+    fun setLang(context: android.content.Context, value: String) {
+        lang = value
+        context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
+            .edit().putString("lang", value).apply()
+    }
+    fun setDark(context: android.content.Context, value: Boolean) {
+        dark = value
+        context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
+            .edit().putString("dark_mode", if (value) "dark" else "light").apply()
+    }
+}
+
+// Professional palette: light = white header/nav (Saabir item 1), dark = deep
+// green-charcoal surfaces with soft borders, tenant colour stays the accent.
+internal object P {
+    val bg get() = if (AppUi.dark) Color(0xFF0D1512) else P.bg
+    val card get() = if (AppUi.dark) Color(0xFF16211C) else Color.White
+    val header get() = if (AppUi.dark) Color(0xFF101A15) else Color.White
+    val ink get() = if (AppUi.dark) Color(0xFFEDF5F0) else P.ink
+    val muted get() = if (AppUi.dark) Color(0xFF9DB4A8) else P.muted
+    val border get() = if (AppUi.dark) Color(0xFF26362E) else P.border
+    val tint get() = if (AppUi.dark) Color(0xFF1B2B22) else P.tint
+    val chip get() = if (AppUi.dark) Color(0xFF1E3328) else P.tint
+}
+
+internal fun tr(source: String): String = when (AppUi.lang) {
+    "so" -> source
+    "ar" -> ArStrings[source] ?: EnStrings[source] ?: source
+    else -> EnStrings[source] ?: source
+}
+
+@Composable
+internal fun AppUiRoot(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    AppUi.load(context)
+    val view = androidx.compose.ui.platform.LocalView.current
+    val dark = AppUi.dark
+    SideEffect {
+        val window = (view.context as? android.app.Activity)?.window
+        if (window != null) {
+            val bar = if (dark) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
+            @Suppress("DEPRECATION") window.statusBarColor = bar
+            @Suppress("DEPRECATION") window.navigationBarColor = bar
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+    val scheme = if (dark) darkColorScheme(
+        background = P.bg, surface = P.card, onBackground = P.ink, onSurface = P.ink,
+        onSurfaceVariant = P.muted, outline = P.border, surfaceVariant = P.tint
+    ) else lightColorScheme(
+        background = P.bg, surface = Color.White, onBackground = P.ink, onSurface = P.ink,
+        onSurfaceVariant = P.muted, outline = P.border, surfaceVariant = P.tint
+    )
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides
+                if (AppUi.lang == "ar") androidx.compose.ui.unit.LayoutDirection.Rtl
+                else androidx.compose.ui.unit.LayoutDirection.Ltr
+        ) { content() }
+    }
+}
+
+// Flag language chips + dark toggle (login bottom + Dejinta).
+@Composable
+internal fun AppUiControls(primary: Color, compact: Boolean = false) {
+    val context = LocalContext.current
+    val langs = listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية")
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        langs.forEach { (code, label) ->
+            val active = AppUi.lang == code
+            Box(
+                Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (active) primary else P.tint)
+                    .border(1.dp, if (active) primary else P.border, RoundedCornerShape(20.dp))
+                    .clickable { AppUi.setLang(context, code) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (active) Color.White else P.ink)
+            }
+        }
+        IconButton(
+            onClick = { AppUi.setDark(context, !AppUi.dark) },
+            modifier = Modifier.size(38.dp).background(P.tint, RoundedCornerShape(14.dp))
+                .border(1.dp, P.border, RoundedCornerShape(14.dp))
+        ) {
+            Icon(
+                if (AppUi.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                tr("Muuqaalka"), tint = P.ink, modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+internal val EnStrings = mapOf(
+"hadda kama furna app-kan." to "is not open in this app yet.",
+"Xaqiijinta lambarka" to "Verifying number",
+"Fadlan geli lambar ku bilaabma" to "Enter a number starting with",
+"Wax ka beddel" to "Edit",
+"Iibso Internet adigoo Offline ah!" to "Buy internet while offline!",
+"Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah." to "Register the number you pay from and the number receiving internet, to top up while offline.",
+"Hoyga" to "Home",
+"Dalabyada" to "Orders",
+"Ogeysiis" to "Alerts",
+"Dejinta" to "Settings",
+"Dhammaan" to "All",
+"Dib u noqo" to "Go back",
+"Akoonkayga" to "My account",
+"Taageero" to "Support",
+"Faahfaahin" to "Details",
+"Codka shid" to "Turn sound on",
+"Codka demi" to "Turn sound off",
+"Lacag bixinta" to "Payment",
+"Dooro shirkadda" to "Choose provider",
+"Shirkadaha" to "Providers",
+"Xirmooyinka caanka ah" to "Popular packages",
+"Dukaanka" to "Shop",
+"Eeg abaalmarintaada" to "View your rewards",
+"Alaab tayo leh ka iibso halkan" to "Buy quality products here",
+"Booqo →" to "Visit →",
+"Dukaanka lama furi karin." to "Could not open the shop.",
+"Weli xirmo lama heli karo" to "No packages yet",
+"Qaybtan hadda xirmo kuma jirto." to "No packages in this category yet.",
+"Badal Lambarka" to "Change number",
+"Offline Mode" to "Offline Mode",
+"Dalabyadayda" to "My orders",
+"Ogeysiisyada" to "Notifications",
+"Ogeysiisyada iyo dejinta" to "Notifications and settings",
+"Muuqaalka" to "Appearance",
+"Qoraal weyn" to "Large text",
+"Dalacsiinta" to "Promotions",
+"Qiimo-dhimis iyo xirmooyin cusub" to "Discounts and new packages",
+"Codka" to "Sound",
+"Codka ogeysiisyada" to "Notification sound",
+"La soco dalabkaaga" to "Track your order",
+"Caawinta iyo xogta" to "Help and data",
+"Taageero — WhatsApp" to "Support — WhatsApp",
+"Taageero — Wac maamulka" to "Support — Call admin",
+"Ku saabsan app-ka" to "About the app",
+"Lawadaag Asxaabtaada" to "Share with friends",
+"Adeegga Xirmo" to "Xirmo service",
+"Dejintani qalabkan ayay ku kaydsan tahay." to "These settings are saved on this device.",
+"Ficilka lama furi karin. Mar kale isku day." to "Could not open that. Please try again.",
+"Ma hubtaa in aad tirtirayso account-ka?" to "Delete your account?",
+"Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?" to "Delete your account data from this device?",
+"Xir" to "Close",
+"Cancel" to "Cancel",
+"Log Out" to "Log Out",
+"Delete Account" to "Delete Account",
+"Verified Account" to "Verified Account",
+"Dooro habka lacag bixinta" to "Choose payment method",
+"Habka bixinta · laga jarayo" to "Payment method · charged from",
+"Hab lacag-bixin lama heli karo" to "No payment method available",
+"Hababka lacag-bixinta lama helin" to "Payment methods not found",
+"Weli tenant-kan hab lacag-bixin oo shidan ma leh." to "This store has no active payment method yet.",
+"Habka lacag bixinta taabo, kadib geli labada lambar." to "Tap a payment method, then enter both numbers.",
+"Geli labada lambar" to "Enter both numbers",
+"LAMBARKA LACAGTA DIRAAYO" to "PAYER NUMBER",
+"LAMBARKA XIRMADA HELAAYO" to "RECEIVER NUMBER",
+"Lambarka lacagta laga jarayo" to "Number to charge",
+"Lambarka xirmada loo dirayo" to "Number receiving the package",
+"Lambarka ADSL-ka (7 lambar bilaabanaya 1)" to "ADSL number (7 digits starting with 1)",
+"Xaqiiji dalabka" to "Confirm order",
+"Hubi dalabka" to "Check the order",
+"Hubi labada lambar iyo qiimaha xirmada." to "Check both numbers and the package price.",
+"MAYA" to "NO",
+"HAA IIBSO" to "YES, BUY",
+"IIBSO" to "BUY",
+"XAQIIJIN IIBSI" to "PURCHASE CONFIRMATION",
+"Sug…" to "Wait…",
+"Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka." to "Order registered. Confirm payment in the dialer.",
+"Lacagta ka xaqiiji dialer-ka." to "Confirm payment in the dialer.",
+"Dialer-ka telefoonka lama helin." to "Phone dialer not found.",
+"Adeeggu wuu daahay. Hubi xaaladda lacagta." to "The service timed out. Check the payment status.",
+"Xaaladda lacagta lama xaqiijin." to "Payment status not confirmed.",
+"Hubi internet-kaaga oo mar kale isku day." to "Check your internet and try again.",
+"Hubi internet-kaaga." to "Check your internet.",
+"Hubi qiimaha xirmada." to "Check the package price.",
+"Qiimaha xirmada hubi." to "Check the package price.",
+"Hubi xogta lacag-bixinta." to "Check the payment details.",
+"Habka lacag-bixinta lama helin." to "Payment method not found.",
+"Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka." to "Saved number's payment method not found. Use Change number.",
+"Hubi lambarrada kaydsan. Isticmaal Badal Lambarka." to "Check saved numbers. Use Change number.",
+"Shirkaddan hadda receiver uma furna." to "This provider is not open for receivers yet.",
+"Xiriirka adeegga lacag-bixinta wuu go’ay." to "Payment service connection was lost.",
+"Adeegga lama furi karo." to "Could not open the service.",
+"Lambarka taageerada lama helin." to "Support number not found.",
+"Lambarka taageerada waa la soo raadinayaa." to "Looking up the support number.",
+"Dooro sida aad rabto inaad nala soo xiriirto." to "Choose how you'd like to contact us.",
+"Farriin WhatsApp ah" to "WhatsApp message",
+"Wicitaan toos ah" to "Direct call",
+"Wac maamulka" to "Call admin",
+"La xiriir maamulka" to "Contact admin",
+"Eeg rasiidyada" to "View receipts",
+"Aan la akhrin" to "Unread",
+"Dhammaan akhri" to "Mark all read",
+"Dhammaan waad akhriday" to "All read",
+"Ma jiraan ogeysiisyo aan la akhrin." to "No unread notifications.",
+"Fariimaha lama soo qaadi karin" to "Could not load messages",
+"Dib u isku day" to "Try again",
+"Weli fariin kuma jirto" to "No messages yet",
+"Waxaad halkan ka arki doontaa fariimaha cusub" to "New messages will appear here",
+"Maanta" to "Today",
+"Shalay" to "Yesterday",
+"Ku laabo xirmooyinka" to "Back to packages",
+"Internet aad ku kalsoon tahay" to "Internet you can trust",
+"Geli lambarka telefoonkaaga" to "Enter your phone number",
+"Login" to "Login",
+"Verify" to "Verify",
+"Geli lambar 9-god ah." to "Enter a 9-digit number.",
+"Geli 9 tiro oo ku bilaabma 63 ama 65." to "Enter 9 digits starting with 63 or 65.",
+"Koodkaagu waa" to "Your code is",
+"Geli koodkan hoosta" to "Enter this code below",
+"Koodka Xaqiijinta" to "Verification code",
+"Code cusub" to "New code",
+"Koodh cusub" to "New code",
+"Bedel Lambarka Telefoonka" to "Change phone number",
+"Koodhku waa khaldan yahay." to "The code is incorrect.",
+"Koodhku wuu dhacay. Codso mid cusub." to "The code expired. Request a new one.",
+"Bogga lama furi karin." to "Could not open the page.",
+"Powered by Iftin Digital Solutions" to "Powered by Iftin Digital Solutions",
+"Secure privacy policy" to "Secure privacy policy",
+"Privacy Policy" to "Privacy Policy",
+"Lambarada" to "Numbers",
+"Iibso" to "Buy",
+"Sii wad →" to "Continue →",
+"Skip →" to "Skip →",
+"🎉 Mahadsanid!" to "🎉 Thank you!",
+"📤 Lambarka lacagta laga dirayo" to "📤 Payer number",
+"📥 Lambarka internet-ka loo rabo" to "📥 Receiver number",
+"Hadda adeeggan ma furna." to "This service is not open yet.",
+"Lambarrada waa la diiwaangeliyey." to "Numbers registered.",
+"Lambarrada telefoonka laguma kaydin. Mar kale isku day." to "Phone numbers could not be saved. Try again.",
+"Waxaad u baahan tahay internet si aad u diiwaangeliso lambarrada." to "You need internet to register the numbers.",
+"Lama diiwaangelin. Hubi internet-ka oo mar kale isku day." to "Not registered. Check internet and try again.",
+"Xogta shirkadda lama helin." to "Store data not found.",
+"Bilow Iibsashada" to "Start buying",
+"Ka bax" to "Exit",
+"Raadi dalab" to "Search orders",
+"Lambar, shirkad ama xirmo" to "Number, provider or package",
+"Guulaystay" to "Successful",
+"Sugaya" to "Pending",
+"Fashilmay" to "Failed",
+"Hubinaya…" to "Checking…",
+"Sugayso..." to "Loading...",
+"Wali dalabo ma samayn lambarkaan" to "No orders for this number yet",
+"Waxaad halkan ka arki doontaa dalabyadaada." to "Your orders will appear here.",
+"Wax dalab ah lama helin" to "No orders found",
+"Isku day lambar, shirkad ama xirmo kale." to "Try another number, provider or package.",
+"Weli dalab ma jiro" to "No orders yet",
+"Faahfaahinta Dalabka" to "Order details",
+"Faahfaahinta dalabka waa la kaydiyey." to "Order details saved.",
+"Sawirka dalabka lama kaydin. Mar kale isku day." to "Could not save order image. Try again.",
+"Sawirka dalabka lama wadaagi karin. Mar kale isku day." to "Could not share order image. Try again.",
+"Dalabka" to "Order",
+"Xirmada" to "Package",
+"Qiimaha" to "Price",
+"Qiimaha xirmada" to "Package price",
+"Shirkadda" to "Provider",
+"Habka bixinta" to "Payment method",
+"Habka lacag bixinta" to "Payment method",
+"Laga diray" to "Sent from",
+"Loo dirayo" to "Sent to",
+"Lambarka lacagta laga diray" to "Payer number",
+"Lambarka xirmada loo rabay" to "Receiver number",
+"Taariikhda" to "Date",
+"Tariikhda dalabka" to "Order date",
+"Xaaladda dalabka" to "Order status",
+"Nooca dalabka" to "Order type",
+"Koodhka xaqiijinta" to "Verification code",
+"Download" to "Download",
+"Share" to "Share",
+"Lawadaag" to "Share",
+"Copy" to "Copy",
+"aan la akhrin" to "unread",
+"ama" to "or",
+"Luqadda" to "Language",
+"Dark Mode" to "Dark Mode",
+"Points & Rewards" to "Points & Rewards"
+)
+
+internal val ArStrings = mapOf(
+"hadda kama furna app-kan." to "غير متاح في هذا التطبيق بعد.",
+"Xaqiijinta lambarka" to "التحقق من الرقم",
+"Fadlan geli lambar ku bilaabma" to "أدخل رقمًا يبدأ بـ",
+"Wax ka beddel" to "تعديل",
+"Iibso Internet adigoo Offline ah!" to "اشترِ الإنترنت دون اتصال!",
+"Diiwaangeli lambarka aad lacagta ka direysid iyo lambarka aad internet-ka u rabtid, si aad ugu shubtid adigoo offline ah." to "سجّل رقم الدفع ورقم استلام الإنترنت للشحن دون اتصال.",
+"Hoyga" to "الرئيسية",
+"Dalabyada" to "الطلبات",
+"Ogeysiis" to "التنبيهات",
+"Dejinta" to "الإعدادات",
+"Dhammaan" to "الكل",
+"Dib u noqo" to "رجوع",
+"Akoonkayga" to "حسابي",
+"Taageero" to "الدعم",
+"Faahfaahin" to "التفاصيل",
+"Codka shid" to "تشغيل الصوت",
+"Codka demi" to "إيقاف الصوت",
+"Lacag bixinta" to "الدفع",
+"Dooro shirkadda" to "اختر الشركة",
+"Shirkadaha" to "الشركات",
+"Xirmooyinka caanka ah" to "الباقات الشائعة",
+"Dukaanka" to "المتجر",
+"Eeg abaalmarintaada" to "عرض مكافآتك",
+"Alaab tayo leh ka iibso halkan" to "اشترِ منتجات عالية الجودة هنا",
+"Booqo →" to "زيارة ←",
+"Dukaanka lama furi karin." to "تعذر فتح المتجر.",
+"Weli xirmo lama heli karo" to "لا توجد باقات بعد",
+"Qaybtan hadda xirmo kuma jirto." to "لا توجد باقات في هذا القسم بعد.",
+"Badal Lambarka" to "تغيير الرقم",
+"Offline Mode" to "وضع عدم الاتصال",
+"Dalabyadayda" to "طلباتي",
+"Ogeysiisyada" to "الإشعارات",
+"Ogeysiisyada iyo dejinta" to "الإشعارات والإعدادات",
+"Muuqaalka" to "المظهر",
+"Qoraal weyn" to "نص كبير",
+"Dalacsiinta" to "العروض",
+"Qiimo-dhimis iyo xirmooyin cusub" to "خصومات وباقات جديدة",
+"Codka" to "الصوت",
+"Codka ogeysiisyada" to "صوت الإشعارات",
+"La soco dalabkaaga" to "تتبع طلبك",
+"Caawinta iyo xogta" to "المساعدة والبيانات",
+"Taageero — WhatsApp" to "الدعم — واتساب",
+"Taageero — Wac maamulka" to "الدعم — اتصال بالإدارة",
+"Ku saabsan app-ka" to "حول التطبيق",
+"Lawadaag Asxaabtaada" to "شارك مع الأصدقاء",
+"Adeegga Xirmo" to "خدمة Xirmo",
+"Dejintani qalabkan ayay ku kaydsan tahay." to "تُحفظ هذه الإعدادات على هذا الجهاز.",
+"Ficilka lama furi karin. Mar kale isku day." to "تعذر فتح ذلك. حاول مرة أخرى.",
+"Ma hubtaa in aad tirtirayso account-ka?" to "هل تريد حذف حسابك؟",
+"Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?" to "هل تريد حذف بيانات حسابك من هذا الجهاز؟",
+"Xir" to "إغلاق",
+"Cancel" to "إلغاء",
+"Log Out" to "تسجيل الخروج",
+"Delete Account" to "حذف الحساب",
+"Verified Account" to "حساب موثّق",
+"Dooro habka lacag bixinta" to "اختر طريقة الدفع",
+"Habka bixinta · laga jarayo" to "طريقة الدفع · يُخصم من",
+"Hab lacag-bixin lama heli karo" to "لا توجد طريقة دفع متاحة",
+"Hababka lacag-bixinta lama helin" to "لم يتم العثور على طرق الدفع",
+"Weli tenant-kan hab lacag-bixin oo shidan ma leh." to "لا توجد طريقة دفع مفعّلة لهذا المتجر بعد.",
+"Habka lacag bixinta taabo, kadib geli labada lambar." to "اضغط طريقة الدفع ثم أدخل الرقمين.",
+"Geli labada lambar" to "أدخل الرقمين",
+"LAMBARKA LACAGTA DIRAAYO" to "رقم الدافع",
+"LAMBARKA XIRMADA HELAAYO" to "رقم المستلم",
+"Lambarka lacagta laga jarayo" to "الرقم الذي سيُخصم منه",
+"Lambarka xirmada loo dirayo" to "الرقم الذي سيستلم الباقة",
+"Lambarka ADSL-ka (7 lambar bilaabanaya 1)" to "رقم ADSL (7 أرقام تبدأ بـ 1)",
+"Xaqiiji dalabka" to "تأكيد الطلب",
+"Hubi dalabka" to "تحقق من الطلب",
+"Hubi labada lambar iyo qiimaha xirmada." to "تحقق من الرقمين وسعر الباقة.",
+"MAYA" to "لا",
+"HAA IIBSO" to "نعم، اشترِ",
+"IIBSO" to "اشترِ",
+"XAQIIJIN IIBSI" to "تأكيد الشراء",
+"Sug…" to "انتظر…",
+"Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka." to "تم تسجيل الطلب. أكّد الدفع في لوحة الاتصال.",
+"Lacagta ka xaqiiji dialer-ka." to "أكّد الدفع في لوحة الاتصال.",
+"Dialer-ka telefoonka lama helin." to "لم يتم العثور على لوحة الاتصال.",
+"Adeeggu wuu daahay. Hubi xaaladda lacagta." to "انتهت مهلة الخدمة. تحقق من حالة الدفع.",
+"Xaaladda lacagta lama xaqiijin." to "لم يتم تأكيد حالة الدفع.",
+"Hubi internet-kaaga oo mar kale isku day." to "تحقق من الإنترنت وحاول مرة أخرى.",
+"Hubi internet-kaaga." to "تحقق من الإنترنت.",
+"Hubi qiimaha xirmada." to "تحقق من سعر الباقة.",
+"Qiimaha xirmada hubi." to "تحقق من سعر الباقة.",
+"Hubi xogta lacag-bixinta." to "تحقق من بيانات الدفع.",
+"Habka lacag-bixinta lama helin." to "لم يتم العثور على طريقة الدفع.",
+"Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka." to "لم يتم العثور على طريقة دفع الرقم المحفوظ. استخدم تغيير الرقم.",
+"Hubi lambarrada kaydsan. Isticmaal Badal Lambarka." to "تحقق من الأرقام المحفوظة. استخدم تغيير الرقم.",
+"Shirkaddan hadda receiver uma furna." to "هذه الشركة غير متاحة للمستلمين بعد.",
+"Xiriirka adeegga lacag-bixinta wuu go’ay." to "انقطع الاتصال بخدمة الدفع.",
+"Adeegga lama furi karo." to "تعذر فتح الخدمة.",
+"Lambarka taageerada lama helin." to "لم يتم العثور على رقم الدعم.",
+"Lambarka taageerada waa la soo raadinayaa." to "جارٍ البحث عن رقم الدعم.",
+"Dooro sida aad rabto inaad nala soo xiriirto." to "اختر طريقة التواصل معنا.",
+"Farriin WhatsApp ah" to "رسالة واتساب",
+"Wicitaan toos ah" to "مكالمة مباشرة",
+"Wac maamulka" to "اتصال بالإدارة",
+"La xiriir maamulka" to "تواصل مع الإدارة",
+"Eeg rasiidyada" to "عرض الإيصالات",
+"Aan la akhrin" to "غير مقروء",
+"Dhammaan akhri" to "تعليم الكل كمقروء",
+"Dhammaan waad akhriday" to "تمت قراءة الكل",
+"Ma jiraan ogeysiisyo aan la akhrin." to "لا توجد إشعارات غير مقروءة.",
+"Fariimaha lama soo qaadi karin" to "تعذر تحميل الرسائل",
+"Dib u isku day" to "حاول مرة أخرى",
+"Weli fariin kuma jirto" to "لا توجد رسائل بعد",
+"Waxaad halkan ka arki doontaa fariimaha cusub" to "ستظهر الرسائل الجديدة هنا",
+"Maanta" to "اليوم",
+"Shalay" to "أمس",
+"Ku laabo xirmooyinka" to "عودة إلى الباقات",
+"Internet aad ku kalsoon tahay" to "إنترنت تثق به",
+"Geli lambarka telefoonkaaga" to "أدخل رقم هاتفك",
+"Login" to "تسجيل الدخول",
+"Verify" to "تحقق",
+"Geli lambar 9-god ah." to "أدخل رقمًا من 9 أرقام.",
+"Geli 9 tiro oo ku bilaabma 63 ama 65." to "أدخل 9 أرقام تبدأ بـ 63 أو 65.",
+"Koodkaagu waa" to "رمزك هو",
+"Geli koodkan hoosta" to "أدخل هذا الرمز بالأسفل",
+"Koodka Xaqiijinta" to "رمز التحقق",
+"Code cusub" to "رمز جديد",
+"Koodh cusub" to "رمز جديد",
+"Bedel Lambarka Telefoonka" to "تغيير رقم الهاتف",
+"Koodhku waa khaldan yahay." to "الرمز غير صحيح.",
+"Koodhku wuu dhacay. Codso mid cusub." to "انتهت صلاحية الرمز. اطلب رمزًا جديدًا.",
+"Bogga lama furi karin." to "تعذر فتح الصفحة.",
+"Powered by Iftin Digital Solutions" to "بدعم من Iftin Digital Solutions",
+"Secure privacy policy" to "سياسة الخصوصية الآمنة",
+"Privacy Policy" to "سياسة الخصوصية",
+"Lambarada" to "الأرقام",
+"Iibso" to "اشترِ",
+"Sii wad →" to "متابعة ←",
+"Skip →" to "تخطي ←",
+"🎉 Mahadsanid!" to "🎉 شكرًا لك!",
+"📤 Lambarka lacagta laga dirayo" to "📤 رقم الدافع",
+"📥 Lambarka internet-ka loo rabo" to "📥 رقم المستلم",
+"Hadda adeeggan ma furna." to "هذه الخدمة غير متاحة بعد.",
+"Lambarrada waa la diiwaangeliyey." to "تم تسجيل الأرقام.",
+"Lambarrada telefoonka laguma kaydin. Mar kale isku day." to "تعذر حفظ أرقام الهاتف. حاول مرة أخرى.",
+"Waxaad u baahan tahay internet si aad u diiwaangeliso lambarrada." to "تحتاج إلى الإنترنت لتسجيل الأرقام.",
+"Lama diiwaangelin. Hubi internet-ka oo mar kale isku day." to "لم يتم التسجيل. تحقق من الإنترنت وحاول مرة أخرى.",
+"Xogta shirkadda lama helin." to "لم يتم العثور على بيانات المتجر.",
+"Bilow Iibsashada" to "ابدأ الشراء",
+"Ka bax" to "خروج",
+"Raadi dalab" to "بحث في الطلبات",
+"Lambar, shirkad ama xirmo" to "رقم أو شركة أو باقة",
+"Guulaystay" to "ناجح",
+"Sugaya" to "قيد الانتظار",
+"Fashilmay" to "فاشل",
+"Hubinaya…" to "جارٍ التحقق…",
+"Sugayso..." to "جارٍ التحميل...",
+"Wali dalabo ma samayn lambarkaan" to "لا توجد طلبات لهذا الرقم بعد",
+"Waxaad halkan ka arki doontaa dalabyadaada." to "ستظهر طلباتك هنا.",
+"Wax dalab ah lama helin" to "لم يتم العثور على طلبات",
+"Isku day lambar, shirkad ama xirmo kale." to "جرّب رقمًا أو شركة أو باقة أخرى.",
+"Weli dalab ma jiro" to "لا توجد طلبات بعد",
+"Faahfaahinta Dalabka" to "تفاصيل الطلب",
+"Faahfaahinta dalabka waa la kaydiyey." to "تم حفظ تفاصيل الطلب.",
+"Sawirka dalabka lama kaydin. Mar kale isku day." to "تعذر حفظ صورة الطلب. حاول مرة أخرى.",
+"Sawirka dalabka lama wadaagi karin. Mar kale isku day." to "تعذر مشاركة صورة الطلب. حاول مرة أخرى.",
+"Dalabka" to "الطلب",
+"Xirmada" to "الباقة",
+"Qiimaha" to "السعر",
+"Qiimaha xirmada" to "سعر الباقة",
+"Shirkadda" to "الشركة",
+"Habka bixinta" to "طريقة الدفع",
+"Habka lacag bixinta" to "طريقة الدفع",
+"Laga diray" to "أُرسل من",
+"Loo dirayo" to "أُرسل إلى",
+"Lambarka lacagta laga diray" to "رقم الدافع",
+"Lambarka xirmada loo rabay" to "رقم المستلم",
+"Taariikhda" to "التاريخ",
+"Tariikhda dalabka" to "تاريخ الطلب",
+"Xaaladda dalabka" to "حالة الطلب",
+"Nooca dalabka" to "نوع الطلب",
+"Koodhka xaqiijinta" to "رمز التحقق",
+"Download" to "تنزيل",
+"Share" to "مشاركة",
+"Lawadaag" to "مشاركة",
+"Copy" to "نسخ",
+"aan la akhrin" to "غير مقروء",
+"ama" to "أو",
+"Luqadda" to "اللغة",
+"Dark Mode" to "الوضع الليلي",
+"Points & Rewards" to "النقاط والمكافآت"
+)
+
 @Composable
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject, catalogRevision: Int = 0) {
+    AppUiRoot { StorefrontInner(catalog, providerId, selectProvider, loadNotifications, loadPayments, signedInPhone, loadSupportContacts, catalogRevision) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject, catalogRevision: Int = 0) {
     val tenant = catalog.getJSONObject("tenant")
 
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
@@ -113,8 +613,8 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     var online by remember { mutableStateOf(connectedNow(context)) }
     LaunchedEffect(context) {
         while (true) {
-            online = connectedNow(context)
-            delay(1500)
+            val nowOnline = connectedNow(context); if (nowOnline != online) online = nowOnline
+            delay(10000)
         }
     }
     val tenantId = tenant.getString("id")
@@ -141,7 +641,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         else android.content.Intent(android.content.Intent.ACTION_DIAL,
             android.net.Uri.fromParts("tel", "+252" + digits, null))
         if (!openExternal(context, intent)) {
-            android.widget.Toast.makeText(context, "Adeegga lama furi karo. +252$digits", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, tr("Adeegga lama furi karo.") + " +252$digits", android.widget.Toast.LENGTH_LONG).show()
         }
     }
     fun openSupport(whatsapp: Boolean) {
@@ -149,7 +649,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         supportDigits(contacts, whatsapp)?.let { launchSupport(it, whatsapp); return }
         if (supportBusy) return
         supportBusy = true
-        android.widget.Toast.makeText(context, "Lambarka taageerada waa la soo raadinayaa.", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, tr("Lambarka taageerada waa la soo raadinayaa."), android.widget.Toast.LENGTH_SHORT).show()
         supportScope.launch {
             try {
                 val latest = withContext(Dispatchers.IO) {
@@ -160,7 +660,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 if (latest != null) contacts = latest
                 val digits = supportDigits(contacts, whatsapp)
                 if (digits != null) launchSupport(digits, whatsapp)
-                else android.widget.Toast.makeText(context, "Lambarka taageerada lama helin.", android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(context, tr("Lambarka taageerada lama helin."), android.widget.Toast.LENGTH_SHORT).show()
             } finally { supportBusy = false }
         }
     }
@@ -388,18 +888,6 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
         }
         return
     }
-    // Prototype header is white including the top area: force a white
-    // status bar with dark icons instead of the tenant splash colour.
-    val statusView = androidx.compose.ui.platform.LocalView.current
-    SideEffect {
-        val window = (statusView.context as? android.app.Activity)?.window
-        if (window != null) {
-            @Suppress("DEPRECATION")
-            window.statusBarColor = android.graphics.Color.WHITE
-            androidx.core.view.WindowCompat.getInsetsController(window, statusView)
-                .isAppearanceLightStatusBars = true
-        }
-    }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
     val grid = showPackages && purchase == null && tab == 0
     // Native voice prompts (Al-Islaam recordings, Kotlin template only)
@@ -420,27 +908,27 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             OfflinePurchaseDialog(catalog, offlinePurchase, providerId.orEmpty(), brand, usesShillings) { offlinePurchaseId = null }
         }
     }
-    Column(Modifier.fillMaxSize().background(when { purchase != null -> Color.White; grid -> Color(0xFFF5F8F7); tab != 0 -> Color(0xFFF4F7F6); else -> Color.White })) {
+    Column(Modifier.fillMaxSize().background(when { purchase != null -> Color.White; grid -> P.bg; tab != 0 -> P.bg; else -> Color.White })) {
         // Xirmo header (prototype: 70px white, 44px buttons, 22px icons).
         // Tab screens keep profile/logo/support/bell; only provider,
         // category, package and payment sub-screens show a back arrow.
         val subScreen = purchase != null || (tab == 0 && provider != null)
         Row(
-            Modifier.fillMaxWidth().background(Color.White)
+            Modifier.fillMaxWidth().background(P.header)
                 .height(70.dp).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (subScreen) {
                 IconButton(onClick = { back() },
-                    modifier = if (grid) Modifier.size(40.dp).background(Color.White, RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFE2E9E5), RoundedCornerShape(12.dp))
-                    else Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.ArrowBack, "Dib u noqo", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    modifier = if (grid) Modifier.size(40.dp).background(P.card, RoundedCornerShape(12.dp))
+                        .border(1.dp, P.border, RoundedCornerShape(12.dp))
+                    else Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
+                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                 }
             } else {
                 IconButton(onClick = { profileSheet = true },
-                    modifier = Modifier.size(44.dp).background(Color(0xFFE2F6ED), RoundedCornerShape(16.dp))) {
-                    Icon(Icons.Outlined.Person, "Akoonkayga", tint = Color(0xFF006943), modifier = Modifier.size(22.dp))
+                    modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(16.dp))) {
+                    Icon(Icons.Outlined.Person, tr("Akoonkayga"), tint = Color(0xFF006943), modifier = Modifier.size(22.dp))
                 }
             }
             Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 51.dp), contentAlignment = Alignment.Center) {
@@ -448,11 +936,11 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             when {
-                                purchase != null -> "Lacag bixinta"
+                                purchase != null -> tr("Lacag bixinta")
                                 showPackages -> category?.optString("category_name")?.takeIf { it.isNotBlank() } ?: providerName
                                 else -> providerName
                             },
-                            color = Color(0xFF122922), fontSize = if (grid) 21.sp else if (purchase != null) 16.sp else 17.sp, maxLines = 1,
+                            color = P.ink, fontSize = if (grid) 21.sp else if (purchase != null) 16.sp else 17.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
                             textAlign = if (grid) TextAlign.Start else TextAlign.Center
                         )
@@ -462,21 +950,21 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                             provider != null -> name
                             else -> ""
                         }
-                        if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFF62766E), fontSize = 12.sp, maxLines = 1)
+                        if (subtitle.isNotBlank()) Text(subtitle, color = P.muted, fontSize = 12.sp, maxLines = 1)
                     }
                 } else if (tenant.optString("logo_url").isNotBlank()) {
                     // Prototype centre is the tenant logo only (56px).
                     StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp),
                         fallback = "tenant-login-logo.png", placeholderText = name)
                 } else {
-                    Text(name, color = Color(0xFF122922), fontSize = 17.sp, maxLines = 1,
+                    Text(name, color = P.ink, fontSize = 17.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
             }
             if (purchase != null) {
                 IconButton(onClick = { supportSheet = true },
-                    modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.Info, "Faahfaahin", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
+                    Icon(Icons.Outlined.Info, tr("Faahfaahin"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                 }
             } else if (subScreen) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -489,20 +977,20 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     voiceMuted = !voiceMuted
                     NativeVoicePrompts.setMuted(context, voiceMuted)
                     if (!voiceMuted) NativeVoicePrompts.replay(context)
-                }, modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
+                }, modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
                     Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
-                        if (voiceMuted) "Codka shid" else "Codka demi", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                        if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(7.dp))
                 IconButton(onClick = { supportSheet = true },
-                    modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.HeadsetMic, "Taageero", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
+                    Icon(Icons.Outlined.HeadsetMic, tr("Taageero"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(7.dp))
                 Box {
                     IconButton(onClick = { selectTab(2) },
-                        modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
-                        Icon(Icons.Outlined.Notifications, "Ogeysiis", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                        modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
+                        Icon(Icons.Outlined.Notifications, tr("Ogeysiis"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
                     }
                     if (unreadNotifications > 0) Box(
                         Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-3).dp)
@@ -513,12 +1001,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         contentAlignment = Alignment.Center
                     ) {
                         Text(if (unreadNotifications > 9) "9+" else unreadNotifications.toString(),
-                            color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            color = P.card, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE8EEEB)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
         Box(Modifier.weight(1f).fillMaxWidth()) {
         screenStates.SaveableStateProvider(screenKey) {
             val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -549,12 +1037,12 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     item { StorefrontBanners(catalog, primary) }
                     item {
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (provider == null) "Dooro shirkadda" else providerName,
-                                Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color(0xFF122922))
+                            Text(if (provider == null) tr("Dooro shirkadda") else providerName,
+                                Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = P.ink)
                             if (provider != null) TextButton(onClick = { back() }) {
                                 Icon(Icons.Outlined.ArrowBack, null, Modifier.size(17.dp), tint = primary)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Shirkadaha", color = primary, fontWeight = FontWeight.SemiBold)
+                                Text(tr("Shirkadaha"), color = primary, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -568,14 +1056,13 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                 if (item == null && index >= count) {
                                     Spacer(Modifier.weight(1f))
                                 } else {
-                                    val label = item?.optString(if (provider == null) "provider_name" else "category_name") ?: "Offline Mode"
+                                    val label = item?.optString(if (provider == null) "provider_name" else "category_name") ?: tr("Offline Mode")
                                     val shape = RoundedCornerShape(19.dp)
                                     val color = if (provider == null) providerColor(label, border = true) else brand
                                     Column(
                                         Modifier.weight(1f).offlineEffect(home && !online && item != null, home && !online && item == null).height(if (provider == null) 106.dp else 114.dp)
-                                            .shadow(2.dp, shape)
-                                            .clip(shape).background(if (item == null) Color(0xFFEFFAF4) else Color.White)
-                                            .border(1.dp, if (item == null) Color(0xFFCEEBDC) else Color(0xFFE4EBE7), shape)
+                                            .clip(shape).background(if (item == null) P.tint else P.card)
+                                            .border(1.dp, if (item == null) Color(0xFFCEEBDC) else P.border, shape)
                                             .clickable(enabled = !home || online || item == null) {
                                                 when {
                                                     item == null -> openSavedOffline()
@@ -606,7 +1093,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth() else Modifier,
                                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center, color = if (item == null) Color(0xFF00683A) else Color(0xFF19362B), maxLines = if (provider != null) 1 else 2)
+                                            textAlign = TextAlign.Center, color = if (item == null) Color(0xFF00683A) else P.ink, maxLines = if (provider != null) 1 else 2)
                                     }
                                 }
                             }
@@ -614,24 +1101,24 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     }
                     if (provider == null && !offline) {
                         if (online && catalog.optBoolean("rewardsEnabled",false)) item {
-                            HomeLink(Icons.Outlined.Star, "Points & Rewards", "Eeg abaalmarintaada", "Booqo →", primary) {
+                            HomeLink(Icons.Outlined.Star, tr("Points & Rewards"), tr("Eeg abaalmarintaada"), tr("Booqo →"), primary) {
                                 val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/rewards")
                                 shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
                             }
                         }
                         if (online && catalog.optBoolean("shopEnabled",false)) item {
-                            HomeLink(Icons.Outlined.ShoppingBag, "Dukaanka", "Alaab tayo leh ka iibso halkan", "Booqo →", primary) {
+                            HomeLink(Icons.Outlined.ShoppingBag, tr("Dukaanka"), tr("Alaab tayo leh ka iibso halkan"), tr("Booqo →"), primary) {
                                 val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/shop")
                                 shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
                             }
-                            if (shopError) Text("Dukaanka lama furi karin.")
+                            if (shopError) Text(tr("Dukaanka lama furi karin."))
                         }
                         if (popular.isNotEmpty()) item {
                             Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Xirmooyinka caanka ah", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Color(0xFF122922))
+                                Text(tr("Xirmooyinka caanka ah"), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = P.ink)
                                 TextButton(onClick = {
                                     popular.firstOrNull()?.optString("provider_id")?.takeIf { it.isNotBlank() }?.let { selectProvider(it) }
-                                }) { Text("Dhammaan", color = Color(0xFF008748), fontWeight = FontWeight.SemiBold) }
+                                }) { Text(tr("Dhammaan"), color = Color(0xFF008748), fontWeight = FontWeight.SemiBold) }
                             }
                             Column(Modifier.offlineEffect(!online,false)) {
                                 popular.forEach { featured ->
@@ -643,7 +1130,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                 } else {
                     if (packages.isEmpty()) item {
                         Box(Modifier.fillMaxWidth().padding(if (grid) 16.dp else 0.dp)) {
-                            TenantFeedback(Icons.Outlined.ShoppingBag, "Weli xirmo lama heli karo", "Qaybtan hadda xirmo kuma jirto.", primary, "Dib u noqo", ::back)
+                            TenantFeedback(Icons.Outlined.ShoppingBag, tr("Weli xirmo lama heli karo"), tr("Qaybtan hadda xirmo kuma jirto."), primary, tr("Dib u noqo"), ::back)
                         }
                     }
                     if (grid) {
@@ -672,14 +1159,14 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
             OutlinedButton(
                 onClick = { offlineSetup = true },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .heightIn(min = 48.dp).shadow(5.dp, editShape),
+                    .heightIn(min = 48.dp),
                 shape = editShape,
                 border = androidx.compose.foundation.BorderStroke(2.dp, primary),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = primary)
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = P.card, contentColor = primary)
             ) {
                 Icon(Icons.Outlined.Edit, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Badal Lambarka", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(tr("Badal Lambarka"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
         if (purchase == null && !grid) StorefrontNavigation(tab, primary, unreadNotifications, ::selectTab)
@@ -698,18 +1185,18 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
 
 private data class StorefrontTab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
-private val StorefrontTabs = listOf(
-    StorefrontTab("Hoyga", Icons.Outlined.Home, Icons.Outlined.Home),
-    StorefrontTab("Dalabyada", Icons.Outlined.ReceiptLong, Icons.Outlined.ReceiptLong),
-    StorefrontTab("Ogeysiis", Icons.Outlined.Notifications, Icons.Outlined.Notifications),
-    StorefrontTab("Dejinta", Icons.Outlined.Tune, Icons.Outlined.Tune)
+private val StorefrontTabs get() = listOf(
+    StorefrontTab(tr("Hoyga"), Icons.Outlined.Home, Icons.Outlined.Home),
+    StorefrontTab(tr("Dalabyada"), Icons.Outlined.ReceiptLong, Icons.Outlined.ReceiptLong),
+    StorefrontTab(tr("Ogeysiis"), Icons.Outlined.Notifications, Icons.Outlined.Notifications),
+    StorefrontTab(tr("Dejinta"), Icons.Outlined.Tune, Icons.Outlined.Tune)
 )
 
 private fun packageLabel(value: String): String =
     value.trim().takeUnless { it.equals("null", true) || it.matches(Regex("""(?i)0\s*(sms|mins?|minutes?)""")) }.orEmpty()
 
 private fun tenantBarContentColor(primary: Color): Color =
-    if (primary.luminance() > .76f) Color(0xFF122922) else Color.White
+    if (primary.luminance() > .76f) P.ink else Color.White
 
 // Provider brand gradient pairs from the Xirmo prototype; other providers fall
 // back to their existing provider colour darkened toward the tenant accent.
@@ -726,8 +1213,8 @@ private fun providerGradient(name: String, fallback: Color): Pair<Color, Color> 
 private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: Int, onSelect: (Int) -> Unit) {
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
         Row(
-            Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(25.dp)).clip(RoundedCornerShape(25.dp))
-                .background(Color.White).border(1.dp, Color(0xFFE8EFEC), RoundedCornerShape(25.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
+                .background(P.header).border(1.dp, P.border, RoundedCornerShape(25.dp))
                 .selectableGroup().padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -743,10 +1230,10 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(if (active) item.selectedIcon else item.icon, contentDescription = null,
-                            tint = if (active) Color.White else Color(0xFF2F4A41), modifier = Modifier.size(22.dp))
+                            tint = if (active) Color.White else P.ink, modifier = Modifier.size(22.dp))
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(item.label, color = if (active) Color.White else Color(0xFF2F4A41),
+                    Text(item.label, color = if (active) Color.White else P.ink,
                         fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, fontWeight = FontWeight.Bold)
                 }
             }
@@ -760,15 +1247,15 @@ private fun SheetRoute(icon: ImageVector, title: String, subtitle: String, prima
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFFE5F7ED)),
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(P.tint),
             contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color(0xFF008748), modifier = Modifier.size(21.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Color(0xFF122922))
-            if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
+            if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = P.muted)
         }
-        Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(20.dp))
+        Icon(Icons.Outlined.ChevronRight, null, tint = P.muted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -783,9 +1270,9 @@ private fun XirmoSheet(title: String, onClose: () -> Unit, content: @Composable 
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
-                        IconButton(onClick = onClose, modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
-                            Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF122922))
+                        Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = P.ink)
+                        IconButton(onClick = onClose, modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
+                            Icon(Icons.Outlined.Close, tr("Xir"), tint = P.ink)
                         }
                     }
                     content()
@@ -798,47 +1285,47 @@ private fun XirmoSheet(title: String, onClose: () -> Unit, content: @Composable 
 @Composable
 private fun ProfileSheet(tenant: JSONObject, primary: Color, signedInPhone: String, unreadNotifications: Int,
     onClose: () -> Unit, onOrders: () -> Unit, onNotifications: () -> Unit, onSettings: () -> Unit, onSupport: () -> Unit) {
-    XirmoSheet("Akoonkayga", onClose) {
+    XirmoSheet(tr("Akoonkayga"), onClose) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFFEDF8F2)).padding(16.dp),
+                .background(P.tint).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(P.card), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Person, null, tint = Color(0xFF00764C), modifier = Modifier.size(25.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(tenant.optString("name"), color = Color(0xFF104731), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(tenant.optString("name"), color = P.ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(if (signedInPhone.isNotBlank()) "+252 $signedInPhone" else "Macmiilka ${tenant.optString("name")}",
-                    color = Color(0xFF62766E), fontSize = 12.sp)
+                    color = P.muted, fontSize = 12.sp)
             }
         }
-        SheetRoute(Icons.Outlined.ReceiptLong, "Dalabyadayda", "Eeg rasiidyada", primary, onOrders)
-        SheetRoute(Icons.Outlined.Notifications, "Ogeysiisyada",
-            if (unreadNotifications > 0) "$unreadNotifications aan la akhrin" else "Dhammaan waad akhriday", primary, onNotifications)
-        SheetRoute(Icons.Outlined.Settings, "Dejinta", "Ogeysiisyada iyo muuqaalka", primary, onSettings)
-        SheetRoute(Icons.Outlined.HeadsetMic, "Taageero", "La xiriir maamulka", primary, onSupport)
+        SheetRoute(Icons.Outlined.ReceiptLong, tr("Dalabyadayda"), tr("Eeg rasiidyada"), primary, onOrders)
+        SheetRoute(Icons.Outlined.Notifications, tr("Ogeysiisyada"),
+            if (unreadNotifications > 0) "$unreadNotifications " + tr("aan la akhrin") else tr("Dhammaan waad akhriday"), primary, onNotifications)
+        SheetRoute(Icons.Outlined.Settings, tr("Dejinta"), "Ogeysiisyada iyo muuqaalka", primary, onSettings)
+        SheetRoute(Icons.Outlined.HeadsetMic, tr("Taageero"), tr("La xiriir maamulka"), primary, onSupport)
     }
 }
 
 @Composable
 private fun SupportSheet(tenant: JSONObject, primary: Color, onClose: () -> Unit, openSupport: (Boolean) -> Unit) {
-    XirmoSheet("Taageero", onClose) {
+    XirmoSheet(tr("Taageero"), onClose) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFFEDF8F2)).padding(16.dp),
+                .background(P.tint).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(P.card), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.HeadsetMic, null, tint = Color(0xFF00764C), modifier = Modifier.size(25.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(tenant.optString("name"), color = Color(0xFF104731), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("Dooro sida aad rabto inaad nala soo xiriirto.", color = Color(0xFF62766E), fontSize = 12.sp)
+                Text(tenant.optString("name"), color = P.ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(tr("Dooro sida aad rabto inaad nala soo xiriirto."), color = P.muted, fontSize = 12.sp)
             }
         }
-        SheetRoute(Icons.Outlined.Call, "Wac maamulka", "Wicitaan toos ah", primary) { openSupport(false) }
-        SheetRoute(Icons.Outlined.ChatBubbleOutline, "WhatsApp", "Farriin WhatsApp ah", primary) { openSupport(true) }
+        SheetRoute(Icons.Outlined.Call, tr("Wac maamulka"), tr("Wicitaan toos ah"), primary) { openSupport(false) }
+        SheetRoute(Icons.Outlined.ChatBubbleOutline, "WhatsApp", tr("Farriin WhatsApp ah"), primary) { openSupport(true) }
     }
 }
 
@@ -859,9 +1346,9 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
         receiver.length == 9 && receiver.all { it in '0'..'9' } && nativeReceiverRoutes(catalog)[receiver.take(2)]?.equals(network,true) == true
     val price = pack.optString("selling_price").toBigDecimalOrNull()
     val error = when {
-        sender.length != 9 || sender.any { it !in '0'..'9' } || !validReceiver -> "Hubi lambarrada kaydsan. Isticmaal Badal Lambarka."
-        method == null -> "Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka."
-        price == null || price.signum() <= 0 || (isHargeisa && price.stripTrailingZeros().scale() > 0) -> "Hubi qiimaha xirmada."
+        sender.length != 9 || sender.any { it !in '0'..'9' } || !validReceiver -> tr("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka.")
+        method == null -> tr("Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka.")
+        price == null || price.signum() <= 0 || (isHargeisa && price.stripTrailingZeros().scale() > 0) -> tr("Hubi qiimaha xirmada.")
         else -> null
     }
     var message by remember { mutableStateOf("") }
@@ -875,22 +1362,22 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                 shape = RoundedCornerShape(24.dp), color = Color.White
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("XAQIIJIN IIBSI", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text(tr("XAQIIJIN IIBSI"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     PackageCard(pack, brand, usesShillings, checkoutSummary = true)
-                    CheckoutNumber("LAMBARKA LACAGTA DIRAAYO", sender, brand, payment = method)
-                    CheckoutNumber("LAMBARKA XIRMADA HELAAYO", receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
+                    CheckoutNumber(tr("LAMBARKA LACAGTA DIRAAYO"), sender, brand, payment = method)
+                    CheckoutNumber(tr("LAMBARKA XIRMADA HELAAYO"), receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
                     val amount = pack.optDouble("selling_price")
                     val displayPrice = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                         else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
-                    Text("Ma hubtaa inaad $displayPrice ka dirtid $sender?",
+                    Text(when (AppUi.lang) { "ar" -> "هل تريد إرسال $displayPrice من $sender؟"; "so" -> "Ma hubtaa inaad $displayPrice ka dirtid $sender?"; else -> "Send $displayPrice from $sender?" },
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFFDC2626)).padding(12.dp),
-                        color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        color = P.card, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     if (error != null) TenantNotice(error, Color(0xFFB91C1C))
                     if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val shape = RoundedCornerShape(6.dp)
                         OutlinedButton(onClick = close, enabled = !busy, shape = shape, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f).height(42.dp)) {
-                            Text("MAYA", fontWeight = FontWeight.Bold)
+                            Text(tr("MAYA"), fontWeight = FontWeight.Bold)
                         }
                         Button(enabled = error == null && !busy, shape = shape, contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.weight(1f).height(42.dp),
@@ -902,21 +1389,21 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                                     scope.launch {
                                         try {
                                             if (sender != offlineNumber(context, tenantId, "sender") || receiver != offlineNumber(context, tenantId, "receiver"))
-                                                throw java.io.IOException("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka.")
+                                                throw java.io.IOException(tr("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka."))
                                             val dial = buildNativeDial(method, price)
                                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
                                             onClose()
                                         } catch (_: android.content.ActivityNotFoundException) {
-                                            message = "Dialer-ka telefoonka lama helin."
+                                            message = tr("Dialer-ka telefoonka lama helin.")
                                         } catch (e: java.io.IOException) {
-                                            message = e.message ?: "Habka lacag-bixinta lama helin."
+                                            message = e.message ?: tr("Habka lacag-bixinta lama helin.")
                                         } catch (_: org.json.JSONException) {
-                                            message = "Hubi xogta lacag-bixinta."
+                                            message = tr("Hubi xogta lacag-bixinta.")
                                         } finally { busy = false }
                                     }
                                 }
                             }) {
-                            Text(if (busy) "Sug…" else "HAA IIBSO", fontWeight = FontWeight.Bold)
+                            Text(if (busy) tr("Sug…") else tr("HAA IIBSO"), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -990,13 +1477,13 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 StorefrontImage(billProvider?.optString("provider_logo").orEmpty(), Modifier.size(29.dp),
                     providerLogo(billProvider?.optString("provider_name").orEmpty()))
                 Text(billProvider?.optString("provider_name").orEmpty(), fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold, color = Color(0xFF152E2B))
+                    fontWeight = FontWeight.SemiBold, color = P.ink)
             }
             Text(billPrice, fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold,
                 color = Color(0xFF006E4B), textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 10.dp))
             Text(pack.optString("package_name"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF152E2B), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                color = P.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             val billDetails = listOf(pack.optString("data_amount"), pack.optString("validity_days"),
                 packageLabel(pack.optString("connection_type_label")))
                 .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
@@ -1005,9 +1492,9 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(Color(0xFFE5EEEB)))
         Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 19.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Dooro habka lacag bixinta", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF152E2B), modifier = Modifier.padding(bottom = 5.dp))
+        Text(tr("Dooro habka lacag bixinta"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = P.ink, modifier = Modifier.padding(bottom = 5.dp))
         if (loading && methods.isEmpty()) PaymentSkeleton(catalog.optJSONArray("paymentProviders")?.length()?.coerceIn(1, 5) ?: 2)
-        if (failed) TenantFeedback(Icons.Outlined.WifiOff, "Hababka lacag-bixinta lama helin", "Hubi internet-kaaga oo mar kale isku day.", brand, "Dib u isku day") { retry++ }
+        if (failed) TenantFeedback(Icons.Outlined.WifiOff, tr("Hababka lacag-bixinta lama helin"), tr("Hubi internet-kaaga oo mar kale isku day."), brand, tr("Dib u isku day")) { retry++ }
         if (!failed) methods.forEach { method ->
             val id = method.optString("id")
             val name = method.optString("provider_name")
@@ -1015,37 +1502,37 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             val picked = id == methodId
             val shape = RoundedCornerShape(17.dp)
             Row(
-                Modifier.fillMaxWidth().clip(shape).background(Color.White)
+                Modifier.fillMaxWidth().clip(shape).background(P.card)
                     .border(1.dp, if (picked) Color(0xFF007952) else Color(0xFFE2EAE7), shape)
                     .clickable { message = ""; methodId = id; dialogOpen = true }.padding(horizontal = 15.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(Color.White)
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(P.card)
                     .border(1.dp, tone.copy(alpha = .45f), RoundedCornerShape(13.dp)).padding(3.dp),
                     contentAlignment = Alignment.Center) {
                     StorefrontImage(method.optString("provider_logo"), Modifier.fillMaxSize(), paymentLogo(name),
                         crop = false, decodeWidthDp = 128,
                         emptyIcon = Icons.Outlined.Smartphone, iconTint = tone)
                 }
-                Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Color(0xFF122922))
+                Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
                 Box(Modifier.size(20.dp).background(if (picked) Color(0xFF007952) else Color.Transparent, CircleShape)
                     .border(1.6.dp, if (picked) Color(0xFF007952) else Color(0xFFCBD9D4), CircleShape), contentAlignment = Alignment.Center) {
                     if (picked) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
             }
         }
-        if (!loading && !failed && methods.isEmpty()) TenantFeedback(Icons.Outlined.Smartphone, "Hab lacag-bixin lama heli karo", "Weli tenant-kan hab lacag-bixin oo shidan ma leh.", brand, "Ku laabo xirmooyinka", onClose)
+        if (!loading && !failed && methods.isEmpty()) TenantFeedback(Icons.Outlined.Smartphone, tr("Hab lacag-bixin lama heli karo"), tr("Weli tenant-kan hab lacag-bixin oo shidan ma leh."), brand, tr("Ku laabo xirmooyinka"), onClose)
         if (message.isNotBlank()) TenantNotice(message, brand)
-        if (methods.isNotEmpty()) Text("Habka lacag bixinta taabo, kadib geli labada lambar.",
+        if (methods.isNotEmpty()) Text(tr("Habka lacag bixinta taabo, kadib geli labada lambar."),
             Modifier.fillMaxWidth().padding(top = 11.dp), textAlign = TextAlign.Center,
             fontSize = 12.sp, color = Color(0xFF61716F))
         }
     }
     if (offline && selected == null) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka.", color = Color(0xFFDC2626), fontSize = 14.sp)
-            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Ku laabo xirmooyinka") }
+            Text(tr("Habka lacag-bixinta ee lambarka kaydsan lama helin. Isticmaal Badal Lambarka."), color = Color(0xFFDC2626), fontSize = 14.sp)
+            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(tr("Ku laabo xirmooyinka")) }
         }
     }
     if (selected != null && (offline || dialogOpen)) {
@@ -1104,33 +1591,33 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                     if (offline) {
                                         if (sender != offlineNumber(context,tenant.getString("id"),"sender") ||
                                             receiver != offlineNumber(context,tenant.getString("id"),"receiver"))
-                                            throw java.io.IOException("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka.")
+                                            throw java.io.IOException(tr("Hubi lambarrada kaydsan. Isticmaal Badal Lambarka."))
                                         val price = pack.optString("selling_price").toBigDecimalOrNull()
-                                            ?.takeIf { it.signum() > 0 } ?: throw java.io.IOException("Hubi qiimaha xirmada.")
+                                            ?.takeIf { it.signum() > 0 } ?: throw java.io.IOException(tr("Hubi qiimaha xirmada."))
                                         if (isHargeisa && price.stripTrailingZeros().scale() > 0)
-                                            throw java.io.IOException("Qiimaha xirmada hubi.")
+                                            throw java.io.IOException(tr("Qiimaha xirmada hubi."))
                                         buildNativeDial(selected,price)
                                     }
                                     else prepareUssd(context, tenant.getString("id"), providerId, pack, selected, sender, receiver, if (isHargeisa) signedInPhone else null)
                                 }
                                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", dial, null)))
-                                if (offline) "Lacagta ka xaqiiji dialer-ka." else "Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka."
+                                if (offline) tr("Lacagta ka xaqiiji dialer-ka.") else tr("Dalabka waa la diiwaangeliyey. Lacagta ka xaqiiji dialer-ka.")
                             }
                             if (!isHargeisa && !offline && !selected.optBoolean("is_waafipay")) recordNativePurchase(context, tenant.getString("id"), pack, sender, receiver, receipt, provider = providerId)
                             message = receipt
                             if (offline) onClose() else dialogOpen = false
                         } catch (_: android.content.ActivityNotFoundException) {
-                            message = "Dialer-ka telefoonka lama helin."
+                            message = tr("Dialer-ka telefoonka lama helin.")
                         } catch (e: java.io.IOException) {
-                                message = if (!isHargeisa) e.message ?: "Xaaladda lacagta lama xaqiijin."
+                                message = if (!isHargeisa) e.message ?: tr("Xaaladda lacagta lama xaqiijin.")
                                     else when (e) {
-                                        is java.net.SocketTimeoutException -> "Adeeggu wuu daahay. Hubi xaaladda lacagta."
-                                        is java.net.UnknownHostException -> "Hubi internet-kaaga."
+                                        is java.net.SocketTimeoutException -> tr("Adeeggu wuu daahay. Hubi xaaladda lacagta.")
+                                        is java.net.UnknownHostException -> tr("Hubi internet-kaaga.")
                                         else -> e.message?.takeIf { msg -> listOf("Hubi ", "Adeegga ", "Qiimaha ", "Koodhka ", "Internet-ka ", "Habka ").any { msg.startsWith(it) } }
-                                            ?: "Xiriirka adeegga lacag-bixinta wuu go’ay."
+                                            ?: tr("Xiriirka adeegga lacag-bixinta wuu go’ay.")
                                     }
                         } catch (_: org.json.JSONException) {
-                            message = "Xaaladda lacagta lama xaqiijin."
+                            message = tr("Xaaladda lacagta lama xaqiijin.")
                         } finally { busy = false }
                     }
                 }
@@ -1152,8 +1639,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Icon(Icons.Outlined.ReceiptLong, null, tint = Color(0xFF00704C), modifier = Modifier.size(28.dp))
                             }
                             Spacer(Modifier.height(12.dp))
-                            Text("Xaqiiji dalabka", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF102E28))
-                            Text("Hubi labada lambar iyo qiimaha xirmada.", fontSize = 13.sp, color = Color(0xFF556E65),
+                            Text(tr("Xaqiiji dalabka"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = P.ink)
+                            Text(tr("Hubi labada lambar iyo qiimaha xirmada."), fontSize = 13.sp, color = Color(0xFF556E65),
                                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp))
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -1162,7 +1649,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             // Fit (never Crop) + padding, so wide/tall tenant
                             // logos show cleanly without clipping.
                             Box(Modifier.size(if (review) 43.dp else 62.dp, 43.dp).clip(RoundedCornerShape(13.dp))
-                                .background(if (review) Color.Transparent else Color.White)
+                                .background(if (review) Color.Transparent else P.card)
                                 .then(if (review) Modifier else Modifier.border(1.dp,
                                     paymentTone(selected.optString("provider_name"), brand).copy(alpha = .45f),
                                     RoundedCornerShape(13.dp)))
@@ -1177,23 +1664,23 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             Column(Modifier.weight(1f)) {
                                 if (!review) {
                                     Text(selected.optString("provider_name"),
-                                        fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Color(0xFF102D29))
-                                    Text("Geli labada lambar", fontSize = 13.sp, color = Color(0xFF62766E))
+                                        fontWeight = FontWeight.Bold, fontSize = 20.sp, color = P.ink)
+                                    Text(tr("Geli labada lambar"), fontSize = 13.sp, color = P.muted)
                                 }
                             }
                             IconButton(onClick = { if (!busy) { message = ""; if (offline) onClose() else dialogOpen = false } },
-                                modifier = Modifier.size(36.dp).background(Color(0xFFF2F5F4), CircleShape)) {
-                                Icon(Icons.Outlined.Close, "Xir", tint = Color(0xFF465954), modifier = Modifier.size(18.dp))
+                                modifier = Modifier.size(36.dp).background(P.bg, CircleShape)) {
+                                Icon(Icons.Outlined.Close, tr("Xir"), tint = Color(0xFF465954), modifier = Modifier.size(18.dp))
                             }
                         }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Color(0xFFF4F7F6)).padding(14.dp),
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(P.bg).padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text(listOf(selectedNetwork.orEmpty(), pack.optString("package_name")).filter { it.isNotBlank() }.joinToString(" · "),
-                                    fontWeight = FontWeight.SemiBold, color = Color(0xFF122922))
+                                    fontWeight = FontWeight.SemiBold, color = P.ink)
                                 val orderDetails = listOf(pack.optString("data_amount"), pack.optString("validity_days"))
                                     .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
-                                if (orderDetails.isNotBlank()) Text(orderDetails, fontSize = 12.sp, color = Color(0xFF62766E))
+                                if (orderDetails.isNotBlank()) Text(orderDetails, fontSize = 12.sp, color = P.muted)
                             }
                             val orderAmount = pack.optDouble("selling_price")
                             Text(if (usesShillings) String.format(Locale.US, "Sh%,.0f", orderAmount)
@@ -1201,39 +1688,39 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 fontWeight = FontWeight.Bold, fontSize = 21.sp, color = Color(0xFF006C4B))
                         }
                         if (review) {
-                            CheckoutNumber("Habka bixinta · laga jarayo", sender, brand, payment = selected)
-                            CheckoutNumber("Loo dirayo", receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
+                            CheckoutNumber(tr("Habka bixinta · laga jarayo"), sender, brand, payment = selected)
+                            CheckoutNumber(tr("Loo dirayo"), receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
                             val amount = pack.optDouble("selling_price")
                             val price = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                                 else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
                             val previewDial = if (isHargeisa || selected.optBoolean("is_waafipay")) null else
                                 pack.optString("selling_price").toBigDecimalOrNull()?.let { runCatching { buildNativeDial(selected, it) }.getOrNull() }
                             if (previewDial != null) Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFFF4F2F6)).padding(horizontal = 12.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(P.bg).padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(previewDial, Modifier.weight(1f), color = brand, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                 TextButton(onClick = {
                                     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                                     clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("USSD", previewDial))
-                                }) { Text("Copy") }
+                                }) { Text(tr("Copy")) }
                             }
                         } else {
-                            CheckoutPhoneField("Lambarka lacagta laga jarayo", sender, senderPrefix.padEnd(9, 'X'),
+                            CheckoutPhoneField(tr("Lambarka lacagta laga jarayo"), sender, senderPrefix.padEnd(9, 'X'),
                                 { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
                                 KeyboardActions(onNext = { receiverFocus.requestFocus() }), primary = themeColor(tenant.optString("primary_color"), brand))
                             if (sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
-                                Text("Fadlan geli lambar ku bilaabma " + senderPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
+                                Text(tr("Fadlan geli lambar ku bilaabma") + " " + senderPrefixes.joinToString(" " + tr("ama") + " "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                             val receiverExample = if (isAdsl) "1XXXXXX" else if (enforceReceiverRoutes) allowedReceiverPrefixes.firstOrNull().orEmpty().padEnd(9,'X') else "XXXXXXXXX"
-                            CheckoutPhoneField(if (isAdsl) "Lambarka ADSL-ka (7 lambar bilaabanaya 1)" else "Lambarka xirmada loo dirayo",
+                            CheckoutPhoneField(if (isAdsl) tr("Lambarka ADSL-ka (7 lambar bilaabanaya 1)") else tr("Lambarka xirmada loo dirayo"),
                                 receiver, receiverExample, { receiver = it.filter { digit -> digit in '0'..'9' }.take(if (isAdsl) 7 else 9) },
                                 ImeAction.Done, KeyboardActions(onDone = { if (canContinue && !busy) proceed() }),
                                 Modifier.focusRequester(receiverFocus), primary = themeColor(tenant.optString("primary_color"), brand))
                             if (!isAdsl && enforceReceiverRoutes && allowedReceiverPrefixes.isEmpty()) {
-                                Text("Shirkaddan hadda receiver uma furna.", color = Color(0xFFDC2626), fontSize = 12.sp)
+                                Text(tr("Shirkaddan hadda receiver uma furna."), color = Color(0xFFDC2626), fontSize = 12.sp)
                             } else if (wrongNetwork) {
-                                Text("Fadlan geli lambar ku bilaabma " + allowedReceiverPrefixes.joinToString(" ama "), color = Color(0xFFDC2626), fontSize = 12.sp)
+                                Text(tr("Fadlan geli lambar ku bilaabma") + " " + allowedReceiverPrefixes.joinToString(" " + tr("ama") + " "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                         }
                         if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
@@ -1244,18 +1731,18 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             Button(onClick = proceed, enabled = canContinue && !busy,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp), shape = RoundedCornerShape(15.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00734F),
-                                    disabledContainerColor = Color(0xFF9DB8AD), disabledContentColor = Color.White, contentColor = Color.White)) {
-                                Text(if (busy) "Sug…" else "Xaqiiji oo bixi $confirmPrice", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    disabledContainerColor = P.muted, disabledContentColor = Color.White, contentColor = Color.White)) {
+                                Text(if (busy) tr("Sug…") else "Xaqiiji oo bixi $confirmPrice", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
                             TextButton(onClick = close, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                                Text("Wax ka beddel", color = Color(0xFF006B49), fontWeight = FontWeight.SemiBold)
+                                Text(tr("Wax ka beddel"), color = Color(0xFF006B49), fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Button(onClick = proceed, enabled = canContinue && !busy,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 55.dp), shape = RoundedCornerShape(15.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B),
-                                    disabledContainerColor = Color(0xFF9DB8AD), disabledContentColor = Color.White, contentColor = Color.White)) {
-                                Text(if (busy) "Sug…" else "Hubi dalabka", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                    disabledContainerColor = P.muted, disabledContentColor = Color.White, contentColor = Color.White)) {
+                                Text(if (busy) tr("Sug…") else tr("Hubi dalabka"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                 Spacer(Modifier.width(10.dp))
                                 Icon(Icons.Outlined.ChevronRight, null, tint = Color.White, modifier = Modifier.size(19.dp))
                             }
@@ -1272,21 +1759,21 @@ private fun CheckoutPhoneField(label: String, phone: String, example: String, on
     imeAction: ImeAction, actions: KeyboardActions, modifier: Modifier = Modifier, primary: Color) {
     var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF102D29))
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = P.ink)
         val shape = RoundedCornerShape(13.dp)
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(Color.White)
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(P.card)
                 .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF008758) else Color(0xFFDFE8E4), shape)
                 .padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("🇸🇴 +252", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
+            Text("🇸🇴 +252", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = P.ink)
             Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFFDAE6E1)))
             androidx.compose.foundation.text.BasicTextField(phone, onChange,
                 modifier = Modifier.weight(1f).then(modifier).onFocusChanged { focused = it.isFocused }
                     .padding(vertical = 14.dp),
                 singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(primary),
-                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF122922)),
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = P.ink),
                 decorationBox = { field -> Box(contentAlignment = Alignment.CenterStart) {
                     if (phone.isEmpty()) Text(example, fontSize = 15.sp, color = Color(0xFF91A29E))
                     field()
@@ -1305,7 +1792,7 @@ private fun CheckoutNumber(label: String, phone: String, primary: Color, payment
         Text(if (paymentName.isNotBlank()) "$label ($paymentName)" else label,
             Modifier.weight(1f), color = Color(0xFF546D64), fontSize = 13.sp)
         Text("+252 " + phone.chunked(3).joinToString(" "), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-            color = Color(0xFF102E28), textAlign = TextAlign.End)
+            color = P.ink, textAlign = TextAlign.End)
     }
 }
 
@@ -1329,8 +1816,8 @@ private fun PackageDetail(icon: ImageVector, value: String, brand: Color, detail
 private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, rewardPoints: Double = 0.0, onBuy: (() -> Unit)? = null) {
     val detailColor = Color(0xFF625E6B)
     Column(
-        Modifier.fillMaxWidth().border(1.dp, Color(0xFFE7E2EC), RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp)).background(Color.White).padding(16.dp),
+        Modifier.fillMaxWidth().border(1.dp, P.border, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp)).background(P.card).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1364,7 +1851,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = Color.White)
-        ) { Text("IIBSO", fontWeight = FontWeight.SemiBold) }
+        ) { Text(tr("IIBSO"), fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -1372,7 +1859,7 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
 private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
     val context = LocalContext.current
     var online by remember { mutableStateOf(connectedNow(context)) }
-    LaunchedEffect(Unit) { while (true) { online = connectedNow(context); delay(10000) } }
+    LaunchedEffect(Unit) { while (true) { val n = connectedNow(context); if (n != online) online = n; delay(15000) } }
     val banners = remember(catalog, online) {
         catalog.optJSONArray("banners").rows().filter { banner ->
             val path = banner.optString("banner_image")
@@ -1687,7 +2174,7 @@ internal fun TenantNotice(message: String, color: Color) {
 @Composable
 internal fun TenantFeedback(icon: ImageVector, title: String, description: String, primary: Color,
     actionLabel: String? = null, action: (() -> Unit)? = null) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Color.White,
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = P.card,
         border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1695,7 +2182,7 @@ internal fun TenantFeedback(icon: ImageVector, title: String, description: Strin
                 Icon(icon, null, Modifier.size(28.dp), tint = primary)
             }
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Text(description, fontSize = 13.sp, lineHeight = 20.sp, color = Color(0xFF64748B), textAlign = TextAlign.Center)
+            Text(description, fontSize = 13.sp, lineHeight = 20.sp, color = P.muted, textAlign = TextAlign.Center)
             if (actionLabel != null && action != null) Button(onClick = action, shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
                 Text(actionLabel, fontWeight = FontWeight.SemiBold)
@@ -1715,67 +2202,67 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Ogeysiisyada", fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
-                Text(if (unread > 0) "$unread aan la akhrin" else "Dhammaan waad akhriday",
-                    fontSize = (13 * scale).sp, color = Color(0xFF62766E))
+                Text(tr("Ogeysiisyada"), fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = P.ink)
+                Text(if (unread > 0) "$unread " + tr("aan la akhrin") else tr("Dhammaan waad akhriday"),
+                    fontSize = (13 * scale).sp, color = P.muted)
             }
             TextButton(onClick = { rows?.let { onSeen(it.map(keyOf)) } }, enabled = unread > 0) {
                 Icon(Icons.Outlined.DoneAll, null, Modifier.size(17.dp),
-                    tint = if (unread > 0) Color(0xFF006C4B) else Color(0xFF9DB8AD))
+                    tint = if (unread > 0) Color(0xFF006C4B) else P.muted)
                 Spacer(Modifier.width(5.dp))
-                Text("Dhammaan akhri", color = if (unread > 0) Color(0xFF006C4B) else Color(0xFF9DB8AD),
+                Text(tr("Dhammaan akhri"), color = if (unread > 0) Color(0xFF006C4B) else P.muted,
                     fontWeight = FontWeight.SemiBold, fontSize = (13 * scale).sp)
             }
         }
         // The notifications table carries no type field, so the prototype's
-        // "Dalabyada" tab has no honest data behind it and is not shown.
+        // tr("Dalabyada") tab has no honest data behind it and is not shown.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Dhammaan", "Aan la akhrin").forEachIndexed { index, label ->
+            listOf(tr("Dhammaan"), tr("Aan la akhrin")).forEachIndexed { index, label ->
                 val active = tab == index
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                        .background(if (active) Color(0xFF006D4A) else Color.White)
+                        .background(if (active) Color(0xFF006D4A) else P.card)
                         .clickable { tab = index }.padding(vertical = 9.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(label, fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold,
-                        color = if (active) Color.White else Color(0xFF61736D))
+                        color = if (active) Color.White else P.muted)
                 }
             }
         }
         when {
-            failed -> TenantFeedback(Icons.Outlined.WifiOff, "Fariimaha lama soo qaadi karin", "Hubi internet-kaaga oo mar kale isku day.", primary, "Dib u isku day", onRetry)
+            failed -> TenantFeedback(Icons.Outlined.WifiOff, tr("Fariimaha lama soo qaadi karin"), tr("Hubi internet-kaaga oo mar kale isku day."), primary, tr("Dib u isku day"), onRetry)
             rows == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 48.dp).size(32.dp), color = primary)
             else -> {
                 val visible = rows.filter { tab == 0 || keyOf(it) !in seen }
                 if (visible.isEmpty()) Column(
                     Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(Icons.Outlined.Notifications, null, tint = Color(0xFF62766E), modifier = Modifier.size(64.dp))
+                    Icon(Icons.Outlined.Notifications, null, tint = P.muted, modifier = Modifier.size(64.dp))
                     Spacer(Modifier.height(16.dp))
-                    Text(if (tab == 1) "Ma jiraan ogeysiisyo aan la akhrin." else "Weli fariin kuma jirto",
-                        fontSize = (17 * scale).sp, color = Color(0xFF62766E), textAlign = TextAlign.Center)
+                    Text(if (tab == 1) tr("Ma jiraan ogeysiisyo aan la akhrin.") else tr("Weli fariin kuma jirto"),
+                        fontSize = (17 * scale).sp, color = P.muted, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
-                    Text("Waxaad halkan ka arki doontaa fariimaha cusub", fontSize = (14 * scale).sp,
-                        color = Color(0xFF62766E), textAlign = TextAlign.Center)
+                    Text(tr("Waxaad halkan ka arki doontaa fariimaha cusub"), fontSize = (14 * scale).sp,
+                        color = P.muted, textAlign = TextAlign.Center)
                 }
                 var lastGroup = ""
                 visible.forEach { notification ->
                     val group = notificationGroup(notification.optString("created_at"))
                     if (group != lastGroup) {
                         lastGroup = group
-                        Text(group, fontSize = (13 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF62766E),
+                        Text(group, fontSize = (13 * scale).sp, fontWeight = FontWeight.Bold, color = P.muted,
                             modifier = Modifier.padding(top = 6.dp))
                     }
                     val isUnread = keyOf(notification) !in seen
                     Surface(
                         onClick = { onSeen(listOf(keyOf(notification))); detailKey = keyOf(notification) },
                         shape = RoundedCornerShape(18.dp),
-                        color = Color.White, shadowElevation = 1.dp,
+                        color = P.card, shadowElevation = 1.dp,
                         border = BorderStroke(1.dp, if (isUnread) Color(0xFFBCE5D3) else Color(0xFFE6EEEA))
                     ) {
                         Row(Modifier.fillMaxWidth().padding(15.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(41.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFE5F7EE)),
+                            Box(Modifier.size(41.dp).clip(RoundedCornerShape(14.dp)).background(P.tint),
                                 contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.Notifications, null, tint = Color(0xFF00764E), modifier = Modifier.size(21.dp))
                             }
@@ -1784,13 +2271,13 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
                                     if (isUnread) Box(Modifier.size(7.dp).background(Color(0xFF009962), CircleShape))
                                     Text(notification.optString("title"), Modifier.weight(1f),
                                         fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold,
-                                        fontSize = (14 * scale).sp, color = Color(0xFF122922))
+                                        fontSize = (14 * scale).sp, color = P.ink)
                                     Text(notificationTime(notification.optString("created_at")),
-                                        fontSize = (12 * scale).sp, color = Color(0xFF62766E))
+                                        fontSize = (12 * scale).sp, color = P.muted)
                                 }
                                 Text(notification.optString("message"), fontSize = (12 * scale).sp,
-                                    lineHeight = (18 * scale).sp, color = Color(0xFF61736D))
-                                Text(if (isUnread) "Aan la akhrin" else "Ogeysiis", fontSize = (11 * scale).sp,
+                                    lineHeight = (18 * scale).sp, color = P.muted)
+                                Text(if (isUnread) tr("Aan la akhrin") else tr("Ogeysiis"), fontSize = (11 * scale).sp,
                                     fontWeight = FontWeight.SemiBold, color = Color(0xFF00764E),
                                     modifier = Modifier.padding(top = 7.dp))
                             }
@@ -1801,13 +2288,13 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
         }
     }
     val detail = rows?.firstOrNull { keyOf(it) == detailKey }
-    if (detail != null) XirmoSheet(detail.optString("title").ifBlank { "Ogeysiis" }, { detailKey = null }) {
-        Text(notificationDate(detail.optString("created_at")), fontSize = (13 * scale).sp, color = Color(0xFF62766E))
-        Text(detail.optString("message"), fontSize = (15 * scale).sp, lineHeight = (22 * scale).sp, color = Color(0xFF122922))
+    if (detail != null) XirmoSheet(detail.optString("title").ifBlank { tr("Ogeysiis") }, { detailKey = null }) {
+        Text(notificationDate(detail.optString("created_at")), fontSize = (13 * scale).sp, color = P.muted)
+        Text(detail.optString("message"), fontSize = (15 * scale).sp, lineHeight = (22 * scale).sp, color = P.ink)
         Button(onClick = { detailKey = null }, modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
-            Text("Xir", fontWeight = FontWeight.Bold)
+            Text(tr("Xir"), fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1818,8 +2305,8 @@ private fun notificationGroup(raw: String): String {
     val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
         .format(java.util.Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000))
     return when (day) {
-        today -> "Maanta"
-        yesterday -> "Shalay"
+        today -> tr("Maanta")
+        yesterday -> tr("Shalay")
         else -> day.split("-").takeIf { it.size == 3 }?.reversed()?.joinToString("/") ?: day
     }
 }
@@ -1848,16 +2335,16 @@ private fun openExternal(context: android.content.Context, intent: android.conte
 @Composable
 private fun HomeLink(icon: ImageVector, title: String, subtitle: String, trailing: String, primary: Color, tinted: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    Row(Modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape).background(Color.White)
-        .border(1.dp, Color(0xFFE4EBE7), shape).clickable(onClick = onClick).padding(14.dp),
+    Row(Modifier.fillMaxWidth().clip(shape).background(P.card)
+        .border(1.dp, P.border, shape).clickable(onClick = onClick).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(primary.copy(alpha = .10f)),
             contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = primary, modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, color = Color(0xFF122922))
-            Text(subtitle, fontSize = 12.sp, color = Color(0xFF62766E))
+            Text(title, fontWeight = FontWeight.Bold, color = P.ink)
+            Text(subtitle, fontSize = 12.sp, color = P.muted)
         }
         Text(trailing, color = primary, fontWeight = FontWeight.Bold)
     }
@@ -1891,61 +2378,56 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
     // Dejinta and Ogeysiisyada text; the notification toggles are stored
     // preferences only and do not yet gate push delivery.
     val prefs = remember(tenantId) { context.getSharedPreferences("xirmo-settings", android.content.Context.MODE_PRIVATE) }
-    var ordersPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_orders", true)) }
-    var offersPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_offers", true)) }
-    var soundPref by remember(tenantId) { mutableStateOf(prefs.getBoolean("$tenantId:pref_sound", false)) }
-    fun savePref(key: String, value: Boolean) { prefs.edit().putBoolean("$tenantId:$key", value).apply() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(key = "title") { Text("Dejinta", fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF122922)) }
+        item(key = "title") { Text(tr("Dejinta"), fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = P.ink) }
         // Identity: what the demo Dejinta was missing from Profile.
         item(key = "identity") { Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp))
                 .background(remember { Brush.linearGradient(listOf(Color(0xFF054637), Color(0xFF00895A))) }).padding(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(55.dp).clip(RoundedCornerShape(13.dp)).background(Color.White).padding(5.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(55.dp).clip(RoundedCornerShape(13.dp)).background(P.card).padding(5.dp), contentAlignment = Alignment.Center) {
                 StorefrontImage(tenant.optString("logo_url"), Modifier.fillMaxSize(),
                     fallback = "tenant-login-logo.png", crop = true, decodeWidthDp = 64)
             }
             Column(Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.Bold, fontSize = (17 * scale).sp, color = Color.White)
-                Text("Adeegga Xirmo", fontSize = (13 * scale).sp, color = Color(0xFFDAF5E7))
+                Text(name, fontWeight = FontWeight.Bold, fontSize = (17 * scale).sp, color = P.card)
+                Text(tr("Adeegga Xirmo"), fontSize = (13 * scale).sp, color = Color(0xFFDAF5E7))
                 if (signedInPhone.isNotBlank()) Row(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text("+252 $signedInPhone", fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    Icon(Icons.Outlined.VerifiedUser, "Verified Account", tint = Color(0xFFBAF9CB), modifier = Modifier.size(16.dp))
-                    Text("Verified Account", fontSize = (12 * scale).sp, color = Color(0xFFDAF5E7))
+                    Text("+252 $signedInPhone", fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold, color = P.card)
+                    Icon(Icons.Outlined.VerifiedUser, tr("Verified Account"), tint = Color(0xFFBAF9CB), modifier = Modifier.size(16.dp))
+                    Text(tr("Verified Account"), fontSize = (12 * scale).sp, color = Color(0xFFDAF5E7))
                 }
             }
         } }
-        item(key = "notif") { Column { SettingsGroupTitle("Ogeysiisyada", scale)
+        item(key = "notif") { Column { SettingsGroupTitle(tr("Ogeysiisyada"), scale)
         SettingsBlock {
-            SettingsToggle(Icons.Outlined.ReceiptLong, "Dalabyada", "La soco dalabkaaga", Color(0xFF007550), ordersPref, scale) {
-                ordersPref = it; savePref("pref_orders", it)
-            }
+            SettingsPrefToggle(Icons.Outlined.ReceiptLong, tr("Dalabyada"), tr("La soco dalabkaaga"), Color(0xFF007550), tenantId, "pref_orders", true, scale)
             SettingsDivider()
-            SettingsToggle(Icons.Outlined.Campaign, "Dalacsiinta", "Qiimo-dhimis iyo xirmooyin cusub", Color(0xFF6840AC), offersPref, scale) {
-                offersPref = it; savePref("pref_offers", it)
-            }
+            SettingsPrefToggle(Icons.Outlined.Campaign, tr("Dalacsiinta"), tr("Qiimo-dhimis iyo xirmooyin cusub"), Color(0xFF6840AC), tenantId, "pref_offers", true, scale)
             SettingsDivider()
-            SettingsToggle(Icons.Outlined.VolumeUp, "Codka", "Codka ogeysiisyada", Color(0xFF996009), soundPref, scale) {
-                soundPref = it; savePref("pref_sound", it)
+            SettingsPrefToggle(Icons.Outlined.VolumeUp, tr("Codka"), tr("Codka ogeysiisyada"), Color(0xFF996009), tenantId, "pref_sound", false, scale)
+        } } }
+        item(key = "look") { Column { SettingsGroupTitle(tr("Muuqaalka"), scale)
+        SettingsBlock {
+            SettingsToggle(Icons.Outlined.TextFields, tr("Qoraal weyn"), tr("Ogeysiisyada iyo dejinta"), Color(0xFF236BAC), bigText, scale, onBigTextChange)
+            SettingsDivider()
+            Column(Modifier.padding(vertical = 10.dp)) {
+                Text(tr("Luqadda") + " · " + tr("Dark Mode"), fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = P.ink)
+                AppUiControls(primary)
             }
         } } }
-        item(key = "look") { Column { SettingsGroupTitle("Muuqaalka", scale)
+        item(key = "help") { Column { SettingsGroupTitle(tr("Caawinta iyo xogta"), scale)
         SettingsBlock {
-            SettingsToggle(Icons.Outlined.TextFields, "Qoraal weyn", "Ogeysiisyada iyo dejinta", Color(0xFF236BAC), bigText, scale, onBigTextChange)
-        } } }
-        item(key = "help") { Column { SettingsGroupTitle("Caawinta iyo xogta", scale)
-        SettingsBlock {
-        ProfileOption("Taageero — WhatsApp", Icons.Outlined.ChatBubbleOutline, primary) { openSupport(true) }
+        ProfileOption(tr("Taageero — WhatsApp"), Icons.Outlined.ChatBubbleOutline, primary) { openSupport(true) }
         SettingsDivider()
-        ProfileOption("Taageero — Wac maamulka", Icons.Outlined.Call, primary) { openSupport(false) }
+        ProfileOption(tr("Taageero — Wac maamulka"), Icons.Outlined.Call, primary) { openSupport(false) }
         SettingsDivider()
-        ProfileOption("Ku saabsan app-ka", Icons.Outlined.Info, primary) { aboutOpen = true }
+        ProfileOption(tr("Ku saabsan app-ka"), Icons.Outlined.Info, primary) { aboutOpen = true }
         SettingsDivider()
         ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
             val packageId = tenant.optString("play_package_id")
@@ -1954,7 +2436,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
                 android.net.Uri.parse("https://play.google.com/store/apps/details?id=$packageId")))
         }
         SettingsDivider()
-        ProfileOption("Lawadaag Asxaabtaada", Icons.Outlined.Share, primary) {
+        ProfileOption(tr("Lawadaag Asxaabtaada"), Icons.Outlined.Share, primary) {
             val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_SUBJECT, name)
@@ -1964,36 +2446,36 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         }
         val danger = MaterialTheme.colorScheme.error
         SettingsDivider()
-        ProfileOption("Log Out", Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
+        ProfileOption(tr("Log Out"), Icons.Outlined.Logout, danger, destructive = true, action = ::logout)
         SettingsDivider()
-        ProfileOption("Delete Account", Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
+        ProfileOption(tr("Delete Account"), Icons.Outlined.DeleteOutline, danger, destructive = true) { confirmDelete = true }
         } } }
         item(key = "iftin") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         StorefrontImage("", Modifier.padding(top = 10.dp).width(150.dp).height(52.dp)
             .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
             fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 150)
         } }
-        item(key = "note") { Text("Dejintani qalabkan ayay ku kaydsan tahay.", Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center, fontSize = (12 * scale).sp, color = Color(0xFF62766E)) }
-        if (error) item(key = "error") { TenantNotice("Ficilka lama furi karin. Mar kale isku day.", Color(0xFFB91C1C)) }
+        item(key = "note") { Text(tr("Dejintani qalabkan ayay ku kaydsan tahay."), Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center, fontSize = (12 * scale).sp, color = P.muted) }
+        if (error) item(key = "error") { TenantNotice(tr("Ficilka lama furi karin. Mar kale isku day."), Color(0xFFB91C1C)) }
     }
     if (aboutOpen) XirmoSheet(name, { aboutOpen = false }) {
-        Text("Xirmo · Iftin Digital Solutions", fontSize = (15 * scale).sp, color = Color(0xFF122922))
-        Text("Adeegga Xirmo ee $name.", fontSize = (13 * scale).sp, color = Color(0xFF62766E))
+        Text("Xirmo · Iftin Digital Solutions", fontSize = (15 * scale).sp, color = P.ink)
+        Text(tr("Adeegga Xirmo") + " · $name", fontSize = (13 * scale).sp, color = P.muted)
         Button(onClick = { aboutOpen = false }, modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
-            Text("Xir", fontWeight = FontWeight.Bold)
+            Text(tr("Xir"), fontWeight = FontWeight.Bold)
         }
     }
     if (confirmDelete) Dialog(onDismissRequest = { confirmDelete = false }) {
-        Surface(Modifier.fillMaxWidth().widthIn(max = 384.dp), shape = RoundedCornerShape(24.dp), color = Color.White) {
+        Surface(Modifier.fillMaxWidth().widthIn(max = 384.dp), shape = RoundedCornerShape(24.dp), color = P.card) {
             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Ma hubtaa in aad tirtirayso account-ka?", fontSize = 20.sp, lineHeight = 27.sp,
-                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = Color(0xFF202124))
-                Text("Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?", fontSize = 14.sp,
-                    lineHeight = 21.sp, textAlign = TextAlign.Center, color = Color(0xFF64748B))
+                Text(tr("Ma hubtaa in aad tirtirayso account-ka?"), fontSize = 20.sp, lineHeight = 27.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = P.ink)
+                Text(tr("Ma hubtaa inaad ka tirtirto xogta account-ka qalabkan?"), fontSize = 14.sp,
+                    lineHeight = 21.sp, textAlign = TextAlign.Center, color = P.muted)
                 Button(onClick = {
                     val offline = context.getSharedPreferences("offline-numbers", android.content.Context.MODE_PRIVATE)
                     val edit = offline.edit()
@@ -2003,31 +2485,43 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
                     logout()
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White)) {
-                    Text("Delete Account", fontWeight = FontWeight.SemiBold)
+                    Text(tr("Delete Account"), fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(onClick = { confirmDelete = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp)) { Text("Cancel") }
+                    shape = RoundedCornerShape(12.dp)) { Text(tr("Cancel")) }
             }
         }
     }
 }
 
+
+@Composable
+private fun SettingsPrefToggle(icon: ImageVector, title: String, subtitle: String, tone: Color,
+    tenantId: String, prefKey: String, default: Boolean, scale: Float) {
+    val context = LocalContext.current
+    val prefs = remember(tenantId) { context.getSharedPreferences("xirmo-settings", android.content.Context.MODE_PRIVATE) }
+    var checked by remember(tenantId, prefKey) { mutableStateOf(prefs.getBoolean("$tenantId:$prefKey", default)) }
+    SettingsToggle(icon, title, subtitle, tone, checked, scale) {
+        checked = it; prefs.edit().putBoolean("$tenantId:$prefKey", it).apply()
+    }
+}
+
 @Composable
 private fun SettingsGroupTitle(title: String, scale: Float) {
-    Text(title, fontSize = (13 * scale).sp, fontWeight = FontWeight.Bold, color = Color(0xFF62766E),
+    Text(title, fontSize = (13 * scale).sp, fontWeight = FontWeight.Bold, color = P.muted,
         modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
 }
 
 // Prototype .block: one white grouped block, rows divided by hairlines.
 @Composable
 private fun SettingsBlock(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(P.card)
         .padding(horizontal = 14.dp)) { content() }
 }
 
 @Composable
 private fun SettingsDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEAF0ED)))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
 }
 
 @Composable
@@ -2041,14 +2535,14 @@ private fun SettingsToggle(icon: ImageVector, title: String, subtitle: String, t
             Icon(icon, null, tint = tone, modifier = Modifier.size(21.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = Color(0xFF122922))
-            Text(subtitle, fontSize = (12 * scale).sp, color = Color(0xFF61736D))
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = P.ink)
+            Text(subtitle, fontSize = (12 * scale).sp, color = P.muted)
         }
         // Prototype .control: 41x24 pill, 18px knob.
         Box(Modifier.size(41.dp, 24.dp).clip(RoundedCornerShape(20.dp))
             .background(if (checked) Color(0xFF008957) else Color(0xFFC4CFCB)).padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
-            Box(Modifier.size(18.dp).background(Color.White, CircleShape))
+            Box(Modifier.size(18.dp).background(P.card, CircleShape))
         }
     }
 }
@@ -2061,12 +2555,12 @@ private fun ProfileOption(label: String, icon: ImageVector, primary: Color, dest
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(41.dp)
-            .clip(RoundedCornerShape(14.dp)).background(if (destructive) Color(0xFFFFEAED) else Color(0xFFE5F7EE)), contentAlignment = Alignment.Center) {
+            .clip(RoundedCornerShape(14.dp)).background(if (destructive) Color(0xFFFFEAED) else P.tint), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if (destructive) Color(0xFFB52D3F) else Color(0xFF00764E), modifier = Modifier.size(21.dp))
         }
         Text(label, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = if (destructive) Color(0xFFB52D3F) else Color(0xFF122922))
-        Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF81948D), modifier = Modifier.size(16.dp))
+            color = if (destructive) Color(0xFFB52D3F) else P.ink)
+        Icon(Icons.Outlined.ChevronRight, null, tint = P.muted, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -2084,18 +2578,18 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(Color.White)
-            .border(1.dp, Color(0xFFEDF2EF), RoundedCornerShape(14.dp)).padding(4.dp),
+        Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(P.card)
+            .border(1.dp, P.tint, RoundedCornerShape(14.dp)).padding(4.dp),
             contentAlignment = Alignment.Center) {
             StorefrontImage(provider?.optString("provider_logo") ?: featured.optString("provider_logo"),
                 Modifier.fillMaxSize(), providerLogo(network))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name.ifBlank { featured.optString("data_amount") }, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                color = Color(0xFF122922), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = P.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val details = listOf(network, featured.optString("validity_days").ifBlank { featured.optString("data_amount") })
                 .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
-            if (details.isNotBlank()) Text(details, fontSize = 12.sp, color = Color(0xFF62766E),
+            if (details.isNotBlank()) Text(details, fontSize = 12.sp, color = P.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (cost != null) Text(
@@ -2106,9 +2600,9 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
             String.format(Locale.US, if (usesShillings) "Sh%,.0f" else if (price < .10) "$%.4f" else "$%.2f", price)
                 .let { if (usesShillings) it else it.trimEnd('0').trimEnd('.') },
             fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF006B43))
-        Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF62766E), modifier = Modifier.size(18.dp))
+        Icon(Icons.Outlined.ChevronRight, null, tint = P.muted, modifier = Modifier.size(18.dp))
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEAF0ED)))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
 }
 internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
     val raw = payment.optString("prefix_code").trim()
@@ -2147,7 +2641,7 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
     val ink = tenantBarContentColor(brand)
     val validity = pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
     val packageName = pack.optString("package_name").trim()
-    Column(Modifier.fillMaxWidth().shadow(2.dp, shape).clip(shape).background(Color.White)
+    Column(Modifier.fillMaxWidth().clip(shape).background(P.card)
         .border(if (featured) 2.dp else 1.dp, if (featured) primary else Color(0xFFE1EBE5), shape).clickable(onClick = buy)) {
         // Xirmo gradient face with the provider's own colours.
         Column(
@@ -2157,7 +2651,7 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(3.dp),
+                Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(P.card).padding(3.dp),
                     contentAlignment = Alignment.Center) {
                     StorefrontImage(providerLogoPath, Modifier.fillMaxSize(), providerLogo(providerName))
                 }
@@ -2183,7 +2677,7 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
         Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 13.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(money(price), color = Color(0xFF122922), fontWeight = FontWeight.Bold, fontSize = 23.sp)
+                Text(money(price), color = P.ink, fontWeight = FontWeight.Bold, fontSize = 23.sp)
                 if (discounted || (!usesShillings && old.isFinite() && old >= 0))
                     Text(money(old), color = Color(0xFFB91C31), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
@@ -2197,15 +2691,9 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
 
 @Composable
 private fun PaymentSkeleton(count: Int) {
-    val pulse = remember { androidx.compose.animation.core.Animatable(.45f) }
-    LaunchedEffect(pulse) {
-        pulse.animateTo(1f, androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween<Float>(750),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse))
-    }
-    val fill = Color(0xFFE3DFEA).copy(alpha = pulse.value)
+    val fill = P.tint
     repeat(count) {
-        Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(16.dp),
+        Row(Modifier.fillMaxWidth().background(P.card, RoundedCornerShape(16.dp)).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(64.dp, 48.dp).background(fill, RoundedCornerShape(9.dp)))
             Spacer(Modifier.width(12.dp))
