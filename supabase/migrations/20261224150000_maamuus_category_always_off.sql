@@ -1,27 +1,25 @@
--- Maamuus category: always OFF, for every tenant and every new tenant.
+-- Maamuus category: OFF for tenants created from now on only.
+--
+-- Saabir correction (2026-12-24): existing tenants must NOT be turned
+-- off. They keep their current Maamuus state and may turn it on.
 --
 -- Cause: 20260912123000 added the Maamuus category to the master template
 -- with is_active = true, and apply_master_template_to_tenant copies
--- is_active verbatim. PR #163 / 20261224140000 deactivated the Maamuus
--- discovery-root *packages*, but the Maamuus *category* itself stayed
--- active, so every newly created reseller still got an active (empty)
--- Maamuus category.
+-- is_active verbatim, so every newly created reseller got an active
+-- (empty) Maamuus category.
 --
 -- Fix:
--- 1. Deactivate the Maamuus category in the master template, so new
---    tenants are created with it OFF.
--- 2. Deactivate the Maamuus category for all existing tenants.
--- 3. Guard triggers: any insert/update that would activate a Maamuus
---    category (template clone, tenant seed, admin toggle) stores it
---    inactive instead, so it can never come back ON by accident.
--- Prepared/fixed-price packages in other categories are untouched.
+-- 1. Deactivate the Maamuus category in the master template only, so
+--    new tenants are created with it OFF.
+-- 2. Guard trigger on package_categories INSERT only (template clone /
+--    new-tenant seed path): a newly inserted Maamuus category is stored
+--    inactive. UPDATE is deliberately not guarded, so an existing
+--    tenant can turn its Maamuus category back ON.
+-- 3. Guard on the master template (insert/update) so the template
+--    source itself stays OFF for future clones.
+-- Existing tenant rows in public.package_categories are not touched.
 
 UPDATE private.master_template_categories
-SET is_active = false
-WHERE lower(btrim(category_name)) = 'maamuus'
-  AND is_active IS DISTINCT FROM false;
-
-UPDATE public.package_categories
 SET is_active = false
 WHERE lower(btrim(category_name)) = 'maamuus'
   AND is_active IS DISTINCT FROM false;
@@ -38,7 +36,7 @@ $$;
 
 DROP TRIGGER IF EXISTS force_maamuus_category_inactive ON public.package_categories;
 CREATE TRIGGER force_maamuus_category_inactive
-BEFORE INSERT OR UPDATE OF is_active, category_name
+BEFORE INSERT
 ON public.package_categories
 FOR EACH ROW EXECUTE FUNCTION public.force_maamuus_category_inactive();
 
