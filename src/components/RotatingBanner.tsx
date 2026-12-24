@@ -27,8 +27,12 @@ const IFTIN_BANNER: Banner = {
 };
 // Every reseller gets the Iftin logo as one of their banners, injected here
 // rather than stored per tenant, so new and existing resellers both see it.
-const withIftinBanner = (items: Banner[]): Banner[] =>
-  items.some((b) => b.id === IFTIN_LOGO_BANNER_ID) ? items : [...items, IFTIN_BANNER];
+const withIftinBanner = (items: Banner[], showIftin = true): Banner[] =>
+  !showIftin
+    ? items.filter((b) => b.id !== IFTIN_LOGO_BANNER_ID)
+    : items.some((b) => b.id === IFTIN_LOGO_BANNER_ID) ? items : [...items, IFTIN_BANNER];
+// Super Admin per-tenant toggle (tenants.show_iftin_banner, default ON).
+// RPC missing / error (migration not applied yet) => banner stays ON.
 
 const BANNER_RESOURCE = 'offline_banners';
 const BANNER_AT_RESOURCE = 'offline_banners_at';
@@ -63,6 +67,7 @@ const RotatingBanner = () => {
     : null;
   const workspaceId = tenant?.id ?? null;
 
+  const [showIftin, setShowIftin] = useState(true);
   const [banners, setBanners] = useState<Banner[]>(() => withIftinBanner(readBannerCache(workspaceId)));
   const [currentBanner, setCurrentBanner] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -80,7 +85,7 @@ const RotatingBanner = () => {
     if (!workspaceId) return;
 
     const cached = readBannerCache(workspaceId);
-    setBanners(withIftinBanner(cached));
+    setBanners(withIftinBanner(cached, showIftin));
     setIsLoading(false);
 
     let cancelled = false;
@@ -89,7 +94,14 @@ const RotatingBanner = () => {
         const { data, error } = await (supabase as any).rpc('get_tenant_banners');
         if (error || cancelled || activeWorkspaceId() !== workspaceId) return;
         const fresh = Array.isArray(data) ? (data as Banner[]) : [];
-        setBanners(withIftinBanner(fresh));
+        let show = true;
+        try {
+          const { data: flag, error: flagError } = await (supabase as any).rpc('iftin_banner_is_enabled');
+          if (!flagError && typeof flag === 'boolean') show = flag;
+        } catch { /* migration pending: default ON */ }
+        if (cancelled) return;
+        setShowIftin(show);
+        setBanners(withIftinBanner(fresh, show));
         setCurrentBanner((prev) => Math.min(prev, fresh.length));
         workspaceStorage.setJson(BANNER_RESOURCE, fresh, workspaceId);
         workspaceStorage.set(BANNER_AT_RESOURCE, String(Date.now()), workspaceId);

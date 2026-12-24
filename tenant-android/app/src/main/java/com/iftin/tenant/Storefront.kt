@@ -1089,11 +1089,11 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
         // Every reseller gets the Iftin Digital Solutions logo as one banner,
         // injected here rather than stored per tenant. Tapping it opens
         // https://iftindigital.com/ (see NativeBannerImage).
-        tenantBanners + JSONObject()
+        if (catalog.optBoolean("showIftinBanner", true)) tenantBanners + JSONObject()
             .put("id", "iftin-digital-logo-banner")
             .put("banner_image", "iftin-logo-banner")
             .put("media_type", "image")
-            .put("rotation_interval", 5)
+            .put("rotation_interval", 5) else tenantBanners
     }
     if (banners.isEmpty()) return
     var index by remember(banners) { mutableStateOf(0) }

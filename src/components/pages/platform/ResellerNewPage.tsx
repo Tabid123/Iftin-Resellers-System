@@ -33,6 +33,7 @@ export default function ResellerNewPage() {
     iftin_callback_secret: '',
     prepare_data: false,
     template_key: '',
+    show_iftin_banner: true,
 
   })
 
@@ -93,6 +94,14 @@ export default function ResellerNewPage() {
       }
       if ((data as any)?.error) throw new Error((data as any).error)
       const tenantId = (data as any).tenant.id
+
+      // Iftin logo banner toggle chosen at creation (default ON). Column
+      // default is true, so only an explicit OFF needs writing here.
+      if (!form.show_iftin_banner) {
+        const { error: be } = await (supabase.from('tenants') as any)
+          .update({ show_iftin_banner: false }).eq('id', tenantId)
+        if (be) toast({ title: 'Reseller la sameeyay, banner toggle ma keydsamin', description: be.message, variant: 'destructive' })
+      }
 
 
       // api_partner: key-ga Iftin isla markiiba waa la keydiyaa (server-side kaliya)
@@ -382,6 +391,19 @@ export default function ResellerNewPage() {
                 Lambarka lacag-bixinta wuu bannaanaanayaa — reseller-ku wuu gelinayaa. Dalabyada iyo macaamiisha lama koobiyeeyo.
               </p>
             </div>}
+
+            <div className="rounded-lg border p-3 space-y-2 bg-muted/30">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input type="checkbox" checked={form.show_iftin_banner}
+                  onChange={e => setForm({ ...form, show_iftin_banner: e.target.checked })} />
+                Banner-ka Iftin Digital Solutions ku dar app-kan
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Logo banner-ka Iftin ayaa banner-yada reseller-kan mid ka mid ah noqonaya,
+                la taaban karo (iftindigital.com). Super Admin mar walba wuu ka saari karaa
+                ama ku dari karaa bogga reseller-ka.
+              </p>
+            </div>
 
             <Button type="submit" disabled={loading || !market || (seedFull && !seedSourceId)}>
               {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
