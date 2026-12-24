@@ -382,6 +382,12 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
+        // Iftin logo banner: Super Admin per-tenant toggle, default ON.
+        // RPC missing (migration pending) keeps the previous/default value.
+        if (!updated.has("showIftinBanner")) updated.put("showIftinBanner", true)
+        safely {
+            updated.put("showIftinBanner", rpcText(apiSettings, tenant, "iftin_banner_is_enabled", JSONObject()).trim() == "true")
+        }
         updated.put("shopEnabled", false)
         safely {
             updated.put("shopEnabled", rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true")

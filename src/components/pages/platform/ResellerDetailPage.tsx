@@ -637,6 +637,22 @@ export default function ResellerDetailPage() {
 
       {/* Live theme preview */}
       <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+        <CardHeader><CardTitle className="text-base">Banner-ka Iftin Digital Solutions</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" disabled={saving}
+              checked={(tenant as any).show_iftin_banner !== false}
+              onChange={e => update({ show_iftin_banner: e.target.checked })} />
+            Logo banner-ka Iftin app-ka reseller-kan ha ka muuqdo
+          </label>
+          <p className="text-xs text-muted-foreground">
+            ON: banner-yada mid ka mid ah waa logo Iftin, la taabto iftindigital.com furmayaa.
+            OFF: banner-kaas waa ka baxayaa web iyo native APK labadaba.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
         <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
           <CardTitle>Theme Preview (live)</CardTitle>
           {brandingDirty && (
