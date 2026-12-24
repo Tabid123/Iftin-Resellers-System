@@ -1081,11 +1081,19 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
     var online by remember { mutableStateOf(connectedNow(context)) }
     LaunchedEffect(Unit) { while (true) { online = connectedNow(context); delay(2000) } }
     val banners = remember(catalog, online) {
-        catalog.optJSONArray("banners").rows().filter { banner ->
+        val tenantBanners = catalog.optJSONArray("banners").rows().filter { banner ->
             val path = banner.optString("banner_image")
             path.isNotBlank() && path != "null" &&
                 (!banner.optString("media_type").equals("video", true) || (online && path.startsWith("https://")))
         }
+        // Every reseller gets the Iftin Digital Solutions logo as one banner,
+        // injected here rather than stored per tenant. Tapping it opens
+        // https://iftindigital.com/ (see NativeBannerImage).
+        tenantBanners + JSONObject()
+            .put("id", "iftin-digital-logo-banner")
+            .put("banner_image", "iftin-logo-banner")
+            .put("media_type", "image")
+            .put("rotation_interval", 5)
     }
     if (banners.isEmpty()) return
     var index by remember(banners) { mutableStateOf(0) }
@@ -1186,7 +1194,12 @@ private fun bannerCacheKey(path: String, bundled: String?, limit: Int): String =
 private fun loadBannerBitmap(context: android.content.Context, path: String, bundled: String?, limit: Int, network: Boolean): ImageBitmap? {
     val key = bannerCacheKey(path, bundled, limit)
     bannerBitmaps.get(key)?.let { return it }
-    val bitmap = bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
+    val bitmap = if (path == "iftin-logo-banner") runCatching {
+            val text = context.assets.open("iftin-logo-banner.jpg.b64").bufferedReader().use { it.readText() }
+            val bytes = android.util.Base64.decode(text, android.util.Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull() else null
+        ?: bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
         ?: when {
             path.startsWith("https://") -> decodeRemoteImage(context, path, limit, network)
             path.startsWith("/storage/") -> decodeRemoteImage(context, "https://iftinagents.com" + path, limit, network)
@@ -1233,8 +1246,13 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
     // Match the tenant storefront RotatingBanner: fixed 2.5:1, max height 320dp, object-cover.
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val bannerHeight = (maxWidth / 2.5f).coerceAtMost(320.dp)
+        val isIftinBanner = path == "iftin-logo-banner"
         Box(Modifier.fillMaxWidth().height(bannerHeight).clip(RoundedCornerShape(12.dp))
-            .background(primary.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
+            .background(if (isIftinBanner) Color.White else primary.copy(alpha = .06f))
+            .then(if (isIftinBanner) Modifier.clickable {
+                openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://iftindigital.com/")))
+            } else Modifier), contentAlignment = Alignment.Center) {
             if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
         }
