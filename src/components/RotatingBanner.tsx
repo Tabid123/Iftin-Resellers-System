@@ -5,6 +5,7 @@ import { onStorefront } from '@/lib/storefrontEvents';
 import { activeWorkspaceId, workspaceStorage } from '@/lib/workspaceKeys';
 import { tenantOfflineBootstrap } from '@/generated/tenantOfflineBootstrap';
 import { bannerCacheKey, cacheBannerImage, readCachedBannerImage } from '@/lib/bannerImageCache';
+import { IFTIN_LOGO_BANNER_ID, IFTIN_LOGO_BANNER_IMAGE, IFTIN_LOGO_BANNER_URL } from '@/lib/iftinLogoBanner';
 
 interface Banner {
   id: string;
@@ -15,6 +16,19 @@ interface Banner {
   video_duration?: number | null;
   rotation_interval?: number | null;
 }
+
+const IFTIN_BANNER: Banner = {
+  id: IFTIN_LOGO_BANNER_ID,
+  banner_image: IFTIN_LOGO_BANNER_IMAGE,
+  alt_text: 'Iftin Digital Solutions',
+  display_order: Number.MAX_SAFE_INTEGER,
+  media_type: 'image',
+  rotation_interval: 5,
+};
+// Every reseller gets the Iftin logo as one of their banners, injected here
+// rather than stored per tenant, so new and existing resellers both see it.
+const withIftinBanner = (items: Banner[]): Banner[] =>
+  items.some((b) => b.id === IFTIN_LOGO_BANNER_ID) ? items : [...items, IFTIN_BANNER];
 
 const BANNER_RESOURCE = 'offline_banners';
 const BANNER_AT_RESOURCE = 'offline_banners_at';
@@ -49,9 +63,9 @@ const RotatingBanner = () => {
     : null;
   const workspaceId = tenant?.id ?? null;
 
-  const [banners, setBanners] = useState<Banner[]>(() => readBannerCache(workspaceId));
+  const [banners, setBanners] = useState<Banner[]>(() => withIftinBanner(readBannerCache(workspaceId)));
   const [currentBanner, setCurrentBanner] = useState(0);
-  const [isLoading, setIsLoading] = useState(() => readBannerCache(workspaceId).length === 0);
+  const [isLoading, setIsLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const initialCachedBanner = readBannerCache(workspaceId).find((banner) => banner.media_type !== 'video')?.banner_image ?? null;
   const [bannerReady, setBannerReady] = useState(Boolean(initialCachedBanner));
@@ -66,8 +80,8 @@ const RotatingBanner = () => {
     if (!workspaceId) return;
 
     const cached = readBannerCache(workspaceId);
-    setBanners(cached);
-    setIsLoading(cached.length === 0);
+    setBanners(withIftinBanner(cached));
+    setIsLoading(false);
 
     let cancelled = false;
     const load = async () => {
@@ -75,8 +89,8 @@ const RotatingBanner = () => {
         const { data, error } = await (supabase as any).rpc('get_tenant_banners');
         if (error || cancelled || activeWorkspaceId() !== workspaceId) return;
         const fresh = Array.isArray(data) ? (data as Banner[]) : [];
-        setBanners(fresh);
-        setCurrentBanner((prev) => fresh.length ? Math.min(prev, fresh.length - 1) : 0);
+        setBanners(withIftinBanner(fresh));
+        setCurrentBanner((prev) => Math.min(prev, fresh.length));
         workspaceStorage.setJson(BANNER_RESOURCE, fresh, workspaceId);
         workspaceStorage.set(BANNER_AT_RESOURCE, String(Date.now()), workspaceId);
       } finally {
@@ -183,9 +197,16 @@ const RotatingBanner = () => {
     ? (offlineImage || item.banner_image)
     : null;
 
+  const isIftinBanner = item.id === IFTIN_LOGO_BANNER_ID;
   return (
     <div className="w-full space-y-2">
-      <div className="relative w-full overflow-hidden rounded-xl shadow-elegant" style={{ aspectRatio: '2.5/1', maxHeight: '320px' }}>
+      <div
+        className="relative w-full overflow-hidden rounded-xl shadow-elegant"
+        style={{ aspectRatio: '2.5/1', maxHeight: '320px', cursor: isIftinBanner ? 'pointer' : undefined }}
+        role={isIftinBanner ? 'link' : undefined}
+        aria-label={isIftinBanner ? 'Iftin Digital Solutions' : undefined}
+        onClick={isIftinBanner ? () => window.open(IFTIN_LOGO_BANNER_URL, '_blank', 'noopener,noreferrer') : undefined}
+      >
         {isVideo ? (
           <video
             ref={videoRef}
