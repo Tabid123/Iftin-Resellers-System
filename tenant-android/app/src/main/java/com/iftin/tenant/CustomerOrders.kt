@@ -974,7 +974,7 @@ private fun AyaanOfflineForm(
                 textAlign = TextAlign.Center, color = P.ink, fontSize = 14.sp, lineHeight = 21.sp)
             Text(tr("🎉 Mahadsanid!"), fontSize = 17.sp, color = P.ink)
         }
-        Spacer(Modifier.height(if (showControls) 12.dp else 22.dp))
+        Spacer(Modifier.height(16.dp))
         Column(Modifier.widthIn(max = 384.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OfflinePhoneField(tr("📤 Lambarka lacagta laga dirayo"), sender, changeSender, if (kaafiye) "63 xxx xxxx" else "61 xxx xxxx", blue, senderName, providers, true)
             OfflinePrefixError(sender,senderPrefixes)
