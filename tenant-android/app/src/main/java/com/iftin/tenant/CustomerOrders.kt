@@ -708,7 +708,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
         Modifier.fillMaxSize().background(P.header).imePadding(),
         contentAlignment = Alignment.Center
     ) {
-        val compact = WindowInsets.ime.getBottom(LocalDensity.current) > 0 || maxHeight < 430.dp
+        val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 430
         val screenHeight = maxHeight
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = screenHeight)

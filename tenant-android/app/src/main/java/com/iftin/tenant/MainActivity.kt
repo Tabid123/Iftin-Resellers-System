@@ -60,13 +60,18 @@ class MainActivity : ComponentActivity() {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        val splash = getColor(R.color.tenant_splash_background)
+        AppUi.load(this)
+        val splash = if (AppUi.dark) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(splash))
         window.statusBarColor = splash
         window.navigationBarColor = splash
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !AppUi.dark
+            isAppearanceLightNavigationBars = !AppUi.dark
+        }
         setContent {
             MaterialTheme {
-                Surface(Modifier.fillMaxSize(), color = Color(splash)) {
+                Surface(Modifier.fillMaxSize(), color = P.header) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
@@ -144,13 +149,14 @@ class MainActivity : ComponentActivity() {
                     catalog?.let { data ->
                         val tenant = data.getJSONObject("tenant")
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
+                        val darkBars = AppUi.dark
                         SideEffect {
-                            window.statusBarColor = barColor.toArgb()
-                            window.navigationBarColor = barColor.toArgb()
-                            val darkIcons = barColor.luminance() > .179f
+                            val bar = if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
+                            window.statusBarColor = bar
+                            window.navigationBarColor = bar
                             WindowCompat.getInsetsController(window, window.decorView).apply {
-                                isAppearanceLightStatusBars = darkIcons
-                                isAppearanceLightNavigationBars = darkIcons
+                                isAppearanceLightStatusBars = !darkBars
+                                isAppearanceLightNavigationBars = !darkBars
                             }
                         }
                         val tenantId = tenant.getString("id")
@@ -175,7 +181,7 @@ class MainActivity : ComponentActivity() {
                             onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
                         }
                         val signedInPhone = phone
-                        Box(Modifier.fillMaxSize().background(barColor)) {
+                        Box(Modifier.fillMaxSize().background(P.header)) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         val config = data.optJSONObject("nativeConfig") ?: JSONObject()
                         val installedVersion = remember {
