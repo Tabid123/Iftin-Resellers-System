@@ -1708,7 +1708,8 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 }) { Text(tr("Copy")) }
                             }
                         } else {
-                            CheckoutPhoneField(tr("Lambarka lacagta laga jarayo"), sender, senderPrefix.padEnd(9, 'X'),
+                            CheckoutPhoneField(tr("Lambarka lacagta laga jarayo"), sender,
+                                if (senderPrefixes.size > 1) senderPrefixes.joinToString("/") + "XXXXXXX" else senderPrefix.padEnd(9, 'X'),
                                 { sender = it.filter { digit -> digit in '0'..'9' }.take(9) }, ImeAction.Next,
                                 KeyboardActions(onNext = { receiverFocus.requestFocus() }), primary = themeColor(tenant.optString("primary_color"), brand))
                             if (sender.length >= 2 && senderPrefixes.isNotEmpty() && senderPrefixes.none { sender.startsWith(it) }) {
@@ -2614,7 +2615,7 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
     val name = payment.optString("provider_name").lowercase(Locale.ROOT)
     return when {
         name.contains("hormuud") || name.contains("evc") -> listOf("61", "77")
-        name.contains("somtel") || name.contains("edahab") || name.contains("e-dahab") || name.contains("e dahab") -> listOf("62")
+        name.contains("somtel") || name.contains("edahab") || name.contains("e-dahab") || name.contains("e dahab") -> listOf("62", "65")
         name.contains("somnet") || name.contains("jeeb") -> listOf("68")
         name.contains("somlink") -> listOf("64")
         name.contains("amtel") -> listOf("71")
@@ -2713,7 +2714,7 @@ internal fun offlineReceiverNetwork(receiver: String, hargeisa: Boolean): String
     return when (prefix) {
         "61", "77" -> "Hormuud"
         "68" -> "Somnet"
-        "62" -> "Somtel"
+        "62", "65" -> "Somtel"
         "71" -> "Amtel"
         "64" -> "Somlink"
         else -> null
