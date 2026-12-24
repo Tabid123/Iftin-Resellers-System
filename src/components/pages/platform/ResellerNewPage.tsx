@@ -98,9 +98,9 @@ export default function ResellerNewPage() {
       // Iftin logo banner toggle chosen at creation (default ON). Column
       // default is true, so only an explicit OFF needs writing here.
       if (!form.show_iftin_banner) {
-        const { error: be } = await (supabase.from('tenants') as any)
-          .update({ show_iftin_banner: false }).eq('id', tenantId)
-        if (be) toast({ title: 'Reseller la sameeyay, banner toggle ma keydsamin', description: be.message, variant: 'destructive' })
+        const { data: bd, error: be } = await (supabase.from('tenants') as any)
+          .update({ show_iftin_banner: false }).eq('id', tenantId).select('id')
+        if (be || !bd?.length) toast({ title: 'Reseller la sameeyay, banner toggle ma keydsamin', description: be?.message || '0 rows updated', variant: 'destructive' })
       }
 
 
