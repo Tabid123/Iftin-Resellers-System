@@ -145,6 +145,7 @@ internal object P {
     val border: Color get() = if (AppUi.dark) Color(0xFF26362E) else Color(0xFFE4EBE7)
     val tint: Color get() = if (AppUi.dark) Color(0xFF1B2B22) else Color(0xFFF2F7F5)
     val chip: Color get() = if (AppUi.dark) Color(0xFF1E3328) else Color(0xFFE2F6ED)
+    val accent: Color get() = if (AppUi.dark) Color(0xFF3ED598) else Color(0xFF076449)
 }
 
 internal fun tr(source: String): String = when (AppUi.lang) {
@@ -188,39 +189,48 @@ internal fun AppUiRoot(content: @Composable () -> Unit) {
     }
 }
 
-// Flag language chips + dark toggle (login bottom + Dejinta).
+// Language popup (flag + name + check) + dark toggle. Login shows the two
+// 44dp buttons top-right (mockup v4); Dejinta reuses the same popup.
 @Composable
-internal fun AppUiControls(primary: Color, compact: Boolean = false) {
+internal fun LanguageDarkButtons(primary: Color) {
     val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
     val langs = listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية")
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        langs.forEach { (code, label) ->
-            val active = AppUi.lang == code
-            Box(
-                Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (active) primary else P.tint)
-                    .border(1.dp, if (active) primary else P.border, RoundedCornerShape(20.dp))
-                    .clickable { AppUi.setLang(context, code) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (active) Color.White else P.ink)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            IconButton(onClick = { open = true },
+                modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))
+                    .border(1.dp, P.border, RoundedCornerShape(14.dp))) {
+                Text("🌐", fontSize = 20.sp)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false },
+                modifier = Modifier.background(P.card)) {
+                langs.forEach { (code, label) ->
+                    val active = AppUi.lang == code
+                    DropdownMenuItem(
+                        text = { Text(label, color = P.ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium) },
+                        trailingIcon = if (active) ({ Icon(Icons.Filled.Check, null, tint = P.accent, modifier = Modifier.size(18.dp)) }) else null,
+                        onClick = { AppUi.setLang(context, code); open = false })
+                }
             }
         }
-        IconButton(
-            onClick = { AppUi.setDark(context, !AppUi.dark) },
-            modifier = Modifier.size(38.dp).background(P.tint, RoundedCornerShape(14.dp))
-                .border(1.dp, P.border, RoundedCornerShape(14.dp))
-        ) {
-            Icon(
-                if (AppUi.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                tr("Muuqaalka"), tint = P.ink, modifier = Modifier.size(20.dp)
-            )
+        IconButton(onClick = { AppUi.setDark(context, !AppUi.dark) },
+            modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))
+                .border(1.dp, P.border, RoundedCornerShape(14.dp))) {
+            Icon(if (AppUi.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                tr("Muuqaalka"), tint = P.ink, modifier = Modifier.size(20.dp))
         }
+    }
+}
+
+@Composable
+internal fun AppUiControls(primary: Color, compact: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية")
+            .firstOrNull { it.first == AppUi.lang }?.second.orEmpty(),
+            color = P.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        LanguageDarkButtons(primary)
     }
 }
 
@@ -408,7 +418,38 @@ internal val EnStrings = mapOf(
 "ama" to "or",
 "Luqadda" to "Language",
 "Dark Mode" to "Dark Mode",
-"Points & Rewards" to "Points & Rewards"
+"Points & Rewards" to "Points & Rewards",
+"Points" to "Points",
+"Mobile Internet" to "Mobile Internet",
+"Qiimey" to "Rate",
+"Soo degso" to "Download",
+"Internet bundles iibso si fudud!" to "Buy internet bundles easily!",
+"Online" to "Online",
+"Manual" to "Manual",
+"Auto Top-Up" to "Auto Top-Up",
+"Lambarka" to "Number",
+"Dalabka #" to "Order #",
+"Your data is secure" to "Your data is secure",
+"Privacy questions, access requests, corrections, and deletion requests" to "Privacy questions, access requests, corrections, and deletion requests",
+"Privacy Policy — Website" to "Privacy Policy — Website",
+"Last updated: October 4, 2026" to "Last updated: October 4, 2026",
+"Website" to "Website",
+"Support" to "Support",
+", operated by Iftin Digital Solutions, is committed to protecting your privacy. This Privacy Policy explains what information the app processes, why it is used, when it may be shared, how long it may be retained, and how you can contact us about your data." to ", operated by Iftin Digital Solutions, is committed to protecting your privacy. This Privacy Policy explains what information the app processes, why it is used, when it may be shared, how long it may be retained, and how you can contact us about your data.",
+"Data We Collect" to "Data We Collect",
+"To provide internet-package purchasing and delivery, we may process your phone number, receiver number, order and transaction details, payment-provider references, and limited technical information needed for security, troubleshooting, notifications, and service delivery." to "To provide internet-package purchasing and delivery, we may process your phone number, receiver number, order and transaction details, payment-provider references, and limited technical information needed for security, troubleshooting, notifications, and service delivery.",
+"How We Use Data" to "How We Use Data",
+"We use this information to process purchases, deliver packages, show order history, prevent fraud or duplicate delivery, provide customer support, send service notifications, and improve reliability." to "We use this information to process purchases, deliver packages, show order history, prevent fraud or duplicate delivery, provide customer support, send service notifications, and improve reliability.",
+"Data Sharing" to "Data Sharing",
+"We do not sell personal data. We may share only the information necessary to provide the service with infrastructure/database providers, payment processors, telecom operators, notification providers, and other vendors acting on our behalf, or when required by law." to "We do not sell personal data. We may share only the information necessary to provide the service with infrastructure/database providers, payment processors, telecom operators, notification providers, and other vendors acting on our behalf, or when required by law.",
+"Security" to "Security",
+"We use access controls, encrypted network connections, tenant isolation, and other reasonable technical and organizational safeguards designed to protect user information from unauthorized access, loss, or misuse." to "We use access controls, encrypted network connections, tenant isolation, and other reasonable technical and organizational safeguards designed to protect user information from unauthorized access, loss, or misuse.",
+"Retention and Deletion" to "Retention and Deletion",
+"We retain order, transaction, and support records only for as long as reasonably necessary to provide the service, meet legal or accounting obligations, resolve disputes, and prevent fraud. You may request deletion of personal data that we are not legally required to retain." to "We retain order, transaction, and support records only for as long as reasonably necessary to provide the service, meet legal or accounting obligations, resolve disputes, and prevent fraud. You may request deletion of personal data that we are not legally required to retain.",
+"Notifications" to "Notifications",
+"If notifications are enabled, we may use a device notification identifier to send order or service updates. You can disable notifications in your device settings." to "If notifications are enabled, we may use a device notification identifier to send order or service updates. You can disable notifications in your device settings.",
+"Your Rights" to "Your Rights",
+"You may request access, correction, or deletion of your personal data, subject to applicable legal and operational requirements. Contact us using the support information below." to "You may request access, correction, or deletion of your personal data, subject to applicable legal and operational requirements. Contact us using the support information below."
 )
 
 internal val ArStrings = mapOf(
@@ -595,7 +636,38 @@ internal val ArStrings = mapOf(
 "ama" to "أو",
 "Luqadda" to "اللغة",
 "Dark Mode" to "الوضع الليلي",
-"Points & Rewards" to "النقاط والمكافآت"
+"Points & Rewards" to "النقاط والمكافآت",
+"Points" to "نقطة",
+"Mobile Internet" to "إنترنت الهاتف",
+"Qiimey" to "قيّم",
+"Soo degso" to "حمّل",
+"Internet bundles iibso si fudud!" to "اشترِ باقات الإنترنت بسهولة!",
+"Online" to "متصل",
+"Manual" to "يدوي",
+"Auto Top-Up" to "شحن تلقائي",
+"Lambarka" to "الرقم",
+"Dalabka #" to "الطلب #",
+"Your data is secure" to "بياناتك آمنة",
+"Privacy questions, access requests, corrections, and deletion requests" to "أسئلة الخصوصية وطلبات الوصول والتصحيح والحذف",
+"Privacy Policy — Website" to "سياسة الخصوصية — الموقع",
+"Last updated: October 4, 2026" to "آخر تحديث: 4 أكتوبر 2026",
+"Website" to "الموقع",
+"Support" to "الدعم",
+", operated by Iftin Digital Solutions, is committed to protecting your privacy. This Privacy Policy explains what information the app processes, why it is used, when it may be shared, how long it may be retained, and how you can contact us about your data." to "، الذي تديره Iftin Digital Solutions، ملتزم بحماية خصوصيتك. توضح سياسة الخصوصية هذه المعلومات التي يعالجها التطبيق وسبب استخدامها ومتى قد تُشارك ومدة الاحتفاظ بها وكيفية التواصل معنا بشأن بياناتك.",
+"Data We Collect" to "البيانات التي نجمعها",
+"To provide internet-package purchasing and delivery, we may process your phone number, receiver number, order and transaction details, payment-provider references, and limited technical information needed for security, troubleshooting, notifications, and service delivery." to "لتقديم شراء باقات الإنترنت وتوصيلها، قد نعالج رقم هاتفك ورقم المستلم وتفاصيل الطلب والمعاملة ومراجع مزود الدفع ومعلومات تقنية محدودة لازمة للأمان واستكشاف الأخطاء والإشعارات وتقديم الخدمة.",
+"How We Use Data" to "كيف نستخدم البيانات",
+"We use this information to process purchases, deliver packages, show order history, prevent fraud or duplicate delivery, provide customer support, send service notifications, and improve reliability." to "نستخدم هذه المعلومات لمعالجة المشتريات وتوصيل الباقات وعرض سجل الطلبات ومنع الاحتيال أو التوصيل المكرر وتقديم الدعم وإرسال إشعارات الخدمة وتحسين الموثوقية.",
+"Data Sharing" to "مشاركة البيانات",
+"We do not sell personal data. We may share only the information necessary to provide the service with infrastructure/database providers, payment processors, telecom operators, notification providers, and other vendors acting on our behalf, or when required by law." to "لا نبيع البيانات الشخصية. قد نشارك فقط المعلومات اللازمة لتقديم الخدمة مع مزودي البنية التحتية وقواعد البيانات ومعالجي الدفع ومشغلي الاتصالات ومزودي الإشعارات وغيرهم ممن يعملون نيابة عنا، أو عند اشتراط القانون.",
+"Security" to "الأمان",
+"We use access controls, encrypted network connections, tenant isolation, and other reasonable technical and organizational safeguards designed to protect user information from unauthorized access, loss, or misuse." to "نستخدم ضوابط الوصول واتصالات شبكة مشفرة وعزل المتاجر وضمانات تقنية وتنظيمية معقولة لحماية معلومات المستخدم من الوصول غير المصرح به أو الفقدان أو سوء الاستخدام.",
+"Retention and Deletion" to "الاحتفاظ والحذف",
+"We retain order, transaction, and support records only for as long as reasonably necessary to provide the service, meet legal or accounting obligations, resolve disputes, and prevent fraud. You may request deletion of personal data that we are not legally required to retain." to "نحتفظ بسجلات الطلبات والمعاملات والدعم فقط للمدة اللازمة بشكل معقول لتقديم الخدمة والوفاء بالالتزامات القانونية أو المحاسبية وحل النزاعات ومنع الاحتيال. يمكنك طلب حذف البيانات الشخصية التي لا يلزمنا القانون بالاحتفاظ بها.",
+"Notifications" to "الإشعارات",
+"If notifications are enabled, we may use a device notification identifier to send order or service updates. You can disable notifications in your device settings." to "إذا كانت الإشعارات مفعّلة، قد نستخدم معرّف إشعارات الجهاز لإرسال تحديثات الطلب أو الخدمة. يمكنك تعطيل الإشعارات من إعدادات جهازك.",
+"Your Rights" to "حقوقك",
+"You may request access, correction, or deletion of your personal data, subject to applicable legal and operational requirements. Contact us using the support information below." to "يمكنك طلب الوصول إلى بياناتك الشخصية أو تصحيحها أو حذفها، وفقًا للمتطلبات القانونية والتشغيلية المعمول بها. تواصل معنا عبر معلومات الدعم أدناه."
 )
 
 @Composable
@@ -910,7 +982,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             OfflinePurchaseDialog(catalog, offlinePurchase, providerId.orEmpty(), brand, usesShillings) { offlinePurchaseId = null }
         }
     }
-    Column(Modifier.fillMaxSize().background(when { purchase != null -> Color.White; grid -> P.bg; tab != 0 -> P.bg; else -> Color.White })) {
+    Column(Modifier.fillMaxSize().background(when { grid -> P.bg; tab != 0 -> P.bg; else -> P.header })) {
         // Xirmo header (prototype: 70px white, 44px buttons, 22px icons).
         // Tab screens keep profile/logo/support/bell; only provider,
         // category, package and payment sub-screens show a back arrow.
@@ -925,12 +997,12 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     modifier = if (grid) Modifier.size(40.dp).background(P.card, RoundedCornerShape(12.dp))
                         .border(1.dp, P.border, RoundedCornerShape(12.dp))
                     else Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
             } else {
                 IconButton(onClick = { profileSheet = true },
                     modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(16.dp))) {
-                    Icon(Icons.Outlined.Person, tr("Akoonkayga"), tint = Color(0xFF006943), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Outlined.Person, tr("Akoonkayga"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
             }
             Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 51.dp), contentAlignment = Alignment.Center) {
@@ -966,7 +1038,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             if (purchase != null) {
                 IconButton(onClick = { supportSheet = true },
                     modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.Info, tr("Faahfaahin"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Outlined.Info, tr("Faahfaahin"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
             } else if (subScreen) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -981,29 +1053,29 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     if (!voiceMuted) NativeVoicePrompts.replay(context)
                 }, modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
                     Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
-                        if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                        if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(7.dp))
                 IconButton(onClick = { supportSheet = true },
                     modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.HeadsetMic, tr("Taageero"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Outlined.HeadsetMic, tr("Taageero"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(7.dp))
                 Box {
                     IconButton(onClick = { selectTab(2) },
                         modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                        Icon(Icons.Outlined.Notifications, tr("Ogeysiis"), tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Notifications, tr("Ogeysiis"), tint = P.accent, modifier = Modifier.size(22.dp))
                     }
                     if (unreadNotifications > 0) Box(
                         Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-3).dp)
                             .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
                             .background(Color(0xFF08734D), RoundedCornerShape(20.dp))
-                            .border(2.dp, Color.White, RoundedCornerShape(20.dp))
+                            .border(2.dp, P.header, RoundedCornerShape(20.dp))
                             .padding(horizontal = 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(if (unreadNotifications > 9) "9+" else unreadNotifications.toString(),
-                            color = P.card, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1064,7 +1136,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                     Column(
                                         Modifier.weight(1f).offlineEffect(home && !online && item != null, home && !online && item == null).height(if (provider == null) 106.dp else 114.dp)
                                             .clip(shape).background(if (item == null) P.tint else P.card)
-                                            .border(1.dp, if (item == null) Color(0xFFCEEBDC) else P.border, shape)
+                                            .border(1.dp, P.border, shape)
                                             .clickable(enabled = !home || online || item == null) {
                                                 when {
                                                     item == null -> openSavedOffline()
@@ -1075,7 +1147,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                         verticalArrangement = Arrangement.Center,
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (item == null) Icon(Icons.Outlined.WifiOff, null, tint = Color(0xFF00683A), modifier = Modifier.size(32.dp))
+                                        if (item == null) Icon(Icons.Outlined.WifiOff, null, tint = P.accent, modifier = Modifier.size(32.dp))
                                         else StorefrontImage(
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
                                             Modifier.size(if (provider == null) 64.dp else 46.dp, if (provider == null) 48.dp else 46.dp),
@@ -1095,7 +1167,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth() else Modifier,
                                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center, color = if (item == null) Color(0xFF00683A) else P.ink, maxLines = if (provider != null) 1 else 2)
+                                            textAlign = TextAlign.Center, color = if (item == null) P.accent else P.ink, maxLines = if (provider != null) 1 else 2)
                                     }
                                 }
                             }
@@ -1120,7 +1192,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                 Text(tr("Xirmooyinka caanka ah"), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = P.ink)
                                 TextButton(onClick = {
                                     popular.firstOrNull()?.optString("provider_id")?.takeIf { it.isNotBlank() }?.let { selectProvider(it) }
-                                }) { Text(tr("Dhammaan"), color = Color(0xFF008748), fontWeight = FontWeight.SemiBold) }
+                                }) { Text(tr("Dhammaan"), color = P.accent, fontWeight = FontWeight.SemiBold) }
                             }
                             Column(Modifier.offlineEffect(!online,false)) {
                                 popular.forEach { featured ->
@@ -1236,7 +1308,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(item.label, color = if (active) Color.White else P.ink,
-                        fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, fontWeight = FontWeight.Bold)
+                        fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1251,7 +1323,7 @@ private fun SheetRoute(icon: ImageVector, title: String, subtitle: String, prima
     ) {
         Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(P.tint),
             contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color(0xFF008748), modifier = Modifier.size(21.dp))
+            Icon(icon, null, tint = P.accent, modifier = Modifier.size(21.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
@@ -1267,7 +1339,7 @@ private fun XirmoSheet(title: String, onClose: () -> Unit, content: @Composable 
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(14.dp), contentAlignment = Alignment.Center) {
             Surface(
                 Modifier.widthIn(max = 405.dp).fillMaxWidth(0.92f).heightIn(max = maxHeight * .92f),
-                shape = RoundedCornerShape(24.dp), color = Color.White
+                shape = RoundedCornerShape(24.dp), color = P.card
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -1294,7 +1366,7 @@ private fun ProfileSheet(tenant: JSONObject, primary: Color, signedInPhone: Stri
             horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(P.card), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Person, null, tint = Color(0xFF00764C), modifier = Modifier.size(25.dp))
+                Icon(Icons.Outlined.Person, null, tint = P.accent, modifier = Modifier.size(25.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(tenant.optString("name"), color = P.ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -1319,7 +1391,7 @@ private fun SupportSheet(tenant: JSONObject, primary: Color, onClose: () -> Unit
             horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(P.card), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.HeadsetMic, null, tint = Color(0xFF00764C), modifier = Modifier.size(25.dp))
+                Icon(Icons.Outlined.HeadsetMic, null, tint = P.accent, modifier = Modifier.size(25.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(tenant.optString("name"), color = P.ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -1361,7 +1433,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Surface(
                 modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
-                shape = RoundedCornerShape(24.dp), color = Color.White
+                shape = RoundedCornerShape(24.dp), color = P.card
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(tr("XAQIIJIN IIBSI"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -1373,7 +1445,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                         else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
                     Text(when (AppUi.lang) { "ar" -> "هل تريد إرسال $displayPrice من $sender؟"; "so" -> "Ma hubtaa inaad $displayPrice ka dirtid $sender?"; else -> "Send $displayPrice from $sender?" },
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Color(0xFFDC2626)).padding(12.dp),
-                        color = P.card, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        color = Color.White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     if (error != null) TenantNotice(error, Color(0xFFB91C1C))
                     if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1489,9 +1561,9 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             val billDetails = listOf(pack.optString("data_amount"), pack.optString("validity_days"),
                 packageLabel(pack.optString("connection_type_label")))
                 .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
-            if (billDetails.isNotBlank()) Text(billDetails, fontSize = 13.sp, color = Color(0xFF4A5D57), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            if (billDetails.isNotBlank()) Text(billDetails, fontSize = 13.sp, color = P.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(Color(0xFFE5EEEB)))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(P.border))
         Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 19.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(tr("Dooro habka lacag bixinta"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = P.ink, modifier = Modifier.padding(bottom = 5.dp))
@@ -1505,7 +1577,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             val shape = RoundedCornerShape(17.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(P.card)
-                    .border(1.dp, if (picked) Color(0xFF007952) else Color(0xFFE2EAE7), shape)
+                    .border(1.dp, if (picked) Color(0xFF007952) else P.border, shape)
                     .clickable { message = ""; methodId = id; dialogOpen = true }.padding(horizontal = 15.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(13.dp)
@@ -1519,7 +1591,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 }
                 Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
                 Box(Modifier.size(20.dp).background(if (picked) Color(0xFF007952) else Color.Transparent, CircleShape)
-                    .border(1.6.dp, if (picked) Color(0xFF007952) else Color(0xFFCBD9D4), CircleShape), contentAlignment = Alignment.Center) {
+                    .border(1.6.dp, if (picked) Color(0xFF007952) else P.border, CircleShape), contentAlignment = Alignment.Center) {
                     if (picked) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
             }
@@ -1528,7 +1600,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         if (message.isNotBlank()) TenantNotice(message, brand)
         if (methods.isNotEmpty()) Text(tr("Habka lacag bixinta taabo, kadib geli labada lambar."),
             Modifier.fillMaxWidth().padding(top = 11.dp), textAlign = TextAlign.Center,
-            fontSize = 12.sp, color = Color(0xFF61716F))
+            fontSize = 12.sp, color = P.muted)
         }
     }
     if (offline && selected == null) {
@@ -1629,20 +1701,20 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 val maxDialogHeight = if (review) maxHeight * .9f else maxHeight
                 Surface(
                     modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
-                    shape = if (review) RoundedCornerShape(26.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = Color.White
+                    shape = if (review) RoundedCornerShape(26.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = P.card
                 ) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp, vertical = if (review) 23.dp else 10.dp),
                         verticalArrangement = Arrangement.spacedBy(if (review) 16.dp else if (maxDialogHeight < 380.dp) 12.dp else 20.dp)) {
                         if (!review) Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
-                            .background(Color(0xFFD9E2DF), RoundedCornerShape(9.dp)))
+                            .background(P.border, RoundedCornerShape(9.dp)))
                         if (review) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFFE3F7EE)),
+                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(P.chip),
                                 contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.ReceiptLong, null, tint = Color(0xFF00704C), modifier = Modifier.size(28.dp))
+                                Icon(Icons.Outlined.ReceiptLong, null, tint = P.accent, modifier = Modifier.size(28.dp))
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(tr("Xaqiiji dalabka"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = P.ink)
-                            Text(tr("Hubi labada lambar iyo qiimaha xirmada."), fontSize = 13.sp, color = Color(0xFF556E65),
+                            Text(tr("Hubi labada lambar iyo qiimaha xirmada."), fontSize = 13.sp, color = P.muted,
                                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp))
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -1657,7 +1729,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                     RoundedCornerShape(13.dp)))
                                 .padding(if (review) 0.dp else 4.dp),
                                 contentAlignment = Alignment.Center) {
-                                if (review) Icon(Icons.Outlined.ReceiptLong, null, tint = Color(0xFF006C4B), modifier = Modifier.size(26.dp))
+                                if (review) Icon(Icons.Outlined.ReceiptLong, null, tint = P.accent, modifier = Modifier.size(26.dp))
                                 else StorefrontImage(selected.optString("provider_logo"), Modifier.fillMaxSize(),
                                     paymentLogo(selected.optString("provider_name")), crop = false, decodeWidthDp = 160,
                                     emptyIcon = Icons.Outlined.Smartphone,
@@ -1672,7 +1744,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             }
                             IconButton(onClick = { if (!busy) { message = ""; if (offline) onClose() else dialogOpen = false } },
                                 modifier = Modifier.size(36.dp).background(P.bg, CircleShape)) {
-                                Icon(Icons.Outlined.Close, tr("Xir"), tint = Color(0xFF465954), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Close, tr("Xir"), tint = P.muted, modifier = Modifier.size(18.dp))
                             }
                         }
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(P.bg).padding(14.dp),
@@ -1687,7 +1759,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                             val orderAmount = pack.optDouble("selling_price")
                             Text(if (usesShillings) String.format(Locale.US, "Sh%,.0f", orderAmount)
                                 else String.format(Locale.US, if (orderAmount > 0 && orderAmount < .10) "$%.4f" else "$%.2f", orderAmount).trimEnd('0').trimEnd('.'),
-                                fontWeight = FontWeight.Bold, fontSize = 21.sp, color = Color(0xFF006C4B))
+                                fontWeight = FontWeight.Bold, fontSize = 21.sp, color = P.accent)
                         }
                         if (review) {
                             CheckoutNumber(tr("Habka bixinta · laga jarayo"), sender, brand, payment = selected)
@@ -1738,7 +1810,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Text(if (busy) tr("Sug…") else "Xaqiiji oo bixi $confirmPrice", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
                             TextButton(onClick = close, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                                Text(tr("Wax ka beddel"), color = Color(0xFF006B49), fontWeight = FontWeight.SemiBold)
+                                Text(tr("Wax ka beddel"), color = P.accent, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Button(onClick = proceed, enabled = canContinue && !busy,
@@ -1766,19 +1838,19 @@ private fun CheckoutPhoneField(label: String, phone: String, example: String, on
         val shape = RoundedCornerShape(13.dp)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(P.card)
-                .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF008758) else Color(0xFFDFE8E4), shape)
+                .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF008758) else P.border, shape)
                 .padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("🇸🇴 +252", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = P.ink)
-            Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFFDAE6E1)))
+            Box(Modifier.width(1.dp).height(24.dp).background(P.border))
             androidx.compose.foundation.text.BasicTextField(phone, onChange,
                 modifier = Modifier.weight(1f).then(modifier).onFocusChanged { focused = it.isFocused }
                     .padding(vertical = 14.dp),
                 singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(primary),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = P.ink),
                 decorationBox = { field -> Box(contentAlignment = Alignment.CenterStart) {
-                    if (phone.isEmpty()) Text(example, fontSize = 15.sp, color = Color(0xFF91A29E))
+                    if (phone.isEmpty()) Text(example, fontSize = 15.sp, color = P.muted)
                     field()
                 } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
@@ -1793,7 +1865,7 @@ private fun CheckoutNumber(label: String, phone: String, primary: Color, payment
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(if (paymentName.isNotBlank()) "$label ($paymentName)" else label,
-            Modifier.weight(1f), color = Color(0xFF546D64), fontSize = 13.sp)
+            Modifier.weight(1f), color = P.muted, fontSize = 13.sp)
         Text("+252 " + phone.chunked(3).joinToString(" "), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
             color = P.ink, textAlign = TextAlign.End)
     }
@@ -1817,7 +1889,7 @@ private fun PackageDetail(icon: ImageVector, value: String, brand: Color, detail
 
 @Composable
 private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean = false, checkoutSummary: Boolean = false, rewardPoints: Double = 0.0, onBuy: (() -> Unit)? = null) {
-    val detailColor = Color(0xFF625E6B)
+    val detailColor = P.muted
     Column(
         Modifier.fillMaxWidth().border(1.dp, P.border, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp)).background(P.card).padding(16.dp),
@@ -1845,9 +1917,9 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
             }
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(brand))
-        if (rewardPoints.isFinite() && rewardPoints > 0 && !checkoutSummary) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points", color = Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        if (rewardPoints.isFinite() && rewardPoints > 0 && !checkoutSummary) Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} " + tr("Points"), color = Color(0xFFB45309), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         PackageDetail(Icons.Outlined.Bolt, pack.optString("data_amount"), brand, detailColor)
-        PackageDetail(Icons.Outlined.Smartphone, packageLabel(pack.optString("connection_type_label")).takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { "Mobile Internet" }, brand, detailColor)
+        PackageDetail(Icons.Outlined.Smartphone, packageLabel(pack.optString("connection_type_label")).takeUnless { checkoutSummary }.takeUnless { it == "null" }.orEmpty().ifBlank { tr("Mobile Internet") }, brand, detailColor)
         PackageDetail(Icons.Outlined.Schedule, pack.optString("validity_days"), brand, detailColor)
         if (onBuy != null) Button(
             onClick = onBuy,
@@ -1953,8 +2025,8 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         val image = bitmap
         if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
         else if (!placeholderText.isNullOrBlank()) Text(placeholderText.trim().take(1).uppercase(Locale.ROOT),
-            color = Color(0xFF006943), fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
-        else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) Color(0xFF94A3B8) else iconTint, modifier = Modifier.size(28.dp))
+            color = P.accent, fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
+        else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
@@ -2178,7 +2250,7 @@ internal fun TenantNotice(message: String, color: Color) {
 internal fun TenantFeedback(icon: ImageVector, title: String, description: String, primary: Color,
     actionLabel: String? = null, action: (() -> Unit)? = null) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = P.card,
-        border = BorderStroke(1.dp, Color(0xFFE5E7EB))) {
+        border = BorderStroke(1.dp, P.border)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(56.dp).background(primary.copy(alpha = .10f), CircleShape), contentAlignment = Alignment.Center) {
@@ -2211,9 +2283,9 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
             }
             TextButton(onClick = { rows?.let { onSeen(it.map(keyOf)) } }, enabled = unread > 0) {
                 Icon(Icons.Outlined.DoneAll, null, Modifier.size(17.dp),
-                    tint = if (unread > 0) Color(0xFF006C4B) else P.muted)
+                    tint = if (unread > 0) P.accent else P.muted)
                 Spacer(Modifier.width(5.dp))
-                Text(tr("Dhammaan akhri"), color = if (unread > 0) Color(0xFF006C4B) else P.muted,
+                Text(tr("Dhammaan akhri"), color = if (unread > 0) P.accent else P.muted,
                     fontWeight = FontWeight.SemiBold, fontSize = (13 * scale).sp)
             }
         }
@@ -2262,12 +2334,12 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
                         onClick = { onSeen(listOf(keyOf(notification))); detailKey = keyOf(notification) },
                         shape = RoundedCornerShape(18.dp),
                         color = P.card, shadowElevation = 1.dp,
-                        border = BorderStroke(1.dp, if (isUnread) Color(0xFFBCE5D3) else Color(0xFFE6EEEA))
+                        border = BorderStroke(1.dp, if (isUnread) P.chip else P.border)
                     ) {
                         Row(Modifier.fillMaxWidth().padding(15.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(41.dp).clip(RoundedCornerShape(14.dp)).background(P.tint),
                                 contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Notifications, null, tint = Color(0xFF00764E), modifier = Modifier.size(21.dp))
+                                Icon(Icons.Outlined.Notifications, null, tint = P.accent, modifier = Modifier.size(21.dp))
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -2281,7 +2353,7 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
                                 Text(notification.optString("message"), fontSize = (12 * scale).sp,
                                     lineHeight = (18 * scale).sp, color = P.muted)
                                 Text(if (isUnread) tr("Aan la akhrin") else tr("Ogeysiis"), fontSize = (11 * scale).sp,
-                                    fontWeight = FontWeight.SemiBold, color = Color(0xFF00764E),
+                                    fontWeight = FontWeight.SemiBold, color = P.accent,
                                     modifier = Modifier.padding(top = 7.dp))
                             }
                         }
@@ -2396,12 +2468,12 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
                     fallback = "tenant-login-logo.png", crop = true, decodeWidthDp = 64)
             }
             Column(Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.Bold, fontSize = (17 * scale).sp, color = P.card)
+                Text(name, fontWeight = FontWeight.Bold, fontSize = (17 * scale).sp, color = Color.White)
                 Text(tr("Adeegga Xirmo"), fontSize = (13 * scale).sp, color = Color(0xFFDAF5E7))
                 if (signedInPhone.isNotBlank()) Row(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text("+252 $signedInPhone", fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold, color = P.card)
+                    Text("+252 $signedInPhone", fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     Icon(Icons.Outlined.VerifiedUser, tr("Verified Account"), tint = Color(0xFFBAF9CB), modifier = Modifier.size(16.dp))
                     Text(tr("Verified Account"), fontSize = (12 * scale).sp, color = Color(0xFFDAF5E7))
                 }
@@ -2432,7 +2504,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         SettingsDivider()
         ProfileOption(tr("Ku saabsan app-ka"), Icons.Outlined.Info, primary) { aboutOpen = true }
         SettingsDivider()
-        ProfileOption("Qiimey $name App", Icons.Outlined.Star, primary) {
+        ProfileOption(tr("Qiimey") + " $name App", Icons.Outlined.Star, primary) {
             val packageId = tenant.optString("play_package_id")
             if (packageId.isBlank()) error = true
             else launch(android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -2443,7 +2515,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
             val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_SUBJECT, name)
-                putExtra(android.content.Intent.EXTRA_TEXT, "Soo degso $name App - Internet bundles iibso si fudud!\nhttps://iftinagents.com/t/${tenant.optString("slug", "ayaan")}")
+                putExtra(android.content.Intent.EXTRA_TEXT, tr("Soo degso") + " $name App - " + tr("Internet bundles iibso si fudud!") + "\nhttps://iftinagents.com/t/${tenant.optString("slug", "ayaan")}")
             }
             launch(android.content.Intent.createChooser(share, null))
         }
@@ -2558,7 +2630,7 @@ private fun ProfileOption(label: String, icon: ImageVector, primary: Color, dest
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(41.dp)
-            .clip(RoundedCornerShape(14.dp)).background(if (destructive) Color(0xFFFFEAED) else P.tint), contentAlignment = Alignment.Center) {
+            .clip(RoundedCornerShape(14.dp)).background(if (destructive && !AppUi.dark) Color(0xFFFFEAED) else P.tint), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = if (destructive) Color(0xFFB52D3F) else Color(0xFF00764E), modifier = Modifier.size(21.dp))
         }
         Text(label, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -2602,7 +2674,7 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
         if (price.isFinite() && price > 0) Text(
             String.format(Locale.US, if (usesShillings) "Sh%,.0f" else if (price < .10) "$%.4f" else "$%.2f", price)
                 .let { if (usesShillings) it else it.trimEnd('0').trimEnd('.') },
-            fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF006B43))
+            fontWeight = FontWeight.Bold, fontSize = 16.sp, color = P.accent)
         Icon(Icons.Outlined.ChevronRight, null, tint = P.muted, modifier = Modifier.size(18.dp))
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
@@ -2645,7 +2717,7 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
     val validity = pack.optString("validity_days").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
     val packageName = pack.optString("package_name").trim()
     Column(Modifier.fillMaxWidth().clip(shape).background(P.card)
-        .border(if (featured) 2.dp else 1.dp, if (featured) primary else Color(0xFFE1EBE5), shape).clickable(onClick = buy)) {
+        .border(if (featured) 2.dp else 1.dp, if (featured) primary else P.border, shape).clickable(onClick = buy)) {
         // Xirmo gradient face with the provider's own colours.
         Column(
             Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(deep, brand)))
@@ -2686,7 +2758,7 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
                         textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             }
             if (rewardPoints.isFinite() && rewardPoints > 0)
-                Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} Points",
+                Text("+${java.math.BigDecimal.valueOf(rewardPoints).stripTrailingZeros().toPlainString()} " + tr("Points"),
                     color = Color(0xFF935300), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
