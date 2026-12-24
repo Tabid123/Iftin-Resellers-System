@@ -103,7 +103,22 @@ class MainActivity : ComponentActivity() {
                                         if (force) {
                                             val current = catalog ?: break
                                             val selectedProvider = activeProvider
+                                            // Iftin banner toggle first, on its own: the full
+                                            // refresh is many sequential RPCs, so an ON banner
+                                            // appeared late and an OFF one could linger from
+                                            // cache. Apply this one small RPC as soon as it
+                                            // returns; refresh() re-confirms the same value.
+                                            val flagJob = launch {
+                                                val show = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        rpcText(apiSettings, current.getJSONObject("tenant"),
+                                                            "iftin_banner_is_enabled", JSONObject()).trim() == "true"
+                                                    }.getOrDefault(false)
+                                                }
+                                                catalog?.let { catalog = JSONObject(it.toString()).put("showIftinBanner", show) }
+                                            }
                                             val next = withContext(Dispatchers.IO) { refresh(current, selectedProvider) }
+                                            flagJob.cancel()
                                             lastFullRefresh = android.os.SystemClock.elapsedRealtime()
                                             if (next != null) {
                                                 catalog = next
