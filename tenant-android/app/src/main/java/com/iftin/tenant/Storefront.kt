@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Close
@@ -401,6 +402,17 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
     val grid = showPackages && purchase == null && tab == 0
+    // Native voice prompts (Al-Islaam recordings, Kotlin template only)
+    LaunchedEffect(home, providerId, categoryId, grid, purchase?.optString("id"), offline) {
+        when {
+            offline -> Unit // offline voice already played by openSavedOffline
+            purchase != null -> NativeVoicePrompts.play(context, "payment-method")
+            grid -> NativeVoicePrompts.play(context,
+                if (providerName.contains("hormuud", true)) "packages-hormuud" else "packages")
+            providerId != null && tab == 0 -> NativeVoicePrompts.play(context, "categories")
+            home -> NativeVoicePrompts.play(context, "provider-selection")
+        }
+    }
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
     if (offlinePurchase != null && offlineEnabled) {
@@ -431,7 +443,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                     Icon(Icons.Outlined.Person, "Akoonkayga", tint = Color(0xFF006943), modifier = Modifier.size(22.dp))
                 }
             }
-            Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 26.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 51.dp), contentAlignment = Alignment.Center) {
                 if (subScreen) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
@@ -472,6 +484,16 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
                         providerLogo(providerName))
                 }
             } else {
+                var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
+                IconButton(onClick = {
+                    voiceMuted = !voiceMuted
+                    NativeVoicePrompts.setMuted(context, voiceMuted)
+                    if (!voiceMuted) NativeVoicePrompts.replay(context)
+                }, modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
+                    Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
+                        if (voiceMuted) "Codka shid" else "Codka demi", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(7.dp))
                 IconButton(onClick = { supportSheet = true },
                     modifier = Modifier.size(44.dp).background(Color(0xFFF2F7F5), RoundedCornerShape(14.dp))) {
                     Icon(Icons.Outlined.HeadsetMic, "Taageero", tint = Color(0xFF076449), modifier = Modifier.size(22.dp))
@@ -1034,6 +1056,15 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val configuredReceiverRules = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes") != null
         var receiver by rememberSaveable(methodId, providerId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) allowedReceiverPrefixes.firstOrNull().orEmpty() else "") }
         var review by rememberSaveable(methodId, offline) { mutableStateOf(offline) }
+        LaunchedEffect(review, methodId) {
+            if (review) NativeVoicePrompts.play(context, "confirmation")
+            else NativeVoicePrompts.playSequence(context, listOf("payer-number",
+                NativeVoicePrompts.receiverKind(
+                    catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }
+                        ?.optString("provider_name").orEmpty(),
+                    pack.optString("category_name"), pack.optString("package_name").ifBlank { pack.optString("name") },
+                    pack.optString("connection_type_label"))))
+        }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
