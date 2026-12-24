@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                                                 val show = withContext(Dispatchers.IO) {
                                                     runCatching {
                                                         rpcText(apiSettings, current.getJSONObject("tenant"),
-                                                            "iftin_banner_is_enabled", JSONObject()).trim() == "true"
+                                                            "iftin_banner_is_enabled", JSONObject().put("p_tenant_id", current.getJSONObject("tenant").getString("id"))).trim() == "true"
                                                     }.getOrDefault(false)
                                                 }
                                                 catalog?.let { catalog = JSONObject(it.toString()).put("showIftinBanner", show) }
@@ -406,7 +406,7 @@ class MainActivity : ComponentActivity() {
         // a tenant whose toggle was switched OFF.
         updated.put("showIftinBanner", false)
         safely {
-            updated.put("showIftinBanner", rpcText(apiSettings, tenant, "iftin_banner_is_enabled", JSONObject()).trim() == "true")
+            updated.put("showIftinBanner", rpcText(apiSettings, tenant, "iftin_banner_is_enabled", JSONObject().put("p_tenant_id", tenant.getString("id"))).trim() == "true")
         }
         updated.put("shopEnabled", false)
         safely {

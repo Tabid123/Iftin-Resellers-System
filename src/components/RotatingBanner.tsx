@@ -38,6 +38,17 @@ const withIftinBanner = (items: Banner[], showIftin: boolean | null = null): Ban
     : items.some((b) => b.id === IFTIN_LOGO_BANNER_ID) ? items : [...items, IFTIN_BANNER];
 
 const BANNER_RESOURCE = 'offline_banners';
+const IFTIN_FLAG_RESOURCE = 'iftin_banner_flag';
+
+// Last confirmed toggle for this workspace, persisted so a refresh knows
+// OFF/ON on the very first frame instead of waiting for the RPC (during
+// which an unresolved-tenant RPC used to answer true and flash the banner
+// for OFF tenants). Unknown (never confirmed) stays hidden until the RPC.
+function readCachedIftinFlag(workspaceId: string | null): boolean | null {
+  if (!workspaceId) return null;
+  const v = workspaceStorage.get(IFTIN_FLAG_RESOURCE, workspaceId);
+  return v === '1' ? true : v === '0' ? false : null;
+}
 const BANNER_AT_RESOURCE = 'offline_banners_at';
 
 function readBannerCache(workspaceId: string | null): Banner[] {
@@ -70,8 +81,9 @@ const RotatingBanner = () => {
     : null;
   const workspaceId = tenant?.id ?? null;
 
-  const [showIftin, setShowIftin] = useState<boolean | null>(null);
-  const [banners, setBanners] = useState<Banner[]>(() => withIftinBanner(readBannerCache(workspaceId)));
+  const [showIftin, setShowIftin] = useState<boolean | null>(() => readCachedIftinFlag(workspaceId));
+  const [banners, setBanners] = useState<Banner[]>(() =>
+    withIftinBanner(readBannerCache(workspaceId), readCachedIftinFlag(workspaceId)));
   const [currentBanner, setCurrentBanner] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -87,7 +99,7 @@ const RotatingBanner = () => {
   // Known toggle for this mount: reloads (visibility/online) must not drop
   // a confirmed-ON banner and re-add it seconds later (visible flicker),
   // and a confirmed OFF must stay OFF. Only the first load is unknown.
-  const showIftinRef = useRef<boolean | null>(null);
+  const showIftinRef = useRef<boolean | null>(readCachedIftinFlag(workspaceId));
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -101,6 +113,7 @@ const RotatingBanner = () => {
       if (cancelled || activeWorkspaceId() !== workspaceId) return;
       const firstConfirm = showIftinRef.current === null;
       showIftinRef.current = show;
+      workspaceStorage.set(IFTIN_FLAG_RESOURCE, show ? '1' : '0', workspaceId);
       setShowIftin(show);
       setBanners((prev) => {
         const next = withIftinBanner(prev, show);
@@ -123,9 +136,14 @@ const RotatingBanner = () => {
     // Toggle RPC on its own, NOT Promise.all with the banners RPC: waiting
     // for both made an ON banner appear late. This one small RPC decides
     // visibility as soon as it returns; unknown/OFF/error stay hidden.
-    void (supabase as any).rpc('iftin_banner_is_enabled').then(
-      (r: any) => applyFlag(!r?.error && r?.data === true),
-      () => applyFlag(false),
+    // Pass the tenant id explicitly: the no-arg RPC resolves the tenant
+    // from the x-tenant-id header, and when that header is not set yet
+    // (packaged/cached identity, first frames) it used to coalesce to
+    // true -- flashing the banner for tenants who switched it OFF.
+    // On RPC error keep the last confirmed flag instead of flipping.
+    void (supabase as any).rpc('iftin_banner_is_enabled', { p_tenant_id: workspaceId }).then(
+      (r: any) => { if (!r?.error) applyFlag(r?.data === true); },
+      () => { /* keep last confirmed flag */ },
     );
 
     const load = async () => {

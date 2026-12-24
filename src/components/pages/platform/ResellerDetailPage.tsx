@@ -312,9 +312,11 @@ export default function ResellerDetailPage() {
 
   const update = async (patch: any) => {
     setSaving(true)
-    const { error } = await supabase.from('tenants').update(patch).eq('id', id)
+    const { data, error } = await supabase.from('tenants').update(patch).eq('id', id).select('id')
     setSaving(false)
     if (error) { toast({ title: 'Khalad', description: error.message, variant: 'destructive' }); return false }
+    // RLS can silently match 0 rows with no error: never claim saved then.
+    if (!data?.length) { toast({ title: 'Khalad', description: 'Isbeddelku ma keydsamin (0 rows). Fadlan mar kale isku day.', variant: 'destructive' }); load(); return false }
     toast({ title: 'La cusboonaysiiyay' })
     load()
     return true
