@@ -27,12 +27,15 @@ const IFTIN_BANNER: Banner = {
 };
 // Every reseller gets the Iftin logo as one of their banners, injected here
 // rather than stored per tenant, so new and existing resellers both see it.
-const withIftinBanner = (items: Banner[], showIftin = true): Banner[] =>
-  !showIftin
+// Super Admin per-tenant toggle (tenants.show_iftin_banner, default ON).
+// showIftin is null until the RPC answer is known: the Iftin banner must
+// NEVER render before that, otherwise a tenant with the toggle OFF sees it
+// flash on screen and then disappear. Only a confirmed `true` adds it;
+// unknown / OFF / RPC error all keep it hidden.
+const withIftinBanner = (items: Banner[], showIftin: boolean | null = null): Banner[] =>
+  showIftin !== true
     ? items.filter((b) => b.id !== IFTIN_LOGO_BANNER_ID)
     : items.some((b) => b.id === IFTIN_LOGO_BANNER_ID) ? items : [...items, IFTIN_BANNER];
-// Super Admin per-tenant toggle (tenants.show_iftin_banner, default ON).
-// RPC missing / error (migration not applied yet) => banner stays ON.
 
 const BANNER_RESOURCE = 'offline_banners';
 const BANNER_AT_RESOURCE = 'offline_banners_at';
@@ -67,7 +70,7 @@ const RotatingBanner = () => {
     : null;
   const workspaceId = tenant?.id ?? null;
 
-  const [showIftin, setShowIftin] = useState(true);
+  const [showIftin, setShowIftin] = useState<boolean | null>(null);
   const [banners, setBanners] = useState<Banner[]>(() => withIftinBanner(readBannerCache(workspaceId)));
   const [currentBanner, setCurrentBanner] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -85,20 +88,24 @@ const RotatingBanner = () => {
     if (!workspaceId) return;
 
     const cached = readBannerCache(workspaceId);
-    setBanners(withIftinBanner(cached, showIftin));
+    setBanners(withIftinBanner(cached, null)); // Iftin banner only after RPC confirms ON
     setIsLoading(false);
 
     let cancelled = false;
     const load = async () => {
       try {
-        const { data, error } = await (supabase as any).rpc('get_tenant_banners');
+        // Fetch the toggle together with the banners and only render the
+        // Iftin banner once the toggle is confirmed ON (no OFF flash).
+        const [{ data, error }, flagResult] = await Promise.all([
+          (supabase as any).rpc('get_tenant_banners'),
+          (supabase as any).rpc('iftin_banner_is_enabled').then(
+            (r: any) => r,
+            () => ({ data: null, error: true }),
+          ),
+        ]);
         if (error || cancelled || activeWorkspaceId() !== workspaceId) return;
         const fresh = Array.isArray(data) ? (data as Banner[]) : [];
-        let show = true;
-        try {
-          const { data: flag, error: flagError } = await (supabase as any).rpc('iftin_banner_is_enabled');
-          if (!flagError && typeof flag === 'boolean') show = flag;
-        } catch { /* migration pending: default ON */ }
+        const show = !flagResult?.error && flagResult?.data === true;
         if (cancelled) return;
         setShowIftin(show);
         setBanners(withIftinBanner(fresh, show));

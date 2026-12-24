@@ -1089,7 +1089,10 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
         // Every reseller gets the Iftin Digital Solutions logo as one banner,
         // injected here rather than stored per tenant. Tapping it opens
         // https://iftindigital.com/ (see NativeBannerImage).
-        if (catalog.optBoolean("showIftinBanner", true)) tenantBanners + JSONObject()
+        // Default is false (not true): until this session's RPC confirms the
+        // Super Admin toggle is ON, the banner must not render at all, so a
+        // tenant with it OFF never sees it flash from the cached catalog.
+        if (catalog.optBoolean("showIftinBanner", false)) tenantBanners + JSONObject()
             .put("id", "iftin-digital-logo-banner")
             .put("banner_image", "iftin-logo-banner")
             .put("media_type", "image")

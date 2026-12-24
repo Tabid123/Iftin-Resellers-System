@@ -300,6 +300,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Never trust a cached Iftin-banner flag: it may predate the Super
+        // Admin switching it OFF. Hidden until this session's RPC confirms ON.
+        saved.put("showIftinBanner", false)
         if (!saved.has("banners")) packaged?.optJSONArray("banners")?.let { saved.put("banners", it) }
         if (!saved.has("featuredPackages")) {
             packaged?.optJSONArray("featuredPackages")?.let { saved.put("featuredPackages", it) }
@@ -382,9 +385,11 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
-        // Iftin logo banner: Super Admin per-tenant toggle, default ON.
-        // RPC missing (migration pending) keeps the previous/default value.
-        if (!updated.has("showIftinBanner")) updated.put("showIftinBanner", true)
+        // Iftin logo banner: Super Admin per-tenant toggle, default ON in DB.
+        // Start from false every refresh and only turn true on a confirmed
+        // RPC `true`: a cached/previous true must never flash the banner for
+        // a tenant whose toggle was switched OFF.
+        updated.put("showIftinBanner", false)
         safely {
             updated.put("showIftinBanner", rpcText(apiSettings, tenant, "iftin_banner_is_enabled", JSONObject()).trim() == "true")
         }
