@@ -84,32 +84,56 @@ const RotatingBanner = () => {
 
   useEffect(() => onStorefront('banners-changed', () => setReloadKey((n) => n + 1)), []);
 
+  // Known toggle for this mount: reloads (visibility/online) must not drop
+  // a confirmed-ON banner and re-add it seconds later (visible flicker),
+  // and a confirmed OFF must stay OFF. Only the first load is unknown.
+  const showIftinRef = useRef<boolean | null>(null);
+
   useEffect(() => {
     if (!workspaceId) return;
 
     const cached = readBannerCache(workspaceId);
-    setBanners(withIftinBanner(cached, null)); // Iftin banner only after RPC confirms ON
+    setBanners(withIftinBanner(cached, showIftinRef.current));
     setIsLoading(false);
 
     let cancelled = false;
+    const applyFlag = (show: boolean) => {
+      if (cancelled || activeWorkspaceId() !== workspaceId) return;
+      const firstConfirm = showIftinRef.current === null;
+      showIftinRef.current = show;
+      setShowIftin(show);
+      setBanners((prev) => {
+        const next = withIftinBanner(prev, show);
+        // ON must appear straight away, not after rotating through every
+        // tenant banner first: jump to the Iftin banner on first confirm.
+        if (show && firstConfirm) {
+          const idx = next.findIndex((b) => b.id === IFTIN_LOGO_BANNER_ID);
+          if (idx >= 0) setCurrentBanner(idx);
+        }
+        setCurrentBanner((prev) => Math.min(prev, Math.max(0, next.length - 1)));
+        return next;
+      });
+      if (!show) {
+        // Never keep the Iftin image as the placeholder behind another
+        // banner: that is a flash of a banner the tenant switched OFF.
+        setLastGoodImage((prev) => (prev === IFTIN_LOGO_BANNER_IMAGE ? null : prev));
+      }
+    };
+
+    // Toggle RPC on its own, NOT Promise.all with the banners RPC: waiting
+    // for both made an ON banner appear late. This one small RPC decides
+    // visibility as soon as it returns; unknown/OFF/error stay hidden.
+    void (supabase as any).rpc('iftin_banner_is_enabled').then(
+      (r: any) => applyFlag(!r?.error && r?.data === true),
+      () => applyFlag(false),
+    );
+
     const load = async () => {
       try {
-        // Fetch the toggle together with the banners and only render the
-        // Iftin banner once the toggle is confirmed ON (no OFF flash).
-        const [{ data, error }, flagResult] = await Promise.all([
-          (supabase as any).rpc('get_tenant_banners'),
-          (supabase as any).rpc('iftin_banner_is_enabled').then(
-            (r: any) => r,
-            () => ({ data: null, error: true }),
-          ),
-        ]);
+        const { data, error } = await (supabase as any).rpc('get_tenant_banners');
         if (error || cancelled || activeWorkspaceId() !== workspaceId) return;
         const fresh = Array.isArray(data) ? (data as Banner[]) : [];
-        const show = !flagResult?.error && flagResult?.data === true;
-        if (cancelled) return;
-        setShowIftin(show);
-        setBanners(withIftinBanner(fresh, show));
-        setCurrentBanner((prev) => Math.min(prev, fresh.length));
+        setBanners(withIftinBanner(fresh, showIftinRef.current));
         workspaceStorage.setJson(BANNER_RESOURCE, fresh, workspaceId);
         workspaceStorage.set(BANNER_AT_RESOURCE, String(Date.now()), workspaceId);
       } finally {
@@ -217,6 +241,11 @@ const RotatingBanner = () => {
     : null;
 
   const isIftinBanner = item.id === IFTIN_LOGO_BANNER_ID;
+  // Placeholder image behind a loading banner. The Iftin image may only
+  // ever be that placeholder while the toggle is confirmed ON.
+  const placeholderImage = !bannerReady && lastGoodImage && !lastGoodImage.startsWith('blob:')
+    && (lastGoodImage !== IFTIN_LOGO_BANNER_IMAGE || showIftin === true)
+    ? lastGoodImage : null;
   return (
     <div className="w-full space-y-2">
       <div
@@ -244,9 +273,9 @@ const RotatingBanner = () => {
             {!displayedBannerImage && (
               <div className="absolute inset-0 bg-muted" aria-hidden="true" />
             )}
-            {!bannerReady && lastGoodImage && !lastGoodImage.startsWith('blob:') && (
+            {placeholderImage && (
               <img
-                src={lastGoodImage}
+                src={placeholderImage}
                 alt=""
                 aria-hidden="true"
                 className="absolute inset-0 h-full w-full object-cover"
