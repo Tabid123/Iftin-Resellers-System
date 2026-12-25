@@ -1025,7 +1025,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     }
                 } else if (tenant.optString("logo_url").isNotBlank()) {
                     // Prototype centre is the tenant logo only (56px).
-                    StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp),
+                    StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp).clip(RoundedCornerShape(16.dp)),
                         fallback = "tenant-login-logo.png", placeholderText = name, stripBackground = true)
                 } else {
                     Text(name, color = P.ink, fontSize = 17.sp, maxLines = 1,
@@ -1105,7 +1105,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (!showPackages) {
-                    item { StorefrontBanners(catalog, primary) }
+                    item { Box(Modifier.padding(top = if (provider == null) 0.dp else 14.dp)) { StorefrontBanners(catalog, primary) } }
                     item {
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (provider == null) tr("Dooro shirkadda") else providerName,
@@ -1293,7 +1293,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                 val active = tab == index
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(19.dp))
-                        .background(if (active) Color(0xFF007B49) else Color.Transparent)
+                        .background(if (active) primary else Color.Transparent)
                         .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
                         .height(62.dp).padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1301,10 +1301,10 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(if (active) item.selectedIcon else item.icon, contentDescription = null,
-                            tint = if (active) Color.White else P.ink, modifier = Modifier.size(22.dp))
+                            tint = if (active) tenantBarContentColor(primary) else P.ink, modifier = Modifier.size(22.dp))
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(item.label, color = if (active) Color.White else P.ink,
+                    Text(item.label, color = if (active) tenantBarContentColor(primary) else P.ink,
                         fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                 }
             }
@@ -1951,7 +1951,7 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(19.dp))
+        val modifier = Modifier.fillMaxWidth().height(150.dp).shadow(18.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).border(1.dp, P.border, RoundedCornerShape(22.dp))
         val path = banner.optString("banner_image")
         if (video) key(path) {
             val view = remember(path) { android.widget.VideoView(context) }
@@ -2165,8 +2165,11 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
     // Match the tenant storefront RotatingBanner: fixed 2.5:1, max height 320dp, object-cover.
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val bannerHeight = (maxWidth / 2.5f).coerceAtMost(320.dp)
-        Box(Modifier.fillMaxWidth().height(bannerHeight).clip(RoundedCornerShape(19.dp))
-            .background(primary.copy(alpha = .06f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(bannerHeight)
+            .shadow(18.dp, RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .border(1.dp, P.border, RoundedCornerShape(22.dp))
+            .background(P.card), contentAlignment = Alignment.Center) {
             if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
         }

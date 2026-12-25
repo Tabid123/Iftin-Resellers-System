@@ -78,29 +78,39 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         AppUi.load(this)
-        val splash = if (AppUi.dark) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
+        // Original splash: tenant primary background, logo only.
+        val splash = runCatching { getColor(R.color.tenant_splash_background) }.getOrDefault(android.graphics.Color.WHITE)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(splash))
         window.statusBarColor = splash
         window.navigationBarColor = splash
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !AppUi.dark
-            isAppearanceLightNavigationBars = !AppUi.dark
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = P.header) {
                     var catalog by remember { mutableStateOf<JSONObject?>(null) }
-                    var splashDone by rememberSaveable { mutableStateOf(false) }
-                    LaunchedEffect(Unit) { delay(3200); splashDone = true } // fallback: splash always ends
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
                     LaunchedEffect(Unit) {
-                        catalog = withContext(Dispatchers.IO) { readCatalog()?.also { warmStorefrontBanner(this@MainActivity, it) } }
+                        // Splash exits as soon as catalog is ready; retry as fallback.
+                        while (catalog == null) {
+                            catalog = withContext(Dispatchers.IO) { readCatalog()?.also { warmStorefrontBanner(this@MainActivity, it) } }
+                            if (catalog == null) delay(1500)
+                        }
                     }
 
-                    if (catalog == null) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null, Modifier.then(Modifier.size(220.dp)))
+                    if (catalog == null) Box(
+                        Modifier.fillMaxSize()
+                            .background(androidx.compose.ui.res.colorResource(R.color.tenant_splash_background)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.foundation.Image(
+                            androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null,
+                            Modifier.size(220.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        )
                     }
                     val catalogReady = catalog != null
                     var catalogRevision by remember { mutableIntStateOf(0) }
@@ -170,12 +180,12 @@ class MainActivity : ComponentActivity() {
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
                         val darkBars = AppUi.dark
                         SideEffect {
-                            val bar = if (!splashDone) barColor.toArgb() else if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
+                            val bar = if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
                             window.statusBarColor = bar
                             window.navigationBarColor = bar
                             WindowCompat.getInsetsController(window, window.decorView).apply {
-                                isAppearanceLightStatusBars = splashDone && !darkBars
-                                isAppearanceLightNavigationBars = splashDone && !darkBars
+                                isAppearanceLightStatusBars = !darkBars
+                                isAppearanceLightNavigationBars = !darkBars
                             }
                         }
                         val tenantId = tenant.getString("id")
@@ -279,7 +289,6 @@ class MainActivity : ComponentActivity() {
                         }
                             }
                         }
-                        if (!splashDone) CircularRevealSplash(tenant, barColor)
                     }
                 }
             }
@@ -582,48 +591,4 @@ internal fun nativeReceiverRoutes(catalog: JSONObject): Map<String, String> {
     val selected = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes")
     val allowed = selected?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.toSet() }
     return if (allowed == null) routes else routes.filterKeys { it in allowed }
-}
-
-// Splash option 3 (preview__7.html): Circular Reveal.
-// Tenant-primary circle expands from centre (0 -> 13% in 520ms after 100ms,
-// then to full in 780ms, ease-in-out), logo pops scale .3 -> 1 + fade over
-// 850ms from 420ms, hold, then at 2250ms the home/login circle-reveals over
-// 780ms (splash clipped to a shrinking circle). Total ~3030ms.
-@Composable
-private fun CircularRevealSplash(tenant: JSONObject, primary: Color) {
-    val circle = remember { Animatable(1.25f) }
-    val logoScale = remember { Animatable(0.85f) }
-    val logoAlpha = remember { Animatable(1f) }
-    val reveal = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
-        launch { logoScale.animateTo(1f, tween(850)) }
-        
-        delay(2250); reveal.animateTo(0f, tween(780))
-    }
-    val clipShape = remember(reveal.value) {
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val r = maxOf(size.width, size.height) * 0.75f * reveal.value
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    addOval(androidx.compose.ui.geometry.Rect(size.width / 2 - r, size.height / 2 - r, size.width / 2 + r, size.height / 2 + r))
-                }
-                return Outline.Generic(path)
-            }
-        }
-    }
-    Box(Modifier.fillMaxSize().clip(clipShape).background(P.header), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(primary, radius = maxOf(size.width, size.height) * 0.75f * circle.value,
-                center = Offset(size.width / 2, size.height / 2))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.alpha(logoAlpha.value).scale(logoScale.value)) {
-            StorefrontImage(tenant.optString("logo_url"), Modifier.size(150.dp),
-                fallback = "tenant-login-logo.png", placeholderText = tenant.optString("name"),
-                decodeWidthDp = 220, stripBackground = true)
-            Spacer(Modifier.height(14.dp))
-            androidx.compose.material3.Text(tenant.optString("name").uppercase(), color = Color.White,
-                fontSize = 26.sp, fontWeight = FontWeight.Black)
-        }
-    }
 }
