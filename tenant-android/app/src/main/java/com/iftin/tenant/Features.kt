@@ -529,7 +529,10 @@ internal fun ShopScreen(tenant: JSONObject, primary: Color, onClose: () -> Unit,
                                         fontWeight = FontWeight.ExtraBold, color = P.ink)
                                     Spacer(Modifier.width(14.dp))
                                     Button({
-                                        repeat(quantity) { change(p, 1) }
+                                        val id = p.optString("id")
+                                        val n = ((cart[id] ?: 0) + quantity)
+                                            .coerceIn(0, minOf(99, p.optInt("stock", 0)))
+                                        saveCart(if (n == 0) cart - id else cart + (id to n))
                                         view = "cart"
                                     }, Modifier.weight(1f).height(52.dp), enabled = available > 0,
                                         shape = RoundedCornerShape(12.dp),
