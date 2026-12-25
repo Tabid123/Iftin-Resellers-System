@@ -202,7 +202,7 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
                 "failed" -> 2
                 else -> 1
             }
-            val visibleOrders = orders.filter { order ->
+            val visibleOrders = remember(orders, orderQuery, statusFilter, providers, statuses) { orders.filter { order ->
                 val providerName = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
                     ?.optString("provider_name").orEmpty()
                 val term = orderQuery.lowercase(Locale.ROOT).replace(" ", "").replace("+", "").replace("-", "")
@@ -212,7 +212,7 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
                     order.optString("payment_provider")
                 ).any { it.lowercase(Locale.ROOT).replace(" ", "").replace("+", "").replace("-", "").contains(term) }
                 matchesQuery && (statusFilter < 0 || orderStatusGroup(order) == statusFilter)
-            }
+            } }
             if (onBrowse != null && (orders.isNotEmpty() || !ordersLoaded)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Dalabyada"), Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = P.ink)
@@ -908,7 +908,7 @@ private fun TenantPrivacyPolicy(brand: String, supportPhone: String, primary: Co
                     }
                 }
             }
-            items(tenantPrivacySections.size) { index ->
+            items(count = tenantPrivacySections.size, key = { it }) { index ->
                 val (title, description) = tenantPrivacySections[index]
                 Surface(shape = RoundedCornerShape(12.dp), color = P.card, border = BorderStroke(1.dp, P.border)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

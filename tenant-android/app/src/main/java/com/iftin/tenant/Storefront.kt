@@ -808,7 +808,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
         seenNotifications = seenNotifications + keys
         notificationPrefs.edit().putString("$tenantId:seen", seenNotifications.joinToString(",")).apply()
     }
-    val unreadNotifications = notificationRows?.count { notificationKey(it) !in seenNotifications } ?: 0
+    val unreadNotifications = remember(notificationRows, seenNotifications) { notificationRows?.count { notificationKey(it) !in seenNotifications } ?: 0 }
     val settingsPrefs = remember(tenantId) { context.getSharedPreferences("xirmo-settings", android.content.Context.MODE_PRIVATE) }
     var bigText by remember(tenantId) { mutableStateOf(settingsPrefs.getBoolean("$tenantId:big_text", false)) }
     var purchaseId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -914,9 +914,11 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             offline = false
         }
     }
-    val allowedSenders = catalog.optJSONArray("paymentProviders").rows()
-        .filterNot { it.optBoolean("is_waafipay") }
-        .flatMap { paymentSenderPrefixes(it) }.distinct()
+    val allowedSenders = remember(catalog) {
+        catalog.optJSONArray("paymentProviders").rows()
+            .filterNot { it.optBoolean("is_waafipay") }
+            .flatMap { paymentSenderPrefixes(it) }.distinct()
+    }
     val destinations = remember(catalog, receiverRoutes) {
         receiverRoutes.entries.mapNotNull { (prefix, network) ->
             val id = providers.firstOrNull { it.optString("provider_name").trim().equals(network,true) }
@@ -981,7 +983,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     }
     Column(Modifier.fillMaxSize().background(when { grid -> P.bg; tab != 0 -> P.bg; else -> P.header })) {
         // Xirmo header (prototype: 70px white, 44px buttons, 22px icons).
-        // Tab screens keep profile/logo/support/bell; only provider,
+        // Tab screens keep profile/logo/voice/bell; support is the FAB below. only provider,
         // category, package and payment sub-screens show a back arrow.
         val subScreen = purchase != null || (tab == 0 && provider != null)
         Row(
@@ -1002,7 +1004,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     Icon(Icons.Outlined.Person, tr("Akoonkayga"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
             }
-            Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 51.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 25.dp), contentAlignment = Alignment.Center) {
                 if (subScreen) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
@@ -1033,10 +1035,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 }
             }
             if (purchase != null) {
-                IconButton(onClick = { supportSheet = true },
-                    modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.Info, tr("Faahfaahin"), tint = P.accent, modifier = Modifier.size(22.dp))
-                }
+                Spacer(Modifier.size(44.dp))
             } else if (subScreen) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     StorefrontImage(provider?.optString("provider_logo").orEmpty(), Modifier.size(44.dp),
@@ -1051,11 +1050,6 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 }, modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
                     Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
                         if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = P.accent, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(7.dp))
-                IconButton(onClick = { supportSheet = true },
-                    modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.HeadsetMic, tr("Taageero"), tint = P.accent, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(7.dp))
                 Box {
@@ -1095,7 +1089,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             } else LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = when { purchase != null -> PaddingValues(0.dp); grid -> PaddingValues(top = 18.dp, bottom = 24.dp); home -> PaddingValues(start=17.dp,end=17.dp,top=14.dp,bottom=24.dp); else -> PaddingValues(start=17.dp,end=17.dp,top=0.dp,bottom=24.dp) },
+                contentPadding = when { purchase != null -> PaddingValues(bottom = 92.dp); grid -> PaddingValues(top = 18.dp, bottom = 92.dp); home -> PaddingValues(start=17.dp,end=17.dp,top=14.dp,bottom=92.dp); else -> PaddingValues(start=17.dp,end=17.dp,top=0.dp,bottom=92.dp) },
                 verticalArrangement = Arrangement.spacedBy(if (grid) 12.dp else if (tab == 0 && provider == null) 0.dp else 12.dp)
             ) {
                 if (purchase != null) {
@@ -1105,7 +1099,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 } else if (tab == 1) {
                     item { CustomerOrders(tenant.getString("id"), primary = primary, providers = providers, usesShillings = usesShillings, onBrowse = { selectTab(0) }) }
                 } else if (!showPackages) {
-                    item { Box(Modifier.padding(top = if (provider == null) 0.dp else 14.dp)) { StorefrontBanners(catalog, primary) } }
+                    item { Box(Modifier.padding(top = if (provider == null) 0.dp else 14.dp)) { StorefrontBanners(catalog, primary, online) } }
                     item {
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (provider == null) tr("Dooro shirkadda") else providerName,
@@ -1119,7 +1113,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     }
                     val labels = if (provider == null) providers else categories
                     val count = labels.size + if (provider == null && !offline && offlineEnabled) 1 else 0
-                    items((count + 2) / 3) { row ->
+                    items(count = (count + 2) / 3, key = { row -> labels.getOrNull(row * 3)?.optString("id")?.takeIf { it.isNotBlank() } ?: "row$row" }) { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             repeat(3) { column ->
                                 val index = row * 3 + column
@@ -1223,7 +1217,18 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     }
                 }
             }
-        } 
+        }
+            // Support FAB: circular, bottom-right of the content area,
+            // fully above the bottom nav (nav is a sibling below this Box).
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
+                    .size(58.dp).shadow(6.dp, CircleShape).clip(CircleShape)
+                    .background(primary).clickable { supportSheet = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.HeadsetMic, tr("Taageero"),
+                    tint = tenantBarContentColor(primary), modifier = Modifier.size(27.dp))
+            }
         }
         if (offline && tab == 0 && provider != null && category == null && purchase == null) {
             val editShape = RoundedCornerShape(12.dp)
@@ -1263,8 +1268,9 @@ private val StorefrontTabs get() = listOf(
     StorefrontTab(tr("Dejinta"), Icons.Outlined.Tune, Icons.Outlined.Tune)
 )
 
+private val zeroUnitRegex = Regex("""(?i)0\s*(sms|mins?|minutes?)""")
 private fun packageLabel(value: String): String =
-    value.trim().takeUnless { it.equals("null", true) || it.matches(Regex("""(?i)0\s*(sms|mins?|minutes?)""")) }.orEmpty()
+    value.trim().takeUnless { it.equals("null", true) || it.matches(zeroUnitRegex) }.orEmpty()
 
 private fun tenantBarContentColor(primary: Color): Color =
     if (primary.luminance() > .76f) P.ink else Color.White
@@ -1289,7 +1295,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                 .selectableGroup().padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            StorefrontTabs.forEachIndexed { index, item ->
+            remember(AppUi.lang) { StorefrontTabs }.forEachIndexed { index, item ->
                 val active = tab == index
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(19.dp))
@@ -1928,10 +1934,8 @@ private fun PackageCard(pack: JSONObject, brand: Color, usesShillings: Boolean =
 }
 
 @Composable
-private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
+private fun StorefrontBanners(catalog: JSONObject, primary: Color, online: Boolean) {
     val context = LocalContext.current
-    var online by remember { mutableStateOf(connectedNow(context)) }
-    LaunchedEffect(Unit) { while (true) { val n = connectedNow(context); if (n != online) online = n; delay(15000) } }
     val banners = remember(catalog, online) {
         catalog.optJSONArray("banners").rows().filter { banner ->
             val path = banner.optString("banner_image")
@@ -1951,7 +1955,7 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val modifier = Modifier.fillMaxWidth().height(150.dp).shadow(18.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).border(1.dp, P.border, RoundedCornerShape(22.dp))
+        val modifier = Modifier.fillMaxWidth().height(150.dp).shadow(10.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).border(1.dp, P.border, RoundedCornerShape(22.dp))
         val path = banner.optString("banner_image")
         if (video) key(path) {
             val view = remember(path) { android.widget.VideoView(context) }
@@ -1980,6 +1984,10 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color) {
 // edges: only background connected to the border is cleared, so white
 // details inside the logo survive. Already-transparent logos pass through
 // (only trimmed). Result is cached by StorefrontImage's cache key.
+private val strippedLogoCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+internal fun stripLogoBackgroundCached(key: String, source: ImageBitmap): ImageBitmap =
+    strippedLogoCache.getOrPut(key) { stripLogoBackground(source) }
+
 internal fun stripLogoBackground(source: ImageBitmap): ImageBitmap = runCatching {
     val w = source.width; val h = source.height
     if (w < 4 || h < 4) return@runCatching source
@@ -2058,7 +2066,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // no placeholder-icon flash before the real logo appears.
     val bundledFirst = remember(cacheKey) {
         cached() ?: fallback?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
-            ?.let { if (stripBackground) stripLogoBackground(it) else it }
+            ?.let { if (stripBackground) stripLogoBackgroundCached("$fallback:$limit", it) else it }
     }
     val bitmap by produceState<ImageBitmap?>(bundledFirst ?: lastBitmap, cacheKey, networkAvailable) {
         if (value == null) value = lastBitmap
@@ -2068,7 +2076,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
             attempt++
             val loaded = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
-            local?.let { decodeAsset(context.assets, it, limit) }
+            val decoded = local?.let { decodeAsset(context.assets, it, limit) }
                 ?: bundledPath?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
                 ?: path.takeIf { it.startsWith("/storage/") }?.removePrefix("/storage/")?.let { decodeAsset(context.assets, it, limit) }
                 ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }?.let { decodeRemoteImage(context, "https://iftinagents.com" + it, limit) }
@@ -2081,7 +2089,8 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                     }.getOrNull()
                 } else null)
                 ?: fallback?.let { decodeAsset(context.assets, it, limit) }
-            }.let { decoded -> if (stripBackground && decoded != null) stripLogoBackground(decoded) else decoded }.also { decoded ->
+            if (stripBackground && decoded != null) stripLogoBackgroundCached(cacheKey, decoded) else decoded
+            }.also { decoded ->
                 if (decoded != null) lastBitmap = decoded
                 if (decoded != null) {
                     storefrontImages.put(cacheKey, decoded)
@@ -2184,7 +2193,7 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val bannerHeight = (maxWidth / 2.5f).coerceAtMost(320.dp)
         Box(Modifier.fillMaxWidth().height(bannerHeight)
-            .shadow(18.dp, RoundedCornerShape(22.dp))
+            .shadow(10.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .border(1.dp, P.border, RoundedCornerShape(22.dp))
             .background(P.card), contentAlignment = Alignment.Center) {
@@ -2225,8 +2234,12 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
     }
     if (!file.exists()) return@runCatching null
     file.setLastModified(System.currentTimeMillis())
-    var size = folder.listFiles()?.sumOf { it.length() } ?: 0L
-    folder.listFiles()?.sortedBy { it.lastModified() }?.forEach {
+    // Prune scan (listFiles+sort) only when a download just happened is
+    // handled by size check below being cheap on small folders; skip the
+    // sort entirely when total is under the cap.
+    val filesNow = folder.listFiles()
+    var size = filesNow?.sumOf { it.length() } ?: 0L
+    if (size > 32L * 1024 * 1024) filesNow?.sortedBy { it.lastModified() }?.forEach {
         if (size > 32L * 1024 * 1024 && it != file && !it.name.endsWith(".tmp")) {
             val bytes = it.length()
             if (it.delete()) size -= bytes
@@ -2351,7 +2364,7 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
     val scale = if (bigText) 1.18f else 1f
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val unread = rows?.count { keyOf(it) !in seen } ?: 0
+    val unread = remember(rows, seen) { rows?.count { keyOf(it) !in seen } ?: 0 }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -2532,7 +2545,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
     // preferences only and do not yet gate push delivery.
     val prefs = remember(tenantId) { context.getSharedPreferences("xirmo-settings", android.content.Context.MODE_PRIVATE) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "title") { Text(tr("Dejinta"), fontSize = (24 * scale).sp, fontWeight = FontWeight.Bold, color = P.ink) }
         // Identity: what the demo Dejinta was missing from Profile.
@@ -2757,10 +2770,12 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
 }
+private val prefixCodeRegex = Regex("""[0-9]{2}(?:[\s,]+[0-9]{2})*""")
+private val prefixSplitRegex = Regex("""[\s,]+""")
 internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
     val raw = payment.optString("prefix_code").trim()
-    if (Regex("""[0-9]{2}(?:[\s,]+[0-9]{2})*""").matches(raw)) {
-        return raw.split(Regex("""[\s,]+""")).distinct()
+    if (prefixCodeRegex.matches(raw)) {
+        return raw.split(prefixSplitRegex).distinct()
     }
     val name = payment.optString("provider_name").lowercase(Locale.ROOT)
     return when {
