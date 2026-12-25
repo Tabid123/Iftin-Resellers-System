@@ -2054,7 +2054,13 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // changes (bundled path -> remote URL) and retries: the logo must never
     // flicker back to the placeholder icon once it has appeared.
     var lastBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    val bitmap by produceState<ImageBitmap?>(cached() ?: lastBitmap, cacheKey, networkAvailable) {
+    // Bundled tenant logo decoded synchronously for the very first frame:
+    // no placeholder-icon flash before the real logo appears.
+    val bundledFirst = remember(cacheKey) {
+        cached() ?: fallback?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
+            ?.let { if (stripBackground) stripLogoBackground(it) else it }
+    }
+    val bitmap by produceState<ImageBitmap?>(bundledFirst ?: lastBitmap, cacheKey, networkAvailable) {
         if (value == null) value = lastBitmap
         var attempt = 0
         while (value == null && attempt < 3) {
@@ -2093,7 +2099,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
         else if (!placeholderText.isNullOrBlank()) Text(placeholderText.trim().take(1).uppercase(Locale.ROOT),
             color = P.accent, fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
-        else if (emptyIcon != null || fallback != null || path.isNotBlank()) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
+        // Tenant logos (fallback asset): blank same-size box while loading,
+        // never a phone placeholder icon.
+        else if (fallback == null && (emptyIcon != null || path.isNotBlank())) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
