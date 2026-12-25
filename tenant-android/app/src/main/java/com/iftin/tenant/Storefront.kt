@@ -2353,12 +2353,13 @@ private fun providerColor(name: String, border: Boolean = false): Color = when (
     else -> Color(0xFF450066)
 }
 
-private val themeColorCache = mutableMapOf<String, Color>()
+private val themeColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
 private val whitespaceRegex = Regex("\\s+")
 internal fun themeColor(value: String, fallback: Color): Color {
-    themeColorCache[value]?.let { return it }
+    val key = value + "|" + fallback.value
+    themeColorCache[key]?.let { return it }
     val parsed = parseThemeColor(value, fallback)
-    if (themeColorCache.size < 64) themeColorCache[value] = parsed
+    if (themeColorCache.size < 64) themeColorCache[key] = parsed
     return parsed
 }
 private fun parseThemeColor(value: String, fallback: Color): Color {
