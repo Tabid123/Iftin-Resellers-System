@@ -677,7 +677,7 @@ internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider
 private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject, catalogRevision: Int = 0) {
     val tenant = catalog.getJSONObject("tenant")
 
-    val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
+    val primary = remember(catalog) { themeColor(tenant.optString("primary_color"), Color(0xFF344252)) }
     val headerContent = tenantBarContentColor(primary)
     val name = tenant.getString("name")
     val context = LocalContext.current
@@ -2353,10 +2353,18 @@ private fun providerColor(name: String, border: Boolean = false): Color = when (
     else -> Color(0xFF450066)
 }
 
+private val themeColorCache = mutableMapOf<String, Color>()
+private val whitespaceRegex = Regex("\\s+")
 internal fun themeColor(value: String, fallback: Color): Color {
+    themeColorCache[value]?.let { return it }
+    val parsed = parseThemeColor(value, fallback)
+    if (themeColorCache.size < 64) themeColorCache[value] = parsed
+    return parsed
+}
+private fun parseThemeColor(value: String, fallback: Color): Color {
     if (value.startsWith("#")) return runCatching { Color(android.graphics.Color.parseColor(value)) }.getOrDefault(fallback)
     val normalized = value.removePrefix("hsl(").removeSuffix(")").replace(",", " ").trim()
-    val parts = normalized.split(Regex("\\s+")).map { it.removeSuffix("%").toFloatOrNull() }
+    val parts = normalized.split(whitespaceRegex).map { it.removeSuffix("%").toFloatOrNull() }
     if (parts.size != 3) return fallback
     val hue = parts[0] ?: return fallback
     val saturation = parts[1] ?: return fallback
@@ -2806,8 +2814,8 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name.ifBlank { featured.optString("data_amount") }, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                 color = P.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val details = listOf(network, featured.optString("validity_days").ifBlank { featured.optString("data_amount") })
-                .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ")
+            val details = remember(featured) { listOf(network, featured.optString("validity_days").ifBlank { featured.optString("data_amount") })
+                .map { it.trim() }.filter { it.isNotEmpty() && it != "null" }.distinct().joinToString(" · ") }
             if (details.isNotBlank()) Text(details, fontSize = 12.sp, color = P.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -2889,9 +2897,9 @@ private fun TenantOffer(pack: JSONObject, primary: Color, providerName: String, 
                 modifier = Modifier.fillMaxWidth().basicMarquee(
                     iterations = Int.MAX_VALUE, initialDelayMillis = 1000,
                     velocity = 35.dp))
-            val faceSub = listOf(validity, pack.optString("data_amount"))
+            val faceSub = remember(pack, faceTitle) { listOf(validity, pack.optString("data_amount"))
                 .map { it.trim() }.filter { it.isNotEmpty() && it != "null" && it != faceTitle }
-                .distinct().joinToString(" · ")
+                .distinct().joinToString(" · ") }
             if (faceSub.isNotBlank()) Text(faceSub, color = ink.copy(alpha = .92f), fontSize = 12.sp, lineHeight = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
