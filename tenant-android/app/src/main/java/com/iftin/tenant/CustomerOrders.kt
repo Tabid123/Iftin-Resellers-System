@@ -726,7 +726,7 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
             } else {
                 val logoShape = RoundedCornerShape(30.dp)
                 Box(Modifier.size(if (showControls) 92.dp else 132.dp).shadow(3.dp, logoShape).clip(logoShape).background(Color.White)) {
-                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", stripBackground = true)
+                    StorefrontImage(logo, Modifier.fillMaxSize().padding(8.dp), fallback = "tenant-login-logo.png", decodeWidthDp = 160, stripBackground = true)
                 }
                 Spacer(Modifier.height(if (showControls) 10.dp else 16.dp))
                 Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = if (showControls) 30.sp else 36.sp,
@@ -962,7 +962,7 @@ private fun AyaanOfflineForm(
             OfflineStep("3", tr("Iibso"), false, blue)
         }
         Spacer(Modifier.height(24.dp))
-        StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", stripBackground = true)
+        StorefrontImage(logo, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)), fallback = "tenant-login-logo.png", decodeWidthDp = 160, stripBackground = true)
         Spacer(Modifier.height(16.dp))
         Text(tr("Iibso Internet adigoo Offline ah!"), Modifier.widthIn(max = 384.dp),
             style = androidx.compose.ui.text.TextStyle(brush = Brush.linearGradient(listOf(blue, accent)),

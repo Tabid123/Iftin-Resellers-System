@@ -2050,12 +2050,17 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     fun cached(): ImageBitmap? = (if (pinned) pinnedStorefrontImages[cacheKey] else null)
         ?: storefrontImages.get(cacheKey)
         ?: fallback?.let { storefrontImages.get("$it:$limit") }
-    val bitmap by produceState<ImageBitmap?>(cached(), cacheKey, networkAvailable) {
+    // Keep the last successfully loaded bitmap across recompositions, cache-key
+    // changes (bundled path -> remote URL) and retries: the logo must never
+    // flicker back to the placeholder icon once it has appeared.
+    var lastBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    val bitmap by produceState<ImageBitmap?>(cached() ?: lastBitmap, cacheKey, networkAvailable) {
+        if (value == null) value = lastBitmap
         var attempt = 0
         while (value == null && attempt < 3) {
             if (attempt > 0) delay(1200L * attempt)
             attempt++
-            value = withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             local?.let { decodeAsset(context.assets, it, limit) }
                 ?: bundledPath?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
@@ -2071,11 +2076,16 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                 } else null)
                 ?: fallback?.let { decodeAsset(context.assets, it, limit) }
             }.let { decoded -> if (stripBackground && decoded != null) stripLogoBackground(decoded) else decoded }.also { decoded ->
+                if (decoded != null) lastBitmap = decoded
                 if (decoded != null) {
                     storefrontImages.put(cacheKey, decoded)
+                    // Also under the fallback key cached() checks first, so a
+                    // recreated composition finds it immediately (no placeholder flash).
+                    fallback?.let { storefrontImages.put("$it:$limit", decoded) }
                     if (pinned) pinnedStorefrontImages[cacheKey] = decoded
                 }
             }
+            if (loaded != null) value = loaded
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
