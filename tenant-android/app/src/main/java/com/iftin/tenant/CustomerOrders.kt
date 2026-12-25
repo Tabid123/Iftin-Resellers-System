@@ -79,7 +79,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
     providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false, privacyUrl: String = "") {
     val context = LocalContext.current
-    val prefs = context.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE)
+    val prefs = remember(context) { context.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE) }
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
     var phone by remember(tenant) { mutableStateOf("") }
     var input by remember(tenant) { mutableStateOf("") }
@@ -123,6 +123,7 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
     var statuses by remember(tenant, registered) {
         mutableStateOf(statusesCache["$tenant:${registered.orEmpty()}"] ?: emptyMap())
     }
+    var ordersSignature by remember(tenant, registered) { mutableStateOf<String?>(null) }
     LaunchedEffect(registered, tenant) {
         val sender = registered ?: return@LaunchedEffect
         while (true) {
@@ -137,7 +138,13 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
             val merged = (remoteOrders + localOrders)
                 .distinctBy { it.optString("id") }
                 .sortedByDescending { it.optString("created_at") }
-            val ids = merged.filterNot { it.optBoolean("queued") }.mapNotNull { row ->
+            // Final statuses (delivered/failed) never change: don't re-ask
+            // the server for them every 15s poll.
+            val ids = merged.filterNot { row ->
+                row.optBoolean("queued") ||
+                    (statuses[row.optString("id")] ?: row.optString("delivery_status"))
+                        .lowercase(Locale.ROOT) in setOf("delivered", "failed")
+            }.mapNotNull { row ->
                 runCatching { UUID.fromString(row.optString("id")).toString() }.getOrNull()
             }.take(50)
             // Fetch statuses BEFORE publishing orders, then set both together
@@ -153,10 +160,19 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
                 row.optString("delivery_status").takeIf { it.isNotBlank() && it != "null" }
                     ?.let { row.optString("id") to it }
             }.toMap() + fresh
-            statuses = mergedStatuses
-            statusesCache["$tenant:$sender"] = mergedStatuses
-            orders = merged
-            ordersCache["$tenant:$sender"] = merged
+            // Publish only on real change: identical 15s polls used to
+            // recompose the whole orders list for nothing.
+            val signature = merged.joinToString("|") {
+                it.optString("id") + ":" + (mergedStatuses[it.optString("id")] ?: "") +
+                    ":" + it.optString("created_at")
+            }
+            if (signature != ordersSignature) {
+                ordersSignature = signature
+                statuses = mergedStatuses
+                statusesCache["$tenant:$sender"] = mergedStatuses
+                orders = merged
+                ordersCache["$tenant:$sender"] = merged
+            }
             ordersLoaded = true
             delay(15_000)
         }
@@ -202,10 +218,12 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
                 "failed" -> 2
                 else -> 1
             }
-            val visibleOrders = remember(orders, orderQuery, statusFilter, providers, statuses) { orders.filter { order ->
-                val providerName = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
-                    ?.optString("provider_name").orEmpty()
+            val providerById = remember(providers) { providers.associateBy { it.optString("id") } }
+            val visibleOrders = remember(orders, orderQuery, statusFilter, providerById, statuses) {
                 val term = orderQuery.lowercase(Locale.ROOT).replace(" ", "").replace("+", "").replace("-", "")
+                orders.filter { order ->
+                val providerName = providerById[order.optString("provider_id")]
+                    ?.optString("provider_name").orEmpty()
                 val matchesQuery = term.isBlank() || listOf(
                     order.optString("package_name"), providerName, order.optString("receiver_phone"),
                     order.optString("sender_phone"), order.optString("id"), order.optString("created_at"),
@@ -262,9 +280,8 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
             var lastOrderGroup = ""
             visibleOrders.forEach { order ->
                 val day = order.optString("created_at").take(10)
-                val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
-                val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                    .format(java.util.Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000))
+                val today = dayString(0)
+                val yesterday = dayString(-1)
                 val group = when (day) {
                     today -> tr("Maanta")
                     yesterday -> tr("Shalay")
@@ -275,7 +292,7 @@ private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo
                     Text(group, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = P.muted,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
                 }
-                val provider = providers.firstOrNull { it.optString("id") == order.optString("provider_id") }
+                val provider = providerById[order.optString("provider_id")]
                 NativeOrderCard(order, provider, orderStatusOf(order, statuses), primary, usesShillings)
             }
             if (onBrowse == null) TextButton(onClick = {
@@ -380,8 +397,16 @@ private fun OfflineNumbersInner(tenantData: JSONObject, providers: List<JSONObje
         onExit,::saveNumbers,senders,receivers,accent,busy,error,network(sender),network(receiver),providers)
 }
 
+@Volatile private var cachedApiSettings: JSONObject? = null
+private fun catalogApiSettings(context: Context): JSONObject =
+    cachedApiSettings ?: synchronized(CustomerOrdersLock) {
+        cachedApiSettings ?: context.assets.open("catalog-api.json").bufferedReader()
+            .use { JSONObject(it.readText()) }.also { cachedApiSettings = it }
+    }
+private object CustomerOrdersLock
+
 private fun fetchCustomerOrderHistory(context: Context, tenant: String, sender: String): List<JSONObject> {
-    val settings = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
+    val settings = catalogApiSettings(context)
     val endpoint = settings.getString("url").trimEnd('/')
     val connection = URL("$endpoint/rest/v1/rpc/get_customer_order_history").openConnection() as HttpURLConnection
     try {
@@ -407,7 +432,7 @@ private fun fetchCustomerOrderHistory(context: Context, tenant: String, sender: 
 }
 
 private fun fetchNativeOrderStatuses(context: Context, tenant: String, sender: String, ids: List<String>): Map<String, String> {
-    val settings = context.assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
+    val settings = catalogApiSettings(context)
     val endpoint = settings.getString("url").trimEnd('/')
     val connection = URL("$endpoint/rest/v1/rpc/get_native_order_status").openConnection() as HttpURLConnection
     try {

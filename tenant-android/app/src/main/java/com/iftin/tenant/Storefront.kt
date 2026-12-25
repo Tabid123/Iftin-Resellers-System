@@ -682,11 +682,20 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val name = tenant.getString("name")
     val context = LocalContext.current
     var online by remember { mutableStateOf(connectedNow(context)) }
-    LaunchedEffect(context) {
-        while (true) {
-            val nowOnline = connectedNow(context); if (nowOnline != online) online = nowOnline
-            delay(10000)
+    // Event-driven connectivity: no 10s polling wakeups on the main thread.
+    DisposableEffect(context) {
+        val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { online = connectedNow(context) }
+            override fun onLost(network: android.net.Network) { online = connectedNow(context) }
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                online = connectedNow(context)
+            }
         }
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        online = connectedNow(context)
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
     }
     val tenantId = tenant.getString("id")
     var contacts by remember(tenantId) { mutableStateOf(JSONObject()) }
@@ -749,14 +758,33 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             catalog.optJSONObject("rewardPackagePoints")?.optDouble(pack.optString("id"), 0.0) ?: 0.0
         else 0.0
     val providers = remember(catalog) { catalog.optJSONArray("providers").rows() }
-    fun visiblePackages(id: String): List<JSONObject> {
-        val activeCategories = catalog.optJSONArray("categories").rows()
+    // Parsed once per catalog: category rows + visible packages per provider
+    // were re-filtered (with BigDecimal price parses) on every recomposition,
+    // featured lookup and popular-package tap.
+    val allCategories = remember(catalog) { catalog.optJSONArray("categories").rows() }
+    val visibleByProvider = remember(catalog) { mutableMapOf<String, List<JSONObject>>() }
+    fun visiblePackages(id: String): List<JSONObject> = visibleByProvider.getOrPut(id) {
+        val activeCategories = allCategories
             .filter { it.optString("provider_id") == id }.map { it.optString("id") }.toSet()
-        return catalog.optJSONObject("packages")?.optJSONArray(id).rows().filter { pack ->
+        catalog.optJSONObject("packages")?.optJSONArray(id).rows().filter { pack ->
             val category = pack.optString("category_id")
             !pack.optBoolean("is_discovery_root") && (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0 &&
                 (category.isBlank() || category == "null" || category in activeCategories)
         }
+    }
+    // Bundled category artwork resolved once per catalog (was SHA-256 +
+    // bundledCategories scan per tile per recomposition).
+    val bundledCategoryPaths = remember(catalog) {
+        val bundled = catalog.optJSONArray("bundledCategories").rows()
+        allCategories.mapNotNull { category ->
+            val source = category.optString("category_image").trim()
+            if (source.isBlank() || source == "null") return@mapNotNull null
+            val key = bannerSourceKey(source)
+            val path = bundled.firstOrNull {
+                it.optString("id") == category.optString("id") && it.optString("native_source_key") == key
+            }?.optString("category_image")?.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }
+            path?.let { category.optString("id") to it }
+        }.toMap()
     }
     val featured = remember(catalog) {
         catalog.optJSONArray("featuredPackages").rows().mapNotNull { entry ->
@@ -817,8 +845,8 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val provider = providers.firstOrNull { it.optString("id") == providerId }
     val providerName = provider?.optString("provider_name").orEmpty()
     val brand = providerColor(providerName)
-    val categories = remember(catalog, providerId) {
-        catalog.optJSONArray("categories").rows().filter { it.optString("provider_id") == providerId }
+    val categories = remember(allCategories, providerId) {
+        allCategories.filter { it.optString("provider_id") == providerId }
     }
     val category = categories.firstOrNull { it.optString("id") == categoryId }
     val showPackages = category != null || (provider != null && categories.isEmpty())
@@ -1075,7 +1103,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
         Box(Modifier.weight(1f).fillMaxWidth()) {
         screenStates.SaveableStateProvider(screenKey) {
             val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-            val featuredIndex = packages.indexOfFirst { it.optString("id") == featuredId }
+            val featuredIndex = remember(packages, featuredId) { packages.indexOfFirst { it.optString("id") == featuredId } }
             LaunchedEffect(featuredId, featuredIndex, showPackages, purchase, tab) {
                 if (showPackages && featuredIndex >= 0 && purchase == null && tab == 0) {
                     listState.scrollToItem((if (grid) featuredIndex / 2 else featuredIndex) + 1)
@@ -1143,7 +1171,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
                                             Modifier.size(if (provider == null) 64.dp else 46.dp, if (provider == null) 48.dp else 46.dp),
                                             if (provider == null) providerLogo(label) else null,
-                                            bundledPath = if (provider != null) bundledCategoryPath(catalog, item) else null,
+                                            bundledPath = if (provider != null) bundledCategoryPaths[item.optString("id")] else null,
                                             networkAvailable = online,
                                             imageRevision = catalogRevision,
                                             emptyIcon = if (provider == null) Icons.Outlined.Smartphone else when (label.lowercase(Locale.ROOT)) {
@@ -1199,7 +1227,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                         }
                     }
                     if (grid) {
-                        packages.chunked(2).forEach { pair ->
+                        remember(packages) { packages.chunked(2) }.forEach { pair ->
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     pair.forEach { pack ->
@@ -1414,10 +1442,11 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
     val isHargeisa = usesHargeisaMarket(tenant)
     val sender = offlineNumber(context, tenantId, "sender")
     val receiver = offlineNumber(context, tenantId, "receiver")
-    val method = catalog.optJSONArray("paymentProviders").rows().firstOrNull {
+    val catalogProviders = remember(catalog) { catalog.optJSONArray("providers").rows() }
+    val method = remember(catalog) { catalog.optJSONArray("paymentProviders").rows() }.firstOrNull {
         !it.optBoolean("is_waafipay") && paymentSenderPrefixes(it).any { prefix -> sender.startsWith(prefix) }
     }
-    val network = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
+    val network = catalogProviders.firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
     val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
     val validReceiver = if (isAdsl) receiver.length == 7 && receiver.startsWith("1") else
         receiver.length == 9 && receiver.all { it in '0'..'9' } && nativeReceiverRoutes(catalog)[receiver.take(2)]?.equals(network,true) == true
@@ -1442,7 +1471,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                     Text(tr("XAQIIJIN IIBSI"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     PackageCard(pack, brand, usesShillings, checkoutSummary = true)
                     CheckoutNumber(tr("LAMBARKA LACAGTA DIRAAYO"), sender, brand, payment = method)
-                    CheckoutNumber(tr("LAMBARKA XIRMADA HELAAYO"), receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
+                    CheckoutNumber(tr("LAMBARKA XIRMADA HELAAYO"), receiver, brand, receiverProvider = catalogProviders.firstOrNull { it.optString("id") == providerId })
                     val amount = pack.optDouble("selling_price")
                     val displayPrice = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                         else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
@@ -1504,15 +1533,16 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     val isHargeisa = usesHargeisaMarket(tenant)
     val context = LocalContext.current
     val cachedPayments = catalog.optJSONArray("paymentProviders")
+    val catalogProviders = remember(catalog) { catalog.optJSONArray("providers").rows() }
     val offlineSender = if (offline) offlineNumber(context, tenant.getString("id"), "sender") else ""
-    val cachedOfflineMethods = remember(cachedPayments?.toString(), offline) {
+    val cachedOfflineMethods = remember(cachedPayments, offline) {
         if (offline) catalog.optJSONArray("paymentProviders").rows().filter { !it.optBoolean("is_waafipay") } else emptyList()
     }
-    var methods by remember(tenant, offline, cachedPayments?.toString()) { mutableStateOf(if (offline) cachedOfflineMethods else cachedPayments.rows()) }
+    var methods by remember(tenant, offline, cachedPayments) { mutableStateOf(if (offline) cachedOfflineMethods else cachedPayments.rows()) }
     var loading by remember(tenant, offline) { mutableStateOf(!offline && cachedPayments.rows().isEmpty()) }
     var failed by remember(tenant, offline) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tenant.getString("id"), offline, retry, cachedPayments?.toString()) {
+    LaunchedEffect(tenant.getString("id"), offline, retry, cachedPayments) {
         if (offline) {
             methods = cachedOfflineMethods
             loading = false
@@ -1544,7 +1574,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     }
     if (!offline) Column {
         // Xirmo bill header: carrier, big price, package details.
-        val billProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }
+        val billProvider = catalogProviders.firstOrNull { it.optString("id") == providerId }
         val billAmount = pack.optDouble("selling_price")
         val billPrice = if (usesShillings) String.format(Locale.US, "Sh%,.0f", billAmount)
             else String.format(Locale.US, if (billAmount > 0 && billAmount < .10) "$%.4f" else "$%.2f", billAmount).trimEnd('0').trimEnd('.')
@@ -1615,7 +1645,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     if (selected != null && (offline || dialogOpen)) {
         var sender by rememberSaveable(methodId) { mutableStateOf(if (offline) offlineSender else if (isHargeisa) paymentSenderPrefixes(selected).firstOrNull().orEmpty() else "") }
         val receiverRoutes = nativeReceiverRoutes(catalog)
-        val selectedNetwork = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
+        val selectedNetwork = catalogProviders.firstOrNull { it.optString("id") == providerId }?.optString("provider_name")?.trim()
         val allowedReceiverPrefixes = receiverRoutes.filterValues { it.equals(selectedNetwork, true) }.keys
         val configuredReceiverRules = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes") != null
         var receiver by rememberSaveable(methodId, providerId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) allowedReceiverPrefixes.firstOrNull().orEmpty() else "") }
@@ -1624,7 +1654,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             if (review) NativeVoicePrompts.play(context, "confirmation")
             else NativeVoicePrompts.playSequence(context, listOf("payer-number",
                 NativeVoicePrompts.receiverKind(
-                    catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId }
+                    catalogProviders.firstOrNull { it.optString("id") == providerId }
                         ?.optString("provider_name").orEmpty(),
                     pack.optString("category_name"), pack.optString("package_name").ifBlank { pack.optString("name") },
                     pack.optString("connection_type_label"))))
@@ -1766,7 +1796,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         }
                         if (review) {
                             CheckoutNumber(tr("Habka bixinta · laga jarayo"), sender, brand, payment = selected)
-                            CheckoutNumber(tr("Loo dirayo"), receiver, brand, receiverProvider = catalog.optJSONArray("providers").rows().firstOrNull { it.optString("id") == providerId })
+                            CheckoutNumber(tr("Loo dirayo"), receiver, brand, receiverProvider = catalogProviders.firstOrNull { it.optString("id") == providerId })
                             val amount = pack.optDouble("selling_price")
                             val price = if (usesShillings) String.format(Locale.US, "SHS %,.0f", amount)
                                 else String.format(Locale.US, if (amount > 0 && amount < .10) "$%.4f" else "$%.2f", amount).trimEnd('0').trimEnd('.')
@@ -2084,8 +2114,17 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                 ?: (if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
                     runCatching {
                         val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
-                        if (bytes.size > 4 * 1024 * 1024) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                            ?: decodeSvgImage(bytes, limit)
+                        if (bytes.size > 4 * 1024 * 1024) null else {
+                            // Sampled decode: a multi-MP base64 logo must not
+                            // allocate a full-size bitmap for a 64dp slot.
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            var sample = 1
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit * 2 && sample < 1024) sample *= 2
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                                BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                                ?: decodeSvgImage(bytes, limit)
+                        }
                     }.getOrNull()
                 } else null)
                 ?: fallback?.let { decodeAsset(context.assets, it, limit) }
@@ -2400,7 +2439,7 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
             failed -> TenantFeedback(Icons.Outlined.WifiOff, tr("Fariimaha lama soo qaadi karin"), tr("Hubi internet-kaaga oo mar kale isku day."), primary, tr("Dib u isku day"), onRetry)
             rows == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(top = 48.dp).size(32.dp), color = primary)
             else -> {
-                val visible = rows.filter { tab == 0 || keyOf(it) !in seen }
+                val visible = remember(rows, tab, seen) { rows.filter { tab == 0 || keyOf(it) !in seen } }
                 if (visible.isEmpty()) Column(
                     Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -2465,11 +2504,25 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
     }
 }
 
+// Cached per calendar day: constructing SimpleDateFormat per row per
+// recomposition was measurable scroll jank on low-end phones.
+@Volatile private var dayCache: Pair<Long, Pair<String, String>>? = null
+internal fun dayString(offsetDays: Int): String {
+    val dayNumber = System.currentTimeMillis() / 86_400_000L
+    val cached = dayCache?.takeIf { it.first == dayNumber }?.second ?: run {
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val pair = format.format(java.util.Date()) to
+            format.format(java.util.Date(System.currentTimeMillis() - 86_400_000L))
+        dayCache = dayNumber to pair
+        pair
+    }
+    return if (offsetDays == 0) cached.first else cached.second
+}
+
 private fun notificationGroup(raw: String): String {
     val day = raw.take(10)
-    val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
-    val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        .format(java.util.Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000))
+    val today = dayString(0)
+    val yesterday = dayString(-1)
     return when (day) {
         today -> tr("Maanta")
         yesterday -> tr("Shalay")
