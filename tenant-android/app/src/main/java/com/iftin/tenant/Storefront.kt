@@ -751,6 +751,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
+    var featureScreen by rememberSaveable { mutableStateOf<String?>(null) }
     val usesShillings = nativeUsesShillings(catalog)
     val receiverRoutes = remember(catalog) { nativeReceiverRoutes(catalog) }
     fun rewardPoints(pack: JSONObject): Double =
@@ -989,6 +990,12 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
         }
         return
     }
+    when (featureScreen) {
+        "rewards" -> { RewardsScreen(tenant, primary, signedInPhone, { featureScreen = null }) { openSupport(true) }; return }
+        "shop" -> { ShopScreen(tenant, primary, { featureScreen = null }) { supportSheet = true }; return }
+        "sim" -> { SimScreen(tenant, primary, catalog.optBoolean("simWaafiEnabled", false),
+            catalog.optString("simWhatsapp")) { featureScreen = null }; return }
+    }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
     val grid = showPackages && purchase == null && tab == 0
     // Native voice prompts (Al-Islaam recordings, Kotlin template only)
@@ -1195,16 +1202,20 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     if (provider == null && !offline) {
                         if (online && catalog.optBoolean("rewardsEnabled",false)) item {
                             HomeLink(Icons.Outlined.Star, tr("Points & Rewards"), tr("Eeg abaalmarintaada"), tr("Booqo →"), primary) {
-                                val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/rewards")
-                                shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+                                featureScreen = "rewards"
                             }
                         }
                         if (online && catalog.optBoolean("shopEnabled",false)) item {
                             HomeLink(Icons.Outlined.ShoppingBag, tr("Dukaanka"), tr("Alaab tayo leh ka iibso halkan"), tr("Booqo →"), primary) {
-                                val uri = android.net.Uri.parse("https://iftinagents.com/t/${tenant.optString("slug")}/shop")
-                                shopError = !openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+                                featureScreen = "shop"
                             }
-                            if (shopError) Text(tr("Dukaanka lama furi karin."))
+                        }
+                        if (online && catalog.optBoolean("simEnabled",false)) item {
+                            Text(tr("Adeegyada Cusub"), fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                                color = primary, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                            HomeLink(Icons.Outlined.Smartphone, tr("Iibso SIM Card VIP"), tr("Dalbo SIM kaaga cusub hadda"), tr("Bilaw →"), primary) {
+                                featureScreen = "sim"
+                            }
                         }
                         if (popular.isNotEmpty()) item {
                             Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {

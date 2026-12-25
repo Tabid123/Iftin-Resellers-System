@@ -417,6 +417,19 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
+        updated.put("simEnabled", false)
+        updated.put("simWaafiEnabled", false)
+        updated.put("simWhatsapp", "")
+        safely {
+            val sim = loadTenantRows(tid, "sim-feature",
+                "tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.$tid&limit=1")
+                .optJSONObject(0)
+            if (sim != null) {
+                updated.put("simEnabled", sim.optBoolean("enabled", false))
+                updated.put("simWaafiEnabled", sim.optBoolean("waafipay_enabled", false))
+                updated.put("simWhatsapp", sim.optString("whatsapp_number"))
+            }
+        }
         updated.put("shopEnabled", false)
         safely {
             updated.put("shopEnabled", rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true")
