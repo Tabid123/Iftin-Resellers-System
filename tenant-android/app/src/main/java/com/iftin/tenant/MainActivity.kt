@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = P.header) {
-                    var catalog by remember { mutableStateOf<JSONObject?>(readCatalog()) }
+                    var catalog by remember { mutableStateOf<JSONObject?>(null) } // parse on IO, never main thread
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     var catalogRevision by remember { mutableIntStateOf(0) }
                     LaunchedEffect(catalogReady) {
                         if (!catalogReady) return@LaunchedEffect
-                        delay(1200) // first frame first: splash exits fast, refresh/realtime after
+                        delay(150) // flags first, fast
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             coroutineScope {
                                 val tenantId = catalog?.getJSONObject("tenant")?.getString("id") ?: return@coroutineScope
@@ -128,7 +128,11 @@ class MainActivity : ComponentActivity() {
                                         if (force) {
                                             val current = catalog ?: break
                                             val selectedProvider = activeProvider
-                                            val next = withContext(Dispatchers.IO) { refresh(current, selectedProvider) }
+                                            // SIM/Rewards/Shop flags FIRST (parallel), assign immediately:
+                                            // home cards appear early, not after full sequential refresh.
+                                            val flagged = withContext(Dispatchers.IO) { refreshFlags(current) }
+                                            if (flagged != null) catalog = flagged
+                                            val next = withContext(Dispatchers.IO) { refresh(flagged ?: current, selectedProvider) }
                                             lastFullRefresh = android.os.SystemClock.elapsedRealtime()
                                             if (next != null) {
                                                 catalog = next
@@ -137,7 +141,7 @@ class MainActivity : ComponentActivity() {
                                                         .putString("catalog-offline-v1", next.toString()).apply()
                                                 }
                                             }
-                                            catalogRevision++
+                                            if (next != null) catalogRevision++ // unchanged: no image re-decode
                                             force = false
                                         }
                                         val event = withTimeoutOrNull(if (realtime.connected) 60_000L else 10_000L) {
@@ -343,6 +347,26 @@ class MainActivity : ComponentActivity() {
         assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
     }
 
+    private fun refreshFlags(current: JSONObject): JSONObject? {
+        val tenant = current.getJSONObject("tenant"); val tid = tenant.getString("id")
+        val out = JSONObject(current.toString()); var changed = false
+        val jobs = listOf<() -> Unit>(
+            { runCatching { val v = rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true"
+                synchronized(out) { if (out.optBoolean("rewardsEnabled", false) != v) { out.put("rewardsEnabled", v); changed = true } } } },
+            { runCatching { val v = rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true"
+                synchronized(out) { if (out.optBoolean("shopEnabled", false) != v) { out.put("shopEnabled", v); changed = true } } } },
+            { runCatching { val sim = loadTenantRows(tid, "sim-feature",
+                    "tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.$tid&limit=1").optJSONObject(0)
+                if (sim != null) synchronized(out) {
+                    if (out.optBoolean("simEnabled", false) != sim.optBoolean("enabled", false)) changed = true
+                    out.put("simEnabled", sim.optBoolean("enabled", false))
+                    out.put("simWaafiEnabled", sim.optBoolean("waafipay_enabled", false))
+                    out.put("simWhatsapp", sim.optString("whatsapp_number")) } } }
+        ).map { Thread(it) }
+        jobs.forEach { it.start() }; jobs.forEach { it.join() }
+        return if (changed) out else null
+    }
+
     private fun refresh(current: JSONObject, activeProvider: String?): JSONObject? {
         val tenant = current.getJSONObject("tenant")
         val tid = tenant.getString("id")
@@ -393,11 +417,9 @@ class MainActivity : ComponentActivity() {
         }
         // These add-ons are server-controlled. The APK never decides eligibility:
         // Super Admin can enable/disable them without shipping another build.
-        updated.put("rewardsEnabled", false)
         safely {
             updated.put("rewardsEnabled", rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true")
         }
-        updated.put("rewardPackagePoints", JSONObject())
         if (updated.optBoolean("rewardsEnabled", false)) safely {
             val rewards = loadTenantRows(tid, "reward-package-badges",
                 "tenant_reward_packages?select=package_id,points&tenant_id=eq.$tid&points=gt.0")
@@ -408,10 +430,7 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
-        updated.put("simEnabled", false)
-        updated.put("simWaafiEnabled", false)
-        updated.put("simWhatsapp", "")
-        safely {
+safely {
             val sim = loadTenantRows(tid, "sim-feature",
                 "tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.$tid&limit=1")
                 .optJSONObject(0)
@@ -421,7 +440,6 @@ class MainActivity : ComponentActivity() {
                 updated.put("simWhatsapp", sim.optString("whatsapp_number"))
             }
         }
-        updated.put("shopEnabled", false)
         safely {
             updated.put("shopEnabled", rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true")
         }
@@ -444,12 +462,12 @@ class MainActivity : ComponentActivity() {
         val keys = packages.keys().asSequence().toList()
         keys.filterNot { it in ids }.forEach { packages.remove(it) }
         var categories = current.optJSONArray("categories").rows().filter { it.optString("provider_id") in ids }
-        for (id in ids.sortedBy { if (it == activeProvider) 0 else 1 }) {
+        val providerThreads = ids.sortedBy { if (it == activeProvider) 0 else 1 }.map { id -> Thread {
             val input = JSONObject().put("p_provider_id", id)
             safely {
                 val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
                 val fresh = rpc(apiSettings, tenant, packageRpc, input)
-                packages.put(id, JSONArray(fresh.rows().filter { pack ->
+                synchronized(packages) { packages.put(id, JSONArray(fresh.rows().filter { pack ->
                     pack.opt("is_discovery_root") != true && (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0
                 }.map { pack ->
                     // Respect the same visibility flag as the web storefront. A
@@ -468,18 +486,19 @@ class MainActivity : ComponentActivity() {
                         .put("cost_price", visibleCost ?: JSONObject.NULL)
                         .put("category_id", pack.optString("category_id"))
                         .put("connection_type_label", pack.optString("connection_type_label"))
-                }))
+                })) }
             }
             safely {
                 val fresh = rpc(apiSettings, tenant, "get_active_categories", input)
-                categories = categories.filter { it.optString("provider_id") != id } + fresh.rows().map { category ->
+                synchronized(packages) { categories = categories.filter { it.optString("provider_id") != id } + fresh.rows().map { category ->
                     JSONObject().put("id", category.getString("id"))
                         .put("provider_id", id)
                         .put("category_name", category.optString("category_name"))
                         .put("category_image", category.optString("category_image"))
-                }
+                } }
             }
-        }
+        } }
+        providerThreads.forEach { it.start() }; providerThreads.forEach { it.join() }
         updated.put("packages", packages)
         updated.put("categories", JSONArray(categories))
         return if (updated.toString() == current.toString()) null else updated

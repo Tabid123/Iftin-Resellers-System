@@ -149,7 +149,13 @@ const appSettings = Array.isArray(appSettingsRaw)
   ? appSettingsRaw.filter((item) => ['payment_number', 'payment_prefix'].includes(String(item?.setting_key || '')))
   : [];
 
+let rewardsEnabled = false, shopEnabled = false, simEnabled = false, simWaafiEnabled = false, simWhatsapp = '';
+try { rewardsEnabled = (await rpc('rewards_is_enabled', tenantId)) === true; } catch {}
+try { shopEnabled = (await rpc('shop_is_enabled', tenantId)) === true; } catch {}
+try { const sim = (await fetchJson(`${supabaseUrl}/rest/v1/tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.${encodeURIComponent(tenantId)}&limit=1`, { headers: { 'x-tenant-id': tenantId } }))?.[0];
+  if (sim) { simEnabled = sim.enabled === true; simWaafiEnabled = sim.waafipay_enabled === true; simWhatsapp = sim.whatsapp_number || ''; } } catch {}
 const snapshot = {
+  rewardsEnabled, shopEnabled, simEnabled, simWaafiEnabled, simWhatsapp,
   version: 1,
   generated_at: new Date().toISOString(),
   tenant,
@@ -165,7 +171,7 @@ const snapshot = {
 };
 
 // Preserve original artwork identity for native offline refresh.
-if (process.env.NATIVE_PRODUCTION_SIGNING === 'true') {
+{ // always: test builds need exact DB artwork matching too
   for (const category of snapshot.categories) {
     category.native_source_key = crypto.createHash('sha256').update(String(category.category_image || '').trim()).digest('hex');
   }

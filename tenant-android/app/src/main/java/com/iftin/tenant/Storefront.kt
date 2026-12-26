@@ -995,6 +995,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     LaunchedEffect(tenant.optString("id"), signedInPhone) {
         withContext(Dispatchers.IO) { preloadFeatures(preloadContext, tenant.optString("id"), signedInPhone) }
     }
+    LaunchedEffect(featureScreen) { if (featureScreen != null) NativeVoicePrompts.stop() }
     when (featureScreen) {
         "rewards" -> { RewardsScreen(tenant, primary, signedInPhone, { featureScreen = null }) { openSupport(true) }; return }
         "shop" -> { ShopScreen(tenant, primary, { featureScreen = null }) { supportSheet = true }; return }
@@ -1004,7 +1005,8 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
     val grid = showPackages && purchase == null && tab == 0
     // Native voice prompts (Al-Islaam recordings, Kotlin template only)
-    LaunchedEffect(home, providerId, categoryId, grid, purchase?.optString("id"), offline) {
+    LaunchedEffect(home, providerId, categoryId, grid, purchase?.optString("id"), offline, featureScreen) {
+        if (featureScreen != null) { NativeVoicePrompts.stop(); return@LaunchedEffect }
         when {
             offline -> Unit // offline voice already played by openSavedOffline
             purchase != null -> NativeVoicePrompts.play(context, "payment-method")
@@ -1207,7 +1209,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     if (provider == null && !offline) {
                         if (online && catalog.optBoolean("shopEnabled",false)) item {
                             HomeLink(Icons.Outlined.ShoppingBag, tr("Dukaanka"), tr("Alaab tayo leh ka iibso halkan"), tr("Booqo →"), primary) {
-                                featureScreen = "shop"
+                                NativeVoicePrompts.stop(); featureScreen = "shop"
                             }
                         }
                         if (online && (catalog.optBoolean("simEnabled",false) || catalog.optBoolean("rewardsEnabled",false))) item {
@@ -1215,13 +1217,13 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                 color = primary, modifier = Modifier.padding(top = 6.dp, bottom = 11.dp))
                             if (catalog.optBoolean("simEnabled",false)) {
                                 HomeLink(Icons.Outlined.SimCard, tr("Iibso SIM Card VIP"), tr("Dalbo SIM kaaga cusub hadda"), tr("Bilaw →"), primary) {
-                                    featureScreen = "sim"
+                                    NativeVoicePrompts.stop(); featureScreen = "sim"
                                 }
                             }
                             if (catalog.optBoolean("simEnabled",false) && catalog.optBoolean("rewardsEnabled",false)) Spacer(Modifier.height(10.dp))
                             if (catalog.optBoolean("rewardsEnabled",false)) {
                                 HomeLink(Icons.Outlined.Star, tr("Points & Rewards"), tr("Eeg abaalmarintaada"), tr("Booqo →"), primary) {
-                                    featureScreen = "rewards"
+                                    NativeVoicePrompts.stop(); featureScreen = "rewards"
                                 }
                             }
                         }
@@ -2125,11 +2127,12 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
             attempt++
             val loaded = withContext(Dispatchers.IO) {
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
+            // Database image FIRST (revalidated); bundled artwork only offline/fallback.
             val decoded = local?.let { decodeAsset(context.assets, it, limit) }
+                ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }?.let { if (networkAvailable) decodeRemoteImage(context, "https://iftinagents.com" + it, limit) else null }
+                ?: path.takeIf { it.startsWith("https://") }?.let { if (networkAvailable) decodeRemoteImage(context, it, limit) else null }
                 ?: bundledPath?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
                 ?: path.takeIf { it.startsWith("/storage/") }?.removePrefix("/storage/")?.let { decodeAsset(context.assets, it, limit) }
-                ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }?.let { decodeRemoteImage(context, "https://iftinagents.com" + it, limit) }
-                ?: path.takeIf { it.startsWith("https://") }?.let { decodeRemoteImage(context, it, limit) }
                 ?: (if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64")) {
                     runCatching {
                         val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
@@ -2203,7 +2206,11 @@ private fun bannerCacheKey(path: String, bundled: String?, limit: Int): String =
 private fun loadBannerBitmap(context: android.content.Context, path: String, bundled: String?, limit: Int, network: Boolean): ImageBitmap? {
     val key = bannerCacheKey(path, bundled, limit)
     bannerBitmaps.get(key)?.let { return it }
-    val bitmap = bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
+    val bitmap = (if (network) when {
+            path.startsWith("https://") -> decodeRemoteImage(context, path, limit, network)
+            path.startsWith("/storage/") -> decodeRemoteImage(context, "https://iftinagents.com" + path, limit, network)
+            else -> null
+        } else null) ?: bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
         ?: when {
             path.startsWith("https://") -> decodeRemoteImage(context, path, limit, network)
             path.startsWith("/storage/") -> decodeRemoteImage(context, "https://iftinagents.com" + path, limit, network)
@@ -2268,7 +2275,8 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
     val folder = java.io.File(context.cacheDir, "storefront-media").apply { mkdirs() }
     val file = java.io.File(folder, digest)
-    if (!file.exists() && allowNetwork && connectedNow(context)) {
+    val stale = file.exists() && System.currentTimeMillis() - file.lastModified() > 3_600_000L
+    if ((!file.exists() || stale) && allowNetwork && connectedNow(context)) {
         val temp = java.io.File.createTempFile("asset-", ".tmp", folder)
         val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         try {
@@ -2287,11 +2295,11 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
                     output.write(buffer, 0, count)
                 }
             } }
-            temp.renameTo(file)
+            if (stale) file.delete(); temp.renameTo(file)
         } finally { conn.disconnect(); temp.delete() }
     }
     if (!file.exists()) return@runCatching null
-    file.setLastModified(System.currentTimeMillis())
+    // lastModified = download time (revalidation clock), do not touch on read.
     // Prune scan (listFiles+sort) only when a download just happened is
     // handled by size check below being cheap on small folders; skip the
     // sort entirely when total is under the cap.
