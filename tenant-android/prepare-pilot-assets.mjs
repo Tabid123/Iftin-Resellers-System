@@ -136,16 +136,17 @@ execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none'
 execFileSync('convert', [splashCircle, '-background', 'none', '-gravity', 'center',
   '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
 
-const edahab = snapshot.paymentProviders.find(p => p.provider_name.trim().toLowerCase() === 'edahab');
-if (edahab && slug === 'kaafiye-market') {
+const edahab = snapshot.paymentProviders.find(p => /dahab/i.test(p.provider_name || ''));
+if (edahab && edahab.provider_logo) {
   const dest = output + '/payment-logos/edahab-native.png';
   const src = edahab.provider_logo || '';
   if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
     await cp('public' + src, dest);
   } else {
-    const remote = new URL(src);
-    if (remote.origin !== new URL(url).origin || !remote.pathname.startsWith('/storage/v1/object/public/provider-logos/')) throw Error('Invalid payment logo');
-    const response = await fetch(remote, { redirect: 'error' });
+    // DB logo as stored: absolute URL, or same-origin /storage/... path.
+    const remote = /^https?:\/\//i.test(src) ? new URL(src)
+      : new URL(src.startsWith('/') ? src : '/' + src, 'https://iftinagents.com');
+    const response = await fetch(remote);
     if (!response.ok) throw Error('Missing eDahab image');
     await writeFile(dest, new Uint8Array(await response.arrayBuffer()));
   }
