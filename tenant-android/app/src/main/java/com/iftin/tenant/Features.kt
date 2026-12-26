@@ -172,6 +172,32 @@ private fun FeatureCard(border: Color = P.border, content: @Composable ColumnSco
     )
 }
 
+
+// Preload + on-device cache so SIM/Rewards open with data already there.
+internal fun preloadFeatures(context: android.content.Context, tenantId: String, phone: String) {
+    val prefs = context.getSharedPreferences("feature-cache", android.content.Context.MODE_PRIVATE)
+    runCatching {
+        val sims = FeatureApi(context, tenantId).rows(
+            "sim_cards_catalog?select=id,sim_type,number,features,popular,providers,sort_order,sold_at" +
+                "&tenant_id=eq.$tenantId&is_active=eq.true&order=sort_order.asc")
+        prefs.edit().putString("sims-$tenantId", sims.toString()).apply()
+    }
+    if (phone.isNotBlank()) runCatching {
+        val rewards = FeatureApi(context, tenantId).rpc("tenant_reward_preview",
+            JSONObject().put("p_phone", phone))
+        prefs.edit().putString("rewards-$tenantId-$phone", rewards).apply()
+    }
+}
+private fun cachedFeature(context: android.content.Context, key: String): String? =
+    context.getSharedPreferences("feature-cache", android.content.Context.MODE_PRIVATE).getString(key, null)
+private fun saveFeature(context: android.content.Context, key: String, value: String) =
+    context.getSharedPreferences("feature-cache", android.content.Context.MODE_PRIVATE).edit().putString(key, value).apply()
+
+@Composable
+private fun FeatureSkeleton(height: Int) {
+    Box(Modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(16.dp)).background(P.tint))
+}
+
 // ---------- Points / Rewards (website CustomerRewards design) ----------
 @Composable
 internal fun RewardsScreen(tenant: JSONObject, primary: Color, signedInPhone: String,
@@ -179,7 +205,7 @@ internal fun RewardsScreen(tenant: JSONObject, primary: Color, signedInPhone: St
     val context = LocalContext.current
     val tenantId = tenant.optString("id")
     val name = tenant.str("name").ifBlank { tenant.str("tenant_name") }
-    var data by remember(tenantId) { mutableStateOf<JSONObject?>(null) }
+    var data by remember(tenantId) { mutableStateOf(cachedFeature(context, "rewards-$tenantId-$signedInPhone")?.let { runCatching { JSONObject(it) }.getOrNull() }) }
     var failed by remember(tenantId) { mutableStateOf(false) }
     var attempt by remember(tenantId) { mutableIntStateOf(0) }
     BackHandler { onClose() }
@@ -190,6 +216,7 @@ internal fun RewardsScreen(tenant: JSONObject, primary: Color, signedInPhone: St
                 FeatureApi(context, tenantId).rpc("tenant_reward_preview",
                     JSONObject().put("p_phone", signedInPhone))
             }
+            saveFeature(context, "rewards-$tenantId-$signedInPhone", text)
             data = JSONObject(text)
         } catch (_: Exception) { failed = true }
     }
@@ -202,9 +229,15 @@ internal fun RewardsScreen(tenant: JSONObject, primary: Color, signedInPhone: St
         runCatching { context.startActivity(android.content.Intent.createChooser(intent, null)) }
     }
     Column(Modifier.fillMaxSize().background(P.bg)) {
-        FeatureHeader(primary, "$name Rewards", onClose) {
-            Icon(Icons.Outlined.CardGiftcard, null, tint = Color(0xFFFFD21F), modifier = Modifier.size(22.dp))
+        Row(Modifier.fillMaxWidth().background(P.card).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.ArrowBack, null, tint = primary,
+                modifier = Modifier.size(22.dp).clickable { onClose() })
+            Text("$name Rewards", color = primary, fontWeight = FontWeight.Bold,
+                fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Icon(Icons.Outlined.CardGiftcard, null, tint = primary, modifier = Modifier.size(22.dp))
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -229,7 +262,7 @@ internal fun RewardsScreen(tenant: JSONObject, primary: Color, signedInPhone: St
                     Text("Points-ka lama soo heli karin. Mar kale isku day.", color = Color(0xFFC62828),
                         modifier = Modifier.clickable { attempt++ })
                 }
-                data == null -> item { Text("Loading...", color = P.muted) }
+                data == null -> { item { FeatureSkeleton(120) }; item { FeatureSkeleton(90) }; item { FeatureSkeleton(64) } }
                 else -> {
                     val d = data!!
                     item {
@@ -922,19 +955,21 @@ internal fun SimScreen(tenant: JSONObject, primary: Color, waafiEnabled: Boolean
                        whatsapp: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val tenantId = tenant.optString("id")
-    var sims by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var sims by remember { mutableStateOf(cachedFeature(context, "sims-$tenantId")?.let { runCatching { org.json.JSONArray(it).rows() }.getOrNull() } ?: emptyList()) }
+    var loading by remember { mutableStateOf(sims.isEmpty()) }
     var selectedProvider by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var purchase by remember { mutableStateOf<JSONObject?>(null) } // id,type,number,provider,price
     var step by remember { mutableIntStateOf(0) } // 0 catalog, 1 registration, 2 confirm
     BackHandler { if (step > 0) step-- else onClose() }
     LaunchedEffect(tenantId) {
         runCatching {
-            sims = withContext(Dispatchers.IO) {
+            val text = withContext(Dispatchers.IO) {
                 FeatureApi(context, tenantId).rows(
                     "sim_cards_catalog?select=id,sim_type,number,features,popular,providers,sort_order,sold_at" +
-                        "&tenant_id=eq.$tenantId&is_active=eq.true&order=sort_order.asc").rows()
+                        "&tenant_id=eq.$tenantId&is_active=eq.true&order=sort_order.asc")
             }
+            saveFeature(context, "sims-$tenantId", text.toString())
+            sims = text.rows()
         }
         loading = false
     }
@@ -969,7 +1004,7 @@ internal fun SimScreen(tenant: JSONObject, primary: Color, waafiEnabled: Boolean
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("AVAILABLE SIM CARDS", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                 color = P.muted, modifier = Modifier.weight(1f))
-                            Text("${sims.size} Found", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            if (!loading) Text("${sims.size} Found", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 color = primary, modifier = Modifier.clip(RoundedCornerShape(999.dp))
                                     .background(primary.copy(alpha = 0.10f))
                                     .padding(horizontal = 12.dp, vertical = 5.dp))

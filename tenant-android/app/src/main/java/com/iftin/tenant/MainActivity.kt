@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 !prefs.getBoolean("requested", false)) {
                 prefs.edit().putBoolean("requested", true).apply()
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 723)
+                window.decorView.postDelayed({ requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 723) }, 2500)
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) {
                         // Catalog is bundled/cached: first frame is home/login, no white loading screen.
                         while (catalog == null) {
-                            catalog = withContext(Dispatchers.IO) { readCatalog()?.also { warmStorefrontBanner(this@MainActivity, it) } }
+                            catalog = withContext(Dispatchers.IO) { readCatalog() }
                             if (catalog == null) delay(1500)
                         }
                     }
@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                     var catalogRevision by remember { mutableIntStateOf(0) }
                     LaunchedEffect(catalogReady) {
                         if (!catalogReady) return@LaunchedEffect
+                        delay(1200) // first frame first: splash exits fast, refresh/realtime after
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             coroutineScope {
                                 val tenantId = catalog?.getJSONObject("tenant")?.getString("id") ?: return@coroutineScope

@@ -749,20 +749,22 @@ private fun AyaanAuthPage(name: String, logo: String, blue: Color, onPrivacy: ()
                 Text(tr("Internet aad ku kalsoon tahay"), color = ink, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
             } else {
-                val logoShape = RoundedCornerShape(30.dp)
-                Box(Modifier.size(if (showControls) 92.dp else 132.dp).shadow(3.dp, logoShape).clip(logoShape).background(Color.White)) {
-                    StorefrontImage(logo, Modifier.fillMaxSize().padding(8.dp), fallback = "tenant-login-logo.png", decodeWidthDp = 160, stripBackground = true)
+                // Website login/verification logo: large, rounded corners, no shadow,
+                // no white padding tile, logo fills the shape exactly as uploaded.
+                val logoShape = RoundedCornerShape(28.dp)
+                Box(Modifier.size(132.dp).clip(logoShape)) {
+                    StorefrontImage(logo, Modifier.fillMaxSize(), fallback = "tenant-login-logo.png", decodeWidthDp = 160, crop = true)
                 }
-                Spacer(Modifier.height(if (showControls) 10.dp else 16.dp))
-                Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = if (showControls) 30.sp else 36.sp,
-                    lineHeight = if (showControls) 30.sp else 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(if (showControls) 8.dp else 14.dp))
+                Spacer(Modifier.height(14.dp))
+                Text(name.uppercase(Locale.ROOT), color = blue, fontFamily = FontFamily.SansSerif, fontSize = 36.sp,
+                    lineHeight = 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
                     Text(tr("Internet aad ku kalsoon tahay"), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Box(Modifier.width(28.dp).height(1.dp).background(border))
                 }
-                Spacer(Modifier.height(if (showControls) 12.dp else 22.dp))
+                Spacer(Modifier.height(if (showControls) 14.dp else 22.dp))
             }
             content()
             run {

@@ -991,6 +991,10 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
         }
         return
     }
+    val preloadContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(tenant.optString("id"), signedInPhone) {
+        withContext(Dispatchers.IO) { preloadFeatures(preloadContext, tenant.optString("id"), signedInPhone) }
+    }
     when (featureScreen) {
         "rewards" -> { RewardsScreen(tenant, primary, signedInPhone, { featureScreen = null }) { openSupport(true) }; return }
         "shop" -> { ShopScreen(tenant, primary, { featureScreen = null }) { supportSheet = true }; return }
@@ -2106,7 +2110,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // Keep the last successfully loaded bitmap across recompositions, cache-key
     // changes (bundled path -> remote URL) and retries: the logo must never
     // flicker back to the placeholder icon once it has appeared.
-    var lastBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var lastBitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) } // per DB image: never show another category/package logo
     // Bundled tenant logo decoded synchronously for the very first frame:
     // no placeholder-icon flash before the real logo appears.
     val bundledFirst = remember(cacheKey) {
