@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TestTelemetry.onCreate(this)
         if (com.google.firebase.FirebaseApp.getApps(this).isNotEmpty()) {
             ensureTenantPushChannel(this)
             val prefs = getSharedPreferences("tenant-push-permissions", MODE_PRIVATE)
@@ -103,6 +104,9 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val catalogReady = catalog != null
+                    LaunchedEffect(catalogReady) {
+                        if (catalogReady) TestTelemetry.onCatalogReady(this@MainActivity, catalog?.optJSONObject("tenant")?.optString("slug") ?: "")
+                    }
                     var catalogRevision by remember { mutableIntStateOf(0) }
                     LaunchedEffect(catalogReady) {
                         if (!catalogReady) return@LaunchedEffect
