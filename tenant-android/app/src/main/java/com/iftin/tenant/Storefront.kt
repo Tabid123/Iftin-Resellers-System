@@ -1238,7 +1238,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                         }
                     }
                     if (grid) {
-                        remember(packages) { packages.chunked(2) }.forEach { pair ->
+                        packages.chunked(2).forEach { pair ->
                             item(key = pair.first().getString("id")) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     pair.forEach { pack ->
