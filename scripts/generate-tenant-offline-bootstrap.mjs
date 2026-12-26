@@ -37,7 +37,7 @@ const publicKey = String(
     '',
 ).trim();
 const apiKey = serviceKey || publicKey;
-const tenantSlug = 'hurdaaye'; // TEMP test
+const tenantSlug = 'aflax'; // TEMP test
 
 if (!supabaseUrl || !apiKey || !tenantSlug) {
   console.error('Supabase URL/key and TENANT_SLUG are required for tenant offline bootstrap');
