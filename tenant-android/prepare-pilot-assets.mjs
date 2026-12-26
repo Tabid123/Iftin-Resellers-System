@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { projectNativePackage } from './native-package-fields.mjs';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
-const slug = 'aflax'; // TEMP test
+const slug = process.env.TENANT_SLUG ?? 'ayaan';
 if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) || snapshot.tenant.slug !== slug) {
   throw new Error('Invalid tenant slug or snapshot mismatch');
 }
