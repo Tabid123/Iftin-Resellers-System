@@ -1023,21 +1023,21 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
         // category, package and payment sub-screens show a back arrow.
         val subScreen = purchase != null || (tab == 0 && provider != null)
         Row(
-            Modifier.fillMaxWidth().background(P.header)
+            Modifier.fillMaxWidth().background(primary) // tenant-color header (reversible: P.header)
                 .height(70.dp).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (subScreen) {
                 IconButton(onClick = { back() },
-                    modifier = if (grid) Modifier.size(40.dp).background(P.card, RoundedCornerShape(12.dp))
-                        .border(1.dp, P.border, RoundedCornerShape(12.dp))
-                    else Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = P.accent, modifier = Modifier.size(22.dp))
+                    modifier = if (grid) Modifier.size(40.dp).background(Color.White.copy(alpha=.2f), RoundedCornerShape(12.dp))
+                        
+                    else Modifier.size(44.dp).background(Color.White.copy(alpha=.2f), RoundedCornerShape(14.dp))) {
+                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             } else {
                 IconButton(onClick = { profileSheet = true },
-                    modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(16.dp))) {
-                    Icon(Icons.Outlined.Person, tr("Akoonkayga"), tint = P.accent, modifier = Modifier.size(22.dp))
+                    modifier = Modifier.size(44.dp).background(Color.White.copy(alpha=.2f), RoundedCornerShape(16.dp))) {
+                    Icon(Icons.Outlined.Person, tr("Akoonkayga"), tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
             Box(Modifier.weight(1f).padding(horizontal = 8.dp).offset(x = if (subScreen) 0.dp else 25.dp), contentAlignment = Alignment.Center) {
@@ -1049,7 +1049,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                 showPackages -> category?.optString("category_name")?.takeIf { it.isNotBlank() } ?: providerName
                                 else -> providerName
                             },
-                            color = P.ink, fontSize = if (grid) 21.sp else if (purchase != null) 16.sp else 17.sp, maxLines = 1,
+                            color = Color.White, fontSize = if (grid) 21.sp else if (purchase != null) 16.sp else 17.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
                             textAlign = if (grid) TextAlign.Start else TextAlign.Center
                         )
@@ -1059,14 +1059,14 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                             provider != null -> name
                             else -> ""
                         }
-                        if (subtitle.isNotBlank()) Text(subtitle, color = P.muted, fontSize = 12.sp, maxLines = 1)
+                        if (subtitle.isNotBlank()) Text(subtitle, color = Color.White.copy(alpha=.75f), fontSize = 12.sp, maxLines = 1)
                     }
                 } else if (tenant.optString("logo_url").isNotBlank()) {
                     // Prototype centre is the tenant logo only (56px).
-                    StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp).clip(RoundedCornerShape(16.dp)),
+                    StorefrontImage(tenant.optString("logo_url"), Modifier.width(56.dp).height(58.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(4.dp).clip(RoundedCornerShape(16.dp)),
                         fallback = "tenant-login-logo.png", placeholderText = name, stripBackground = true)
                 } else {
-                    Text(name, color = P.ink, fontSize = 17.sp, maxLines = 1,
+                    Text(name, color = Color.White, fontSize = 17.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
             }
@@ -1083,21 +1083,21 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     voiceMuted = !voiceMuted
                     NativeVoicePrompts.setMuted(context, voiceMuted)
                     if (!voiceMuted) NativeVoicePrompts.replay(context)
-                }, modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
+                }, modifier = Modifier.size(44.dp).background(Color.White.copy(alpha=.2f), RoundedCornerShape(14.dp))) {
                     Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
-                        if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = P.accent, modifier = Modifier.size(22.dp))
+                        if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = Color.White, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(7.dp))
                 Box {
                     IconButton(onClick = { selectTab(2) },
-                        modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                        Icon(Icons.Outlined.Notifications, tr("Ogeysiis"), tint = P.accent, modifier = Modifier.size(22.dp))
+                        modifier = Modifier.size(44.dp).background(Color.White.copy(alpha=.2f), RoundedCornerShape(14.dp))) {
+                        Icon(Icons.Outlined.Notifications, tr("Ogeysiis"), tint = Color.White, modifier = Modifier.size(22.dp))
                     }
                     if (unreadNotifications > 0) Box(
                         Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-3).dp)
                             .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
                             .background(Color(0xFF08734D), RoundedCornerShape(20.dp))
-                            .border(2.dp, P.header, RoundedCornerShape(20.dp))
+                            .border(2.dp, primary, RoundedCornerShape(20.dp))
                             .padding(horizontal = 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
