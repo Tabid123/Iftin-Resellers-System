@@ -182,10 +182,10 @@ class MainActivity : ComponentActivity() {
                         val darkBars = AppUi.dark
                         SideEffect {
                             val bar = if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
-                            window.statusBarColor = bar
+                            window.statusBarColor = barColor.toArgb()
                             window.navigationBarColor = bar
                             WindowCompat.getInsetsController(window, window.decorView).apply {
-                                isAppearanceLightStatusBars = !darkBars
+                                isAppearanceLightStatusBars = barColor.luminance() > .5f
                                 isAppearanceLightNavigationBars = !darkBars
                             }
                         }
