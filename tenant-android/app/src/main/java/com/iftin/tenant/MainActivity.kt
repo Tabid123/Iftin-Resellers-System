@@ -91,15 +91,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = P.header) {
-                    var catalog by remember { mutableStateOf<JSONObject?>(null) } // parse on IO, never main thread
+                    // Parse before first frame: Android splash goes straight to
+                    // home/login, no white screen after it. Total launch time
+                    // is unchanged (parse previously happened behind white).
+                    var catalog by remember { mutableStateOf<JSONObject?>(readCatalog()) }
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
                     LaunchedEffect(Unit) {
-                        // Catalog is bundled/cached: first frame is home/login, no white loading screen.
                         while (catalog == null) {
+                            delay(1500)
                             catalog = withContext(Dispatchers.IO) { readCatalog() }
-                            if (catalog == null) delay(1500)
                         }
                     }
 

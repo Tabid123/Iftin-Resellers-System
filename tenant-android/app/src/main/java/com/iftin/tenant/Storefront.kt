@@ -788,6 +788,14 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             path?.let { category.optString("id") to it }
         }.toMap()
     }
+    // Preload every category DB logo while on home, so opening a provider
+    // shows logos immediately (no Wifi placeholder flash).
+    val densityForWarm = androidx.compose.ui.platform.LocalDensity.current.density
+    LaunchedEffect(catalog, catalogRevision) {
+        withContext(Dispatchers.IO) {
+            warmCategoryImages(context, allCategories, bundledCategoryPaths, (64 * densityForWarm).toInt().coerceAtLeast(1), catalogRevision, online)
+        }
+    }
     val featured = remember(catalog) {
         catalog.optJSONArray("featuredPackages").rows().mapNotNull { entry ->
             val id = entry.optString("provider_id")
@@ -2093,6 +2101,25 @@ internal fun stripLogoBackground(source: ImageBitmap): ImageBitmap = runCatching
     else Bitmap.createBitmap(bmp, minX, minY, maxX - minX + 1, maxY - minY + 1).asImageBitmap()
 }.getOrDefault(source)
 
+internal fun warmCategoryImages(context: android.content.Context, categories: List<JSONObject>,
+    bundledPaths: Map<String, String>, limit: Int, revision: Int, online: Boolean) {
+    categories.forEach { category ->
+        val path = category.optString("category_image").trim()
+        if (path.isBlank() || path == "null" || path.startsWith("data:image/")) return@forEach
+        val bundled = bundledPaths[category.optString("id")]
+        val key = "$path|null|$limit|$bundled|$revision|strip=false"
+        if (storefrontImages.get(key) != null) return@forEach
+        val decoded = when {
+            path.startsWith("/offline-assets/tenant-bootstrap/") -> decodeAsset(context.assets, path.removePrefix("/"), limit)
+            path.startsWith("/storage/") || path.startsWith("/images/") ->
+                if (online) decodeRemoteImage(context, "https://iftinagents.com" + path, limit) else null
+            path.startsWith("https://") -> if (online) decodeRemoteImage(context, path, limit) else null
+            else -> null
+        } ?: bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
+        if (decoded != null) storefrontImages.put(key, decoded)
+    }
+}
+
 @Composable
 internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
@@ -2116,7 +2143,15 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // Bundled tenant logo decoded synchronously for the very first frame:
     // no placeholder-icon flash before the real logo appears.
     val bundledFirst = remember(cacheKey) {
-        cached() ?: fallback?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
+        cached()
+            // Category DB logo: bundled exact asset / disk cache decoded for
+            // first frame, never a Wifi placeholder while it loads.
+            ?: bundledPath?.removePrefix("/")?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
+            ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }
+                ?.let { runCatching { decodeRemoteImage(context, "https://iftinagents.com" + it, limit, false) }.getOrNull() }
+            ?: path.takeIf { it.startsWith("https://") }
+                ?.let { runCatching { decodeRemoteImage(context, it, limit, false) }.getOrNull() }
+            ?: fallback?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
             ?.let { if (stripBackground) stripLogoBackgroundCached("$fallback:$limit", it) else it }
     }
     val bitmap by produceState<ImageBitmap?>(bundledFirst ?: lastBitmap, cacheKey, networkAvailable) {
@@ -2171,7 +2206,8 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
             color = P.accent, fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
         // Tenant logos (fallback asset): blank same-size box while loading,
         // never a phone placeholder icon.
-        else if (fallback == null && (emptyIcon != null || path.isNotBlank())) Icon(emptyIcon ?: Icons.Outlined.Smartphone, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
+        // DB image exists but not decoded yet: blank same-size box, no Wifi.
+        else if (fallback == null && path.isBlank() && emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
