@@ -90,12 +90,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = P.header) {
-                    var catalog by remember { mutableStateOf<JSONObject?>(null) }
+                    var catalog by remember { mutableStateOf<JSONObject?>(readCatalog()) }
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
                     LaunchedEffect(Unit) {
-                        // Splash exits as soon as catalog is ready; retry as fallback.
+                        // Catalog is bundled/cached: first frame is home/login, no white loading screen.
                         while (catalog == null) {
                             catalog = withContext(Dispatchers.IO) { readCatalog()?.also { warmStorefrontBanner(this@MainActivity, it) } }
                             if (catalog == null) delay(1500)
