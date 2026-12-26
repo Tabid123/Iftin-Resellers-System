@@ -78,14 +78,14 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         AppUi.load(this)
-        // Original splash: tenant primary background, logo only.
-        val splash = runCatching { getColor(R.color.tenant_splash_background) }.getOrDefault(android.graphics.Color.WHITE)
+        // Only Android system splash; no in-app splash.
+        val splash = android.graphics.Color.WHITE
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(splash))
         window.statusBarColor = splash
         window.navigationBarColor = splash
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
         setContent {
             MaterialTheme {
@@ -102,16 +102,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (catalog == null) Box(
-                        Modifier.fillMaxSize()
-                            .background(androidx.compose.ui.res.colorResource(R.color.tenant_splash_background)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.foundation.Image(
-                            androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null,
-                            Modifier.size(220.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        )
-                    }
                     val catalogReady = catalog != null
                     var catalogRevision by remember { mutableIntStateOf(0) }
                     LaunchedEffect(catalogReady) {

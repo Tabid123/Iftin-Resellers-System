@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.SimCard
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Call
@@ -1200,21 +1201,23 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                         }
                     }
                     if (provider == null && !offline) {
-                        if (online && catalog.optBoolean("rewardsEnabled",false)) item {
-                            HomeLink(Icons.Outlined.Star, tr("Points & Rewards"), tr("Eeg abaalmarintaada"), tr("Booqo →"), primary) {
-                                featureScreen = "rewards"
-                            }
-                        }
                         if (online && catalog.optBoolean("shopEnabled",false)) item {
                             HomeLink(Icons.Outlined.ShoppingBag, tr("Dukaanka"), tr("Alaab tayo leh ka iibso halkan"), tr("Booqo →"), primary) {
                                 featureScreen = "shop"
                             }
                         }
-                        if (online && catalog.optBoolean("simEnabled",false)) item {
+                        if (online && (catalog.optBoolean("simEnabled",false) || catalog.optBoolean("rewardsEnabled",false))) item {
                             Text(tr("Adeegyada Cusub"), fontWeight = FontWeight.Bold, fontSize = 15.sp,
                                 color = primary, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-                            HomeLink(Icons.Outlined.Smartphone, tr("Iibso SIM Card VIP"), tr("Dalbo SIM kaaga cusub hadda"), tr("Bilaw →"), primary) {
-                                featureScreen = "sim"
+                            if (catalog.optBoolean("simEnabled",false)) {
+                                HomeLink(Icons.Outlined.SimCard, tr("Iibso SIM Card VIP"), tr("Dalbo SIM kaaga cusub hadda"), tr("Bilaw →"), primary) {
+                                    featureScreen = "sim"
+                                }
+                            }
+                            if (catalog.optBoolean("rewardsEnabled",false)) {
+                                HomeLink(Icons.Outlined.Star, tr("Points & Rewards"), tr("Eeg abaalmarintaada"), tr("Booqo →"), primary) {
+                                    featureScreen = "rewards"
+                                }
                             }
                         }
                         if (popular.isNotEmpty()) item {
