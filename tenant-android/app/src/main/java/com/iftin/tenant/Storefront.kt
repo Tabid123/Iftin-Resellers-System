@@ -290,6 +290,7 @@ internal val EnStrings = mapOf(
 "Delete Account" to "Delete Account",
 "Verified Account" to "Verified Account",
 "Dooro habka lacag bixinta" to "Choose payment method",
+"Bixi Hada" to "Pay Now",
 "Habka bixinta · laga jarayo" to "Payment method · charged from",
 "Hab lacag-bixin lama heli karo" to "No payment method available",
 "Hababka lacag-bixinta lama helin" to "Payment methods not found",
@@ -508,6 +509,7 @@ internal val ArStrings = mapOf(
 "Delete Account" to "حذف الحساب",
 "Verified Account" to "حساب موثّق",
 "Dooro habka lacag bixinta" to "اختر طريقة الدفع",
+"Bixi Hada" to "ادفع الآن",
 "Habka bixinta · laga jarayo" to "طريقة الدفع · يُخصم من",
 "Hab lacag-bixin lama heli karo" to "لا توجد طريقة دفع متاحة",
 "Hababka lacag-bixinta lama helin" to "لم يتم العثور على طرق الدفع",
@@ -1641,7 +1643,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(P.card)
                     .border(1.dp, if (picked) Color(0xFF007952) else P.border, shape)
-                    .clickable { message = ""; methodId = id; dialogOpen = true }.padding(horizontal = 15.dp, vertical = 13.dp),
+                    .clickable { message = ""; methodId = id }.padding(horizontal = 15.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
@@ -1664,6 +1666,16 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         if (methods.isNotEmpty()) Text(tr("Habka lacag bixinta taabo, kadib geli labada lambar."),
             Modifier.fillMaxWidth().padding(top = 11.dp), textAlign = TextAlign.Center,
             fontSize = 12.sp, color = P.muted)
+        // Website-style bottom pay button: opens the phone sheet for the
+        // selected payment method.
+        if (selected != null) Button(
+            onClick = { message = ""; dialogOpen = true },
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(54.dp),
+            shape = RoundedCornerShape(27.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = tenantBarContentColor(brand))
+        ) {
+            Text(tr("Bixi Hada") + " " + billPrice, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
         }
     }
     if (offline && selected == null) {
