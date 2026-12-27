@@ -1647,8 +1647,11 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(P.card)
-                    .border(1.dp, tone.copy(alpha = .45f), RoundedCornerShape(13.dp)).padding(3.dp),
+                // Wide stamp, not a square: DB payment logos (EVC Plus,
+                // Jeeb, E-Dahab) are wide wordmarks; a square box shrank/
+                // cropped them. Fit inside 64x46 shows the whole logo.
+                Box(Modifier.size(64.dp, 46.dp).clip(RoundedCornerShape(13.dp)).background(P.card)
+                    .border(1.dp, tone.copy(alpha = .45f), RoundedCornerShape(13.dp)).padding(4.dp),
                     contentAlignment = Alignment.Center) {
                     // Database payment logo exactly as stored. A bundled
                     // fallback may only show when the DB has no logo at
