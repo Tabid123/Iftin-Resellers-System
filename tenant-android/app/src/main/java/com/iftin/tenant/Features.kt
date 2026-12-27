@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -911,7 +912,7 @@ private fun ShopCart(primary: Color, items: List<JSONObject>, cart: Map<String, 
                         StorefrontImage(m.str("logo_url"), Modifier.size(40.dp), stripBackground = true)
                     else Icon(Icons.Outlined.CreditCard, null, tint = primary, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(m.str("provider"), fontWeight = FontWeight.Bold, color = P.ink)
+                    Text(paymentDisplayName(m.str("provider")), fontWeight = FontWeight.Bold, color = P.ink)
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -929,7 +930,7 @@ private fun ShopCart(primary: Color, items: List<JSONObject>, cart: Map<String, 
             Spacer(Modifier.height(14.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(P.tint).padding(14.dp)) {
                 Row { Text("Shirkadda", color = P.ink, modifier = Modifier.weight(1f))
-                    Text(selected.str("provider"), fontWeight = FontWeight.Bold, color = P.ink) }
+                    Text(paymentDisplayName(selected.str("provider")), fontWeight = FontWeight.Bold, color = P.ink) }
                 Spacer(Modifier.height(8.dp))
                 Row { Text("Wadarta", color = P.ink, modifier = Modifier.weight(1f))
                     Text(money(total), fontWeight = FontWeight.Bold, color = P.ink) }
@@ -1435,9 +1436,9 @@ private fun SimConfirm(tenant: JSONObject, primary: Color, sim: JSONObject, waaf
                                 .clickable { payProvider = p.str("provider_name"); payNumber = "" }
                                 .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (p.str("provider_logo").isNotBlank())
-                                    StorefrontImage(p.str("provider_logo"), Modifier.size(44.dp), stripBackground = true)
-                                Text(p.str("provider_name"), fontSize = 11.sp,
+                                if (paymentLogoUrl(p).isNotBlank())
+                                    StorefrontImage(paymentLogoUrl(p), Modifier.size(44.dp), stripBackground = false, emptyIcon = Icons.Outlined.Smartphone, showEmptyIconOnFailure = true)
+                                Text(paymentDisplayName(p.str("provider_name")), fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold, color = P.ink, maxLines = 1)
                             }
                         }

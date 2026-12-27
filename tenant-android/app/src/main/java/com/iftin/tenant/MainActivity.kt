@@ -392,6 +392,12 @@ class MainActivity : ComponentActivity() {
         }
         safely {
             val payments = rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject())
+            // Logo may be stored as logo_url/logo/image_url: normalize to
+            // provider_logo so every screen reads the database logo.
+            payments.rows().forEach { row ->
+                val logo = paymentLogoUrl(row)
+                if (logo.isNotBlank()) row.put("provider_logo", logo)
+            }
             updated.put("paymentProviders", payments)
             updated.put("paymentProvidersLive", true)
         }

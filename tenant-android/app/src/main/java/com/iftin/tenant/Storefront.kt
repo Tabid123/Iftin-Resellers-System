@@ -139,15 +139,34 @@ internal object AppUi {
 // Professional palette: light = white header/nav (Saabir item 1), dark = deep
 // green-charcoal surfaces with soft borders, tenant colour stays the accent.
 internal object P {
-    val bg: Color get() = if (AppUi.dark) Color(0xFF0D1512) else Color(0xFFF4F7F6)
-    val card: Color get() = if (AppUi.dark) Color(0xFF16211C) else Color.White
-    val header: Color get() = if (AppUi.dark) Color(0xFF101A15) else Color.White
-    val ink: Color get() = if (AppUi.dark) Color(0xFFEDF5F0) else Color(0xFF122922)
-    val muted: Color get() = if (AppUi.dark) Color(0xFF9DB4A8) else Color(0xFF62766E)
-    val border: Color get() = if (AppUi.dark) Color(0xFF26362E) else Color(0xFFE4EBE7)
-    val tint: Color get() = if (AppUi.dark) Color(0xFF1B2B22) else Color(0xFFF2F7F5)
-    val chip: Color get() = if (AppUi.dark) Color(0xFF1E3328) else Color(0xFFE2F6ED)
-    val accent: Color get() = if (AppUi.dark) Color(0xFF3ED598) else Color(0xFF076449)
+    // Tenant primary_color from the database; set when a tenant catalog
+    // loads. All UI accent/tint/chip colours derive from it (no hardcoded
+    // green); green remains only for success statuses/provider logos.
+    var primary: Color by mutableStateOf(Color(0xFF344252))
+    val bg: Color get() = if (AppUi.dark) Color(0xFF0F172A) else Color(0xFFF6F7F9)
+    val card: Color get() = if (AppUi.dark) Color(0xFF1E293B) else Color.White
+    val header: Color get() = if (AppUi.dark) Color(0xFF111C2E) else Color.White
+    val ink: Color get() = if (AppUi.dark) Color(0xFFF1F5F9) else Color(0xFF172033)
+    val muted: Color get() = if (AppUi.dark) Color(0xFFA8B3C5) else Color(0xFF667085)
+    val border: Color get() = if (AppUi.dark) Color(0xFF334155) else Color(0xFFE4E7EC)
+    val tint: Color get() = primary.copy(alpha = if (AppUi.dark) .22f else .08f)
+    val chip: Color get() = primary.copy(alpha = if (AppUi.dark) .30f else .14f)
+    val accent: Color get() = primary
+}
+
+// Payment display label only: internal IDs/keys/logic keep the DB name.
+internal fun paymentDisplayName(name: String): String =
+    if (name.contains("dahab", ignoreCase = true)) "eDahab" else name
+
+// Database payment logo may arrive under provider_logo (RPC) or logo_url /
+// logo / image_url (config rows): read every known field, first non-blank.
+internal fun paymentLogoUrl(method: JSONObject?): String {
+    if (method == null) return ""
+    for (key in listOf("provider_logo", "logo_url", "logo", "image_url", "provider_image")) {
+        val value = method.optString(key).trim()
+        if (value.isNotBlank() && value != "null") return value
+    }
+    return ""
 }
 
 internal fun tr(source: String): String = when (AppUi.lang) {
@@ -685,6 +704,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val tenant = catalog.getJSONObject("tenant")
 
     val primary = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
+    if (P.primary != primary) P.primary = primary
     val headerContent = P.accent
     val name = tenant.getString("name")
     val context = LocalContext.current
@@ -1371,7 +1391,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                         if (index == 2 && unreadNotifications > 0) Box(
                             Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
                                 .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                                .background(Color(0xFF08734D), RoundedCornerShape(20.dp))
+                                .background(primary, RoundedCornerShape(20.dp))
                                 .border(2.dp, P.header, RoundedCornerShape(20.dp))
                                 .padding(horizontal = 3.dp),
                             contentAlignment = Alignment.Center
@@ -1530,7 +1550,7 @@ private fun OfflinePurchaseDialog(catalog: JSONObject, pack: JSONObject, provide
                         }
                         Button(enabled = error == null && !busy, shape = shape, contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.weight(1f).height(42.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A), contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = P.primary, contentColor = tenantBarContentColor(P.primary)),
                             onClick = {
                                 if (!busy && method != null && price != null && error == null) {
                                     busy = true
@@ -1630,7 +1650,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     fontWeight = FontWeight.SemiBold, color = P.ink)
             }
             Text(billPrice, fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold,
-                color = Color(0xFF006E4B), textAlign = TextAlign.Center,
+                color = P.primary, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 10.dp))
             Text(pack.optString("package_name"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                 color = P.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -1653,7 +1673,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
             val shape = RoundedCornerShape(17.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(P.card)
-                    .border(1.dp, if (picked) Color(0xFF007952) else P.border, shape)
+                    .border(1.dp, if (picked) P.primary else P.border, shape)
                     .clickable { message = ""; methodId = id }.padding(horizontal = 15.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(13.dp)
@@ -1668,14 +1688,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     // fallback may only show when the DB has no logo at
                     // all: never another provider's artwork (eDahab must
                     // not show the Somtel logo), and never strip/recolour it.
-                    StorefrontImage(method.optString("provider_logo"), Modifier.fillMaxSize(),
-                        if (method.optString("provider_logo").isBlank() || method.optString("provider_logo") == "null") paymentLogo(name) else null,
+                    StorefrontImage(paymentLogoUrl(method), Modifier.fillMaxSize(),
+                        if (paymentLogoUrl(method).isBlank()) paymentLogo(name) else null,
                         crop = false, decodeWidthDp = 128,
-                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone, stripBackground = false)
+                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone, stripBackground = false, showEmptyIconOnFailure = true)
                 }
-                Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
-                Box(Modifier.size(20.dp).background(if (picked) Color(0xFF007952) else Color.Transparent, CircleShape)
-                    .border(1.6.dp, if (picked) Color(0xFF007952) else P.border, CircleShape), contentAlignment = Alignment.Center) {
+                Text(paymentDisplayName(name), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
+                Box(Modifier.size(20.dp).background(if (picked) P.primary else Color.Transparent, CircleShape)
+                    .border(1.6.dp, if (picked) P.primary else P.border, CircleShape), contentAlignment = Alignment.Center) {
                     if (picked) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
             }
@@ -1824,16 +1844,16 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 .padding(if (review) 0.dp else 4.dp),
                                 contentAlignment = Alignment.Center) {
                                 if (review) Icon(Icons.Outlined.ReceiptLong, null, tint = P.accent, modifier = Modifier.size(26.dp))
-                                else StorefrontImage(selected.optString("provider_logo"), Modifier.fillMaxSize(),
-                                    if (selected.optString("provider_logo").isBlank() || selected.optString("provider_logo") == "null")
+                                else StorefrontImage(paymentLogoUrl(selected), Modifier.fillMaxSize(),
+                                    if (paymentLogoUrl(selected).isBlank())
                                         paymentLogo(selected.optString("provider_name")) else null,
                                     crop = false, decodeWidthDp = 160,
                                     emptyIcon = Icons.Outlined.Smartphone,
-                                    iconTint = paymentTone(selected.optString("provider_name"), brand), stripBackground = false)
+                                    iconTint = paymentTone(selected.optString("provider_name"), brand), stripBackground = false, showEmptyIconOnFailure = true)
                             }
                             Column(Modifier.weight(1f)) {
                                 if (!review) {
-                                    Text(selected.optString("provider_name"),
+                                    Text(paymentDisplayName(selected.optString("provider_name")),
                                         fontWeight = FontWeight.Bold, fontSize = 20.sp, color = P.ink)
                                     Text(tr("Geli labada lambar"), fontSize = 13.sp, color = P.muted)
                                 }
@@ -1901,7 +1921,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 else String.format(Locale.US, if (confirmAmount > 0 && confirmAmount < .10) "$%.4f" else "$%.2f", confirmAmount).trimEnd('0').trimEnd('.')
                             Button(onClick = proceed, enabled = canContinue && !busy,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp), shape = RoundedCornerShape(15.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00734F),
+                                colors = ButtonDefaults.buttonColors(containerColor = P.primary,
                                     disabledContainerColor = P.muted, disabledContentColor = Color.White, contentColor = Color.White)) {
                                 Text(if (busy) tr("Sug…") else "Xaqiiji oo bixi $confirmPrice", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             }
@@ -1911,7 +1931,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                         } else {
                             Button(onClick = proceed, enabled = canContinue && !busy,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 55.dp), shape = RoundedCornerShape(15.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B),
+                                colors = ButtonDefaults.buttonColors(containerColor = P.primary,
                                     disabledContainerColor = P.muted, disabledContentColor = Color.White, contentColor = Color.White)) {
                                 Text(if (busy) tr("Sug…") else tr("Hubi dalabka"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                 Spacer(Modifier.width(10.dp))
@@ -1934,7 +1954,7 @@ private fun CheckoutPhoneField(label: String, phone: String, example: String, on
         val shape = RoundedCornerShape(13.dp)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(P.card)
-                .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF008758) else P.border, shape)
+                .border(if (focused) 2.dp else 1.dp, if (focused) primary else P.border, shape)
                 .padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1957,7 +1977,7 @@ private fun CheckoutPhoneField(label: String, phone: String, example: String, on
 
 @Composable
 private fun CheckoutNumber(label: String, phone: String, primary: Color, payment: JSONObject? = null, receiverProvider: JSONObject? = null) {
-    val paymentName = payment?.optString("provider_name").orEmpty()
+    val paymentName = paymentDisplayName(payment?.optString("provider_name").orEmpty())
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(if (paymentName.isNotBlank()) "$label ($paymentName)" else label,
@@ -2161,7 +2181,7 @@ internal fun warmCategoryImages(context: android.content.Context, categories: Li
 internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String? = null, crop: Boolean = false, decodeWidthDp: Int = 64,
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
     bundledPath: String? = null, networkAvailable: Boolean = true, imageRevision: Int = 0,
-    placeholderText: String? = null, stripBackground: Boolean = false) {
+    placeholderText: String? = null, stripBackground: Boolean = false, showEmptyIconOnFailure: Boolean = false) {
     // Database artwork as stored may be http://, a bare storage/ path, or
     // the literal "null": normalize so the exact DB image still loads
     // instead of silently falling back to bundled artwork.
@@ -2170,6 +2190,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
             raw == "null" -> ""
             raw.startsWith("http://", ignoreCase = true) -> "https://" + raw.substring(7)
             raw.startsWith("storage/") || raw.startsWith("images/") -> "/" + raw
+            // Bare DB storage path (e.g. payment-logos/x.png): same-origin.
+            raw.isNotBlank() && !raw.startsWith("/") && !raw.startsWith("data:") &&
+                !raw.contains("://") -> "/" + raw
             else -> raw
         }
     }
@@ -2190,6 +2213,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // changes (bundled path -> remote URL) and retries: the logo must never
     // flicker back to the placeholder icon once it has appeared.
     var lastBitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) } // per DB image: never show another category/package logo
+    var loadFailed by remember(cacheKey) { mutableStateOf(false) }
     // Bundled tenant logo decoded synchronously for the very first frame:
     // no placeholder-icon flash before the real logo appears.
     val bundledFirst = remember(cacheKey) {
@@ -2202,7 +2226,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
             // Category DB logo: bundled exact asset / disk cache decoded for
             // first frame, never a Wifi placeholder while it loads.
             ?: bundledPath?.removePrefix("/")?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
-            ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }
+            ?: path.takeIf { it.startsWith("/") && !it.startsWith("/offline-assets/") }
                 ?.let { runCatching { decodeRemoteImage(context, "https://iftinagents.com" + it, limit, false) }.getOrNull() }
             ?: path.takeIf { it.startsWith("https://") }
                 ?.let { runCatching { decodeRemoteImage(context, it, limit, false) }.getOrNull() }
@@ -2222,7 +2246,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
             val local = path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }?.removePrefix("/")
             // Database image FIRST (revalidated); bundled artwork only offline/fallback.
             val decoded = local?.let { decodeAsset(context.assets, it, limit) }
-                ?: path.takeIf { it.startsWith("/storage/") || it.startsWith("/images/") }?.let { if (networkAvailable) decodeRemoteImage(context, "https://iftinagents.com" + it, limit) else null }
+                ?: path.takeIf { it.startsWith("/") && !it.startsWith("/offline-assets/") }?.let { if (networkAvailable) decodeRemoteImage(context, "https://iftinagents.com" + it, limit) else null }
                 ?: path.takeIf { it.startsWith("https://") }?.let { if (networkAvailable) decodeRemoteImage(context, it, limit) else null }
                 ?: bundledPath?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
                 ?: path.takeIf { it.startsWith("/storage/") }?.removePrefix("/storage/")?.let { decodeAsset(context.assets, it, limit) }
@@ -2255,6 +2279,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                 }
             }
             if (loaded != null) { value = loaded; break }
+            if (attempt >= 3) loadFailed = true
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -2267,7 +2292,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         // DB image exists but not decoded yet: blank same-size box, no Wifi.
         // No database image and no bundled fallback artwork: show the icon,
         // never an empty tile.
-        else if (path.isBlank() && emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
+        else if ((path.isBlank() || (showEmptyIconOnFailure && loadFailed)) && emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
@@ -2555,7 +2580,7 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
                 val active = tab == index
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                        .background(if (active) Color(0xFF006D4A) else P.card)
+                        .background(if (active) primary else P.card)
                         .clickable { tab = index }.padding(vertical = 9.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -2602,7 +2627,7 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    if (isUnread) Box(Modifier.size(7.dp).background(Color(0xFF009962), CircleShape))
+                                    if (isUnread) Box(Modifier.size(7.dp).background(primary, CircleShape))
                                     Text(notification.optString("title"), Modifier.weight(1f),
                                         fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold,
                                         fontSize = (14 * scale).sp, color = P.ink)
@@ -2627,7 +2652,7 @@ private fun NotificationsPage(rows: List<JSONObject>?, failed: Boolean, primary:
         Text(detail.optString("message"), fontSize = (15 * scale).sp, lineHeight = (22 * scale).sp, color = P.ink)
         Button(onClick = { detailKey = null }, modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+            colors = ButtonDefaults.buttonColors(containerColor = P.primary, contentColor = Color.White)) {
             Text(tr("Xir"), fontWeight = FontWeight.Bold)
         }
     }
@@ -2733,7 +2758,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         // Identity: what the demo Dejinta was missing from Profile.
         item(key = "identity") { Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp))
-                .background(remember { Brush.linearGradient(listOf(Color(0xFF054637), Color(0xFF00895A))) }).padding(20.dp),
+                .background(Brush.linearGradient(listOf(primary, primary.copy(alpha = .82f)))).padding(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(55.dp).clip(RoundedCornerShape(13.dp)).background(P.card).padding(5.dp), contentAlignment = Alignment.Center) {
@@ -2742,19 +2767,19 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
             }
             Column(Modifier.weight(1f)) {
                 Text(name, fontWeight = FontWeight.Bold, fontSize = (17 * scale).sp, color = Color.White)
-                Text(tr("Adeegga Xirmo"), fontSize = (13 * scale).sp, color = Color(0xFFDAF5E7))
+                Text(tr("Adeegga Xirmo"), fontSize = (13 * scale).sp, color = tenantBarContentColor(primary).copy(alpha = .88f))
                 if (signedInPhone.isNotBlank()) Row(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text("+252 $signedInPhone", fontSize = (13 * scale).sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    Icon(Icons.Outlined.VerifiedUser, tr("Verified Account"), tint = Color(0xFFBAF9CB), modifier = Modifier.size(16.dp))
-                    Text(tr("Verified Account"), fontSize = (12 * scale).sp, color = Color(0xFFDAF5E7))
+                    Icon(Icons.Outlined.VerifiedUser, tr("Verified Account"), tint = tenantBarContentColor(primary), modifier = Modifier.size(16.dp))
+                    Text(tr("Verified Account"), fontSize = (12 * scale).sp, color = tenantBarContentColor(primary).copy(alpha = .88f))
                 }
             }
         } }
         item(key = "notif") { Column { SettingsGroupTitle(tr("Ogeysiisyada"), scale)
         SettingsBlock {
-            SettingsPrefToggle(Icons.Outlined.ReceiptLong, tr("Dalabyada"), tr("La soco dalabkaaga"), Color(0xFF007550), tenantId, "pref_orders", true, scale)
+            SettingsPrefToggle(Icons.Outlined.ReceiptLong, tr("Dalabyada"), tr("La soco dalabkaaga"), primary, tenantId, "pref_orders", true, scale)
             SettingsDivider()
             SettingsPrefToggle(Icons.Outlined.Campaign, tr("Dalacsiinta"), tr("Qiimo-dhimis iyo xirmooyin cusub"), Color(0xFF6840AC), tenantId, "pref_offers", true, scale)
             SettingsDivider()
@@ -2812,7 +2837,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         Text(tr("Adeegga Xirmo") + " · $name", fontSize = (13 * scale).sp, color = P.muted)
         Button(onClick = { aboutOpen = false }, modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+            colors = ButtonDefaults.buttonColors(containerColor = P.primary, contentColor = Color.White)) {
             Text(tr("Xir"), fontWeight = FontWeight.Bold)
         }
     }
@@ -2888,7 +2913,7 @@ private fun SettingsToggle(icon: ImageVector, title: String, subtitle: String, t
         }
         // Prototype .control: 41x24 pill, 18px knob.
         Box(Modifier.size(41.dp, 24.dp).clip(RoundedCornerShape(20.dp))
-            .background(if (checked) Color(0xFF008957) else Color(0xFFC4CFCB)).padding(3.dp),
+            .background(if (checked) P.primary else P.border).padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
             Box(Modifier.size(18.dp).background(P.card, CircleShape))
         }
@@ -2904,7 +2929,7 @@ private fun ProfileOption(label: String, icon: ImageVector, primary: Color, dest
     ) {
         Box(Modifier.size(41.dp)
             .clip(RoundedCornerShape(14.dp)).background(if (destructive && !AppUi.dark) Color(0xFFFFEAED) else P.tint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (destructive) Color(0xFFB52D3F) else Color(0xFF00764E), modifier = Modifier.size(21.dp))
+            Icon(icon, null, tint = if (destructive) Color(0xFFB52D3F) else primary, modifier = Modifier.size(21.dp))
         }
         Text(label, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             color = if (destructive) Color(0xFFB52D3F) else P.ink)

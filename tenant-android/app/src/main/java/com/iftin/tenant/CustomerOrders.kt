@@ -78,6 +78,7 @@ internal fun CustomerOrders(tenant: String, tenantName: String? = null, logo: St
 @Composable
 private fun CustomerOrdersInner(tenant: String, tenantName: String? = null, logo: String = "", primary: Color = Color(0xFF1748DD),
     providers: List<JSONObject> = emptyList(), usesShillings: Boolean = false, ayaanLogin: Boolean = false, supportPhone: String = "", onBrowse: (() -> Unit)? = null, phoneExample: String = "61 xxx xxxx", kaafiye: Boolean = false, privacyUrl: String = "") {
+    if (P.primary != primary) P.primary = primary
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("storefront-phone", Context.MODE_PRIVATE) }
     var registered by remember(tenant) { mutableStateOf(prefs.getString(tenant, null)) }
@@ -680,7 +681,7 @@ private fun NativeOrderDetails(order: JSONObject, provider: JSONObject?, status:
                 if (exportMessage.isNotBlank()) TenantNotice(exportMessage, primary)
                 Button(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF006C4B), contentColor = Color.White)) {
+                    colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)) {
                     Text(tr("Xir"), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 Spacer(Modifier.height(8.dp))
