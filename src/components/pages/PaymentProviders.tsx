@@ -15,7 +15,7 @@ import somtelLogo from '@/assets/providers/somtel-logo.jpg';
 import somnetLogo from '@/assets/providers/somnet-logo.png';
 import somlinkLogo from '@/assets/providers/somlink-logo.png';
 import amtelLogo from '@/assets/providers/amtel-logo.png';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, prepareTenantCheckout } from '@/integrations/supabase/client';
 import { workspaceQueryKey, workspaceStorage } from '@/lib/workspaceKeys';
 import { useTenant } from '@/contexts/TenantContext';
 import { useQuery } from '@tanstack/react-query';
@@ -586,59 +586,20 @@ const PaymentProviders = () => {
         }
       }
 
-      const pendingPaymentData = {
-        verified_phone: customerPhone,
-        sender_phone: cleanCustomerPaymentPhone,
-        receiver_phone: receiverNumber,
-        provider_id: packageData?.providerId,
-        package_id: packageData?.id,
-        payment_provider: selectedPaymentProvider?.provider_name || '',
-        expected_amount: parseFloat(amount),
-        status: 'pending'
-      };
-
-      const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-      let existingPendingQuery: any = supabase
-        .from('pending_online_payments')
-        .select('id')
-        .eq('sender_phone', cleanCustomerPaymentPhone)
-        .eq('receiver_phone', receiverNumber)
-        .eq('package_id', packageData?.id)
-        .eq('expected_amount', parseFloat(amount))
-        .eq('status', 'pending')
-        .gte('created_at', tenMinutesAgo);
-      existingPendingQuery = existingPendingQuery.is('discovery_id', null);
-      const { data: existingPending } = await existingPendingQuery.limit(1);
-
-      if (!(existingPending && existingPending.length > 0)) {
-        let insertSuccess = false;
-        let lastError: any = null;
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          try {
-            const { error: pendingError } = await supabase.from('pending_online_payments').insert([pendingPaymentData]);
-            if (pendingError) {
-              lastError = pendingError;
-              if (attempt < 3) await new Promise(r => setTimeout(r, 500));
-            } else {
-              insertSuccess = true;
-              break;
-            }
-          } catch (dbError: any) {
-            lastError = dbError;
-            if (attempt < 3) await new Promise(r => setTimeout(r, 500));
-          }
-        }
-        if (!insertSuccess) {
-          setIsProcessingPayment(false);
-          setShowConfirmationScreen(false);
-          setErrorType('general');
-          setErrorMessage(lastError?.message ? `Cilad farsamo: ${lastError.message}` : 'Cilad farsamo ayaa dhacday. Fadlan isku day mar kale ama la xiriir adeegga macaamiisha.');
-          setShowErrorModal(true);
-          return;
-        }
+      if (!workspaceId || !selectedPaymentProvider) {
+        throw new Error('Ganacsiga ama habka lacag-bixinta lama xaqiijin. Dib u fur xirmada.');
       }
-
-      const ussdCode = buildPaymentUssd(selectedPaymentProvider ?? paymentProviders[0] ?? {}, amount) ?? '';
+      const ussdCode = await prepareTenantCheckout({
+        tenantId: workspaceId,
+        providerId: String(packageData?.providerId ?? ''),
+        packageId: String(packageData?.id ?? ''),
+        paymentId: selectedPaymentProvider.id,
+        shownAmount: amount,
+        confirmedUssd: ussdCodeForDisplay,
+        customerPhone: customerPhone,
+        senderPhone: cleanCustomerPaymentPhone,
+        receiverPhone: receiverNumber,
+      }, buildPaymentUssd);
       setShowConfirmationScreen(false);
       setIsProcessingPayment(false);
       window.location.href = `tel:${encodeURIComponent(ussdCode)}`;
