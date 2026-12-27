@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
+import { preparePublicCheckout, type PublicCheckoutInput } from '@/lib/publicCheckout';
 
 const SUPABASE_URL = "https://bpkddmxpyeyxvjyebull.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJwa2RkbXhweWV5eHZqeWVidWxsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3NTQ5NzEsImV4cCI6MjA5NjMzMDk3MX0.vHVvxVI2x87aWeiNlzwIoCqU1y-tNlvbc0j_PJcRuvk";
@@ -58,6 +59,18 @@ export function setTenantHeader(tenantId: string | null) {
       /* listener errors must not break the app */
     }
   }
+}
+
+/** Public storefront checkout is explicitly scoped and never inherits an admin session. */
+export function prepareTenantCheckout(
+  input: PublicCheckoutInput,
+  buildDial: Parameters<typeof preparePublicCheckout>[2],
+) {
+  return preparePublicCheckout({
+    url: SUPABASE_URL,
+    publicKey: SUPABASE_PUBLISHABLE_KEY,
+    isCurrentTenant: () => currentTenantId === input.tenantId,
+  }, input, buildDial);
 }
 
 /** Subscribes to tenant switches. Returns an unsubscribe function. */

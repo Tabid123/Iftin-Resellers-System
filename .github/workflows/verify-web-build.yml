@@ -106,6 +106,9 @@ jobs:
       - name: Verify Ayaan eCommerce expiry notice
         run: bun run test -- tests/ecommerceExpiryNotice.test.ts
 
+      - name: Verify public checkout tenant isolation and stored prices
+        run: bun run test -- tests/publicCheckout.test.ts tests/checkoutPackageAmount.test.ts
+
       - name: Verify offline payment safety
         run: bun run test -- tests/offlineOrderSafety.test.ts
 
