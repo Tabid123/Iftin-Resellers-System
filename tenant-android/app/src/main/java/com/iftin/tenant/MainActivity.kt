@@ -447,6 +447,8 @@ class MainActivity : ComponentActivity() {
         }
         // These add-ons are server-controlled. The APK never decides eligibility:
         // Super Admin can enable/disable them without shipping another build.
+        updated.put("rewardsEnabled", false)
+        updated.put("rewardPackagePoints", JSONObject())
         safely {
             updated.put("rewardsEnabled", rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true")
         }

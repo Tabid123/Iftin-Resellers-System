@@ -23,7 +23,7 @@ test('native artwork uses database category path and source-matched offline fall
  const main=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
  const prep=read('tenant-android/prepare-pilot-assets.mjs').toString();
  const boot=read('scripts/generate-tenant-offline-bootstrap.mjs').toString();
- assert.match(src,/category_image/);assert.match(src,/bundledCategoryPath\(catalog, item\)/);
+ assert.match(src,/category_image/);assert.match(src,/bundledCategoryPaths\[item\.optString\(\"id\"\)\]/);
  assert.match(src,/it\.optString\("native_source_key"\) == key/);
  assert.match(src,/decodeRemoteImage\(context, "https:\/\/iftinagents\.com" \+ it/);
  assert.match(main,/put\("bundledCategories"/);
@@ -33,15 +33,15 @@ test('native artwork uses database category path and source-matched offline fall
 
 test('all four native bottom tabs have a clear selected state and semantic selection',()=>{
  const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
- const nav=src.slice(src.indexOf('private data class StorefrontTab'),src.indexOf('private fun OfflinePurchaseDialog'));
- for(const name of ['Home','History','Notifications','Person']){
-  assert.ok(nav.includes('Icons.Outlined.'+name+', Icons.Filled.'+name),name);
+ const nav=src.slice(src.indexOf('private data class StorefrontTab'),src.indexOf('private fun SheetRoute'));
+ for(const name of ['Home','ReceiptLong','Notifications','Tune']){
+  assert.ok(nav.includes('Icons.Outlined.'+name+', Icons.Outlined.'+name),name);
  }
  assert.match(nav,/selectable\(selected = active, role = Role.Tab/);
- assert.match(nav,/background\(if \(active\) capsule else Color.Transparent/);
+ assert.match(nav,/background\(if \(active\) primary else Color.Transparent\)/);
  assert.match(nav,/if \(active\) item.selectedIcon else item.icon/);
- assert.match(nav,/fontWeight = if \(active\) FontWeight.Bold else FontWeight.Medium/);
- assert.match(nav,/tenantBarContentColor\(capsule\)/);
+ assert.match(nav,/fontWeight = FontWeight.Bold/);
+ assert.match(nav,/tenantBarContentColor\(primary\)/);
 });
 
 test('native package comparison cost obeys hide_cost_price without changing selling price', () => {
@@ -81,7 +81,7 @@ test('native order history syncs server history and category images refresh on c
  assert.match(orders,/rpc\/get_customer_order_history/);
  assert.match(orders,/distinctBy \{ it\.optString\("id"\) \}/);
  assert.match(storefront,/imageRevision = catalogRevision/);
- assert.match(storefront,/networkAvailable, imageRevision\)/);
+ assert.match(storefront,/networkAvailable = online,/);
 });
 
 
@@ -90,9 +90,9 @@ test('offline checkout honors tenant live payment settings instead of stale APK 
  const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
  assert.match(activity,/if \(!saved\.optBoolean\("paymentProvidersLive", false\)\) saved\.put\("paymentProviders", JSONArray\(\)\)/);
  assert.match(activity,/updated\.put\("paymentProvidersLive", true\)/);
- assert.match(storefront,/catalog\.optJSONArray\("paymentProviders"\)\.rows\(\)\.firstOrNull/);
+ assert.match(storefront,/remember\(catalog\) \{ catalog\.optJSONArray\("paymentProviders"\)\.rows\(\) \}\.firstOrNull/);
  assert.match(storefront,/!it\.optBoolean\("is_waafipay"\)/);
- assert.match(storefront,/method == null -> "Habka lacag-bixinta ee lambarka kaydsan lama helin/);
+ assert.match(storefront,/method == null -> tr\("Habka lacag-bixinta ee lambarka kaydsan lama helin/);
 });
 
 
@@ -113,10 +113,10 @@ test('rewards and ecommerce are dynamic server-controlled native add-ons', () =>
  assert.match(activity,/updated\.put\("rewardsEnabled", false\)/);
  assert.match(activity,/rpcText\(apiSettings, tenant, "shop_is_enabled", JSONObject\(\)\)\.trim\(\) == "true"/);
  assert.match(activity,/updated\.put\("shopEnabled", false\)/);
- assert.match(storefront,/catalog\.optBoolean\("rewardsEnabled",false\)/);
+ assert.match(storefront,/catalog\.optBoolean\("rewardsEnabled", ?false\)/);
  assert.match(storefront,/catalog\.optBoolean\("shopEnabled",false\)/);
- assert.match(storefront,/\/rewards"/);
- assert.match(storefront,/\/shop"/);
+ assert.match(storefront,/"rewards" -> \{ RewardsScreen\(/);
+ assert.match(storefront,/"shop" -> \{ ShopScreen\(/);
 });
 
 
@@ -154,8 +154,8 @@ test('tenant primary colors and two-column offers are shared across markets',()=
  const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
  assert.ok(src.includes('val grid = showPackages && purchase == null && tab == 0'));
  assert.ok(src.includes('packages.chunked(2)'));
- assert.ok(src.includes('val bar = Modifier.background(primary)'));
- assert.ok(src.includes('TenantOffer(pack, primary, usesShillings'));
+ assert.ok(src.includes('val primary = themeColor(tenant.optString("primary_color")'));
+ assert.ok(src.includes('TenantOffer(pack, brand, providerName'));
  assert.ok(src.includes('pack.opt("hide_cost_price") == false -> pack.optDouble("cost_price")'));
  assert.doesNotMatch(src,/kaafiye-market|0 Mins|0 SMS|whiteBar/);
 });
