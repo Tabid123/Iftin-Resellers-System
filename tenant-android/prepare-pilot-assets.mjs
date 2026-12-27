@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { projectNativePackage } from './native-package-fields.mjs';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
@@ -44,7 +44,7 @@ const packages = Object.fromEntries(Object.entries(snapshot.packages).map(([prov
 ]));
 const output = 'tenant-android/app/build/storefront-assets';
 await mkdir(output, { recursive: true });
-await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, slug, play_package_id: playPackageId, market: snapshot.tenant.market, delivery_mode: snapshot.tenant.delivery_mode, logo_url: snapshot.tenant.logo_url, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color, status: snapshot.tenant.status, plan_id: snapshot.tenant.plan_id, trial_ends_at: snapshot.tenant.trial_ends_at, current_period_end: snapshot.tenant.current_period_end, suspension_reason: snapshot.tenant.suspension_reason, suspended_at: snapshot.tenant.suspended_at, suspension_kind: snapshot.tenant.suspension_kind }, providers, packages, featuredPackages: snapshot.featuredPackages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image, native_source_key, rotation_interval }) => ({ banner_image, source_key: native_source_key, rotation_interval })) }));
+await writeFile(output + '/catalog.json', JSON.stringify({ tenant: { id, name, slug, play_package_id: playPackageId, market: snapshot.tenant.market, delivery_mode: snapshot.tenant.delivery_mode, logo_url: snapshot.tenant.logo_url, support_phone: snapshot.tenant.support_phone, primary_color: snapshot.tenant.primary_color, accent_color: snapshot.tenant.accent_color, status: snapshot.tenant.status, plan_id: snapshot.tenant.plan_id, trial_ends_at: snapshot.tenant.trial_ends_at, current_period_end: snapshot.tenant.current_period_end, suspension_reason: snapshot.tenant.suspension_reason, suspended_at: snapshot.tenant.suspended_at, suspension_kind: snapshot.tenant.suspension_kind }, providers, packages, featuredPackages: snapshot.featuredPackages, paymentProviders: snapshot.paymentProviders.map(({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix }) => ({ id, provider_name, provider_logo, is_waafipay, prefix_code, payment_number, ussd_code_template, ussd_prefix })), rewardsEnabled: snapshot.rewardsEnabled === true, shopEnabled: snapshot.shopEnabled === true, simEnabled: snapshot.simEnabled === true, simWaafiEnabled: snapshot.simWaafiEnabled === true, simWhatsapp: snapshot.simWhatsapp || '', categories: snapshot.categories, banners: snapshot.banners.filter(banner => banner.media_type !== "video").map(({ banner_image, native_source_key, rotation_interval }) => ({ banner_image, source_key: native_source_key, rotation_interval })) }));
 await writeFile(output + '/catalog-api.json', JSON.stringify({ url, publicKey }));
 
 await cp('public/storage/logos', output + '/logos', { recursive: true });
@@ -136,18 +136,39 @@ execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none'
 execFileSync('convert', [splashCircle, '-background', 'none', '-gravity', 'center',
   '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
 
-const edahab = snapshot.paymentProviders.find(p => p.provider_name.trim().toLowerCase() === 'edahab');
-if (edahab && slug === 'kaafiye-market') {
+const edahab = snapshot.paymentProviders.find(p => /dahab/i.test(p.provider_name || ''));
+if (edahab) {
   const dest = output + '/payment-logos/edahab-native.png';
-  const src = edahab.provider_logo || '';
-  if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
-    await cp('public' + src, dest);
-  } else {
-    const remote = new URL(src);
-    if (remote.origin !== new URL(url).origin || !remote.pathname.startsWith('/storage/v1/object/public/provider-logos/')) throw Error('Invalid payment logo');
-    const response = await fetch(remote, { redirect: 'error' });
-    if (!response.ok) throw Error('Missing eDahab image');
-    await writeFile(dest, new Uint8Array(await response.arrayBuffer()));
+  // The eDahab payment logo is exactly the database provider_logo for
+  // that payment row. Never substitute another provider's artwork
+  // (Somtel): if the DB row has no logo, bundle none and the app shows
+  // its generic icon until a logo is added in the database.
+  const src = String(edahab.provider_logo || '').trim();
+  if (!src || src === 'null') await rm(dest, { force: true });
+  else {
+    if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
+      await cp('public' + src, dest);
+    } else if (src.startsWith('data:image/')) {
+      const base64 = src.slice(src.indexOf(',') + 1);
+      await writeFile(dest, Buffer.from(base64, 'base64'));
+    } else {
+      // DB logo as stored: absolute URL, or same-origin /storage/... path.
+      const remote = /^https?:\/\//i.test(src) ? new URL(src)
+        : new URL(src.startsWith('/') ? src : '/' + src, 'https://iftinagents.com');
+      const response = await fetch(remote);
+      if (!response.ok) throw Error('Missing eDahab image');
+      await writeFile(dest, new Uint8Array(await response.arrayBuffer()));
+    }
+    // SVG artwork stored under a .png name must become a real PNG, and
+    // transparent padding must not shrink the logo inside its tile.
+    const head = (await readFile(dest)).subarray(0, 512).toString('utf8');
+    if (head.includes('<svg')) {
+      execFileSync('rsvg-convert', ['--width', '384', '--keep-aspect-ratio', '--output', dest + '.png', dest]);
+      await cp(dest + '.png', dest);
+    }
+    execFileSync('convert', [dest, '-trim', '+repage', dest + '.trim.png']);
+    await cp(dest + '.trim.png', dest);
+    execFileSync('identify', [dest]);
+    console.log('eDahab payment logo bundled from payment provider DB logo');
   }
-  execFileSync('identify', [dest]);
 }

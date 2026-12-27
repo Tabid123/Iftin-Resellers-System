@@ -25,6 +25,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TestTelemetry.onCreate(this)
         if (com.google.firebase.FirebaseApp.getApps(this).isNotEmpty()) {
             ensureTenantPushChannel(this)
             val prefs = getSharedPreferences("tenant-push-permissions", MODE_PRIVATE)
@@ -55,33 +73,46 @@ class MainActivity : ComponentActivity() {
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 !prefs.getBoolean("requested", false)) {
                 prefs.edit().putBoolean("requested", true).apply()
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 723)
+                window.decorView.postDelayed({ requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 723) }, 2500)
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        val splash = getColor(R.color.tenant_splash_background)
+        AppUi.load(this)
+        // Only Android system splash; no in-app splash.
+        val splash = android.graphics.Color.WHITE
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(splash))
         window.statusBarColor = splash
         window.navigationBarColor = splash
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         setContent {
             MaterialTheme {
-                Surface(Modifier.fillMaxSize(), color = Color(splash)) {
-                    var catalog by remember { mutableStateOf<JSONObject?>(null) }
+                Surface(Modifier.fillMaxSize(), color = P.header) {
+                    // Parse before first frame: Android splash goes straight to
+                    // home/login, no white screen after it. Total launch time
+                    // is unchanged (parse previously happened behind white).
+                    var catalog by remember { mutableStateOf<JSONObject?>(readCatalog()) }
 
                     var activeProvider by rememberSaveable { mutableStateOf<String?>(null) }
 
                     LaunchedEffect(Unit) {
-                        catalog = withContext(Dispatchers.IO) { readCatalog()?.also { warmStorefrontBanner(this@MainActivity, it) } }
+                        while (catalog == null) {
+                            delay(1500)
+                            catalog = withContext(Dispatchers.IO) { readCatalog() }
+                        }
                     }
 
-                    if (catalog == null) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.tenant_splash_logo), null, Modifier.then(Modifier.size(220.dp)))
-                    }
                     val catalogReady = catalog != null
+                    LaunchedEffect(catalogReady) {
+                        if (catalogReady) TestTelemetry.onCatalogReady(this@MainActivity, catalog?.optJSONObject("tenant")?.optString("slug") ?: "")
+                    }
                     var catalogRevision by remember { mutableIntStateOf(0) }
                     LaunchedEffect(catalogReady) {
                         if (!catalogReady) return@LaunchedEffect
+                        delay(150) // flags first, fast
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             coroutineScope {
                                 val tenantId = catalog?.getJSONObject("tenant")?.getString("id") ?: return@coroutineScope
@@ -103,7 +134,11 @@ class MainActivity : ComponentActivity() {
                                         if (force) {
                                             val current = catalog ?: break
                                             val selectedProvider = activeProvider
-                                            // Iftin banner toggle first, on its own: the full
+                                            // SIM/Rewards/Shop flags FIRST (parallel), assign immediately:
+                                            // home cards appear early, not after full sequential refresh.
+                                            val flagged = withContext(Dispatchers.IO) { refreshFlags(current) }
+                                            if (flagged != null) catalog = flagged
+                                                                                        // Iftin banner toggle first, on its own: the full
                                             // refresh is many sequential RPCs, so an ON banner
                                             // appeared late and an OFF one could linger from
                                             // cache. Apply this one small RPC as soon as it
@@ -117,7 +152,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 catalog?.let { catalog = JSONObject(it.toString()).put("showIftinBanner", show) }
                                             }
-                                            val next = withContext(Dispatchers.IO) { refresh(current, selectedProvider) }
+                                                                                        val next = withContext(Dispatchers.IO) { refresh(flagged ?: current, selectedProvider) }
                                             flagJob.cancel()
                                             lastFullRefresh = android.os.SystemClock.elapsedRealtime()
                                             if (next != null) {
@@ -127,7 +162,7 @@ class MainActivity : ComponentActivity() {
                                                         .putString("catalog-offline-v1", next.toString()).apply()
                                                 }
                                             }
-                                            catalogRevision++
+                                            if (next != null) catalogRevision++ // unchanged: no image re-decode
                                             force = false
                                         }
                                         val event = withTimeoutOrNull(if (realtime.connected) 60_000L else 10_000L) {
@@ -159,13 +194,14 @@ class MainActivity : ComponentActivity() {
                     catalog?.let { data ->
                         val tenant = data.getJSONObject("tenant")
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
+                        val darkBars = AppUi.dark
                         SideEffect {
-                            window.statusBarColor = barColor.toArgb()
-                            window.navigationBarColor = barColor.toArgb()
-                            val darkIcons = barColor.luminance() > .179f
+                            val bar = if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
+                            window.statusBarColor = bar
+                            window.navigationBarColor = bar
                             WindowCompat.getInsetsController(window, window.decorView).apply {
-                                isAppearanceLightStatusBars = darkIcons
-                                isAppearanceLightNavigationBars = darkIcons
+                                isAppearanceLightStatusBars = !darkBars
+                                isAppearanceLightNavigationBars = !darkBars
                             }
                         }
                         val tenantId = tenant.getString("id")
@@ -190,7 +226,7 @@ class MainActivity : ComponentActivity() {
                             onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
                         }
                         val signedInPhone = phone
-                        Box(Modifier.fillMaxSize().background(barColor)) {
+                        Box(Modifier.fillMaxSize().background(P.header)) {
                             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         val config = data.optJSONObject("nativeConfig") ?: JSONObject()
                         val installedVersion = remember {
@@ -335,6 +371,26 @@ class MainActivity : ComponentActivity() {
         assets.open("catalog-api.json").bufferedReader().use { JSONObject(it.readText()) }
     }
 
+    private fun refreshFlags(current: JSONObject): JSONObject? {
+        val tenant = current.getJSONObject("tenant"); val tid = tenant.getString("id")
+        val out = JSONObject(current.toString()); var changed = false
+        val jobs = listOf<() -> Unit>(
+            { runCatching { val v = rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true"
+                synchronized(out) { if (out.optBoolean("rewardsEnabled", false) != v) { out.put("rewardsEnabled", v); changed = true } } } },
+            { runCatching { val v = rpcText(apiSettings, tenant, "shop_is_enabled", JSONObject()).trim() == "true"
+                synchronized(out) { if (out.optBoolean("shopEnabled", false) != v) { out.put("shopEnabled", v); changed = true } } } },
+            { runCatching { val sim = loadTenantRows(tid, "sim-feature",
+                    "tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.$tid&limit=1").optJSONObject(0)
+                if (sim != null) synchronized(out) {
+                    if (out.optBoolean("simEnabled", false) != sim.optBoolean("enabled", false)) changed = true
+                    out.put("simEnabled", sim.optBoolean("enabled", false))
+                    out.put("simWaafiEnabled", sim.optBoolean("waafipay_enabled", false))
+                    out.put("simWhatsapp", sim.optString("whatsapp_number")) } } }
+        ).map { Thread(it) }
+        jobs.forEach { it.start() }; jobs.forEach { it.join() }
+        return if (changed) out else null
+    }
+
     private fun refresh(current: JSONObject, activeProvider: String?): JSONObject? {
         val tenant = current.getJSONObject("tenant")
         val tid = tenant.getString("id")
@@ -354,6 +410,12 @@ class MainActivity : ComponentActivity() {
         }
         safely {
             val payments = rpc(apiSettings, tenant, "get_active_payment_providers", JSONObject())
+            // Logo may be stored as logo_url/logo/image_url: normalize to
+            // provider_logo so every screen reads the database logo.
+            payments.rows().forEach { row ->
+                val logo = paymentLogoUrl(row)
+                if (logo.isNotBlank()) row.put("provider_logo", logo)
+            }
             updated.put("paymentProviders", payments)
             updated.put("paymentProvidersLive", true)
         }
@@ -385,11 +447,9 @@ class MainActivity : ComponentActivity() {
         }
         // These add-ons are server-controlled. The APK never decides eligibility:
         // Super Admin can enable/disable them without shipping another build.
-        updated.put("rewardsEnabled", false)
         safely {
             updated.put("rewardsEnabled", rpcText(apiSettings, tenant, "rewards_is_enabled", JSONObject()).trim() == "true")
         }
-        updated.put("rewardPackagePoints", JSONObject())
         if (updated.optBoolean("rewardsEnabled", false)) safely {
             val rewards = loadTenantRows(tid, "reward-package-badges",
                 "tenant_reward_packages?select=package_id,points&tenant_id=eq.$tid&points=gt.0")
@@ -399,6 +459,16 @@ class MainActivity : ComponentActivity() {
                     if (points.isFinite() && points > 0) put(row.getString("package_id"), points)
                 }
             })
+        }
+safely {
+            val sim = loadTenantRows(tid, "sim-feature",
+                "tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.$tid&limit=1")
+                .optJSONObject(0)
+            if (sim != null) {
+                updated.put("simEnabled", sim.optBoolean("enabled", false))
+                updated.put("simWaafiEnabled", sim.optBoolean("waafipay_enabled", false))
+                updated.put("simWhatsapp", sim.optString("whatsapp_number"))
+            }
         }
         // Iftin logo banner: Super Admin per-tenant toggle, default ON in DB.
         // Start from false every refresh and only turn true on a confirmed
@@ -431,12 +501,12 @@ class MainActivity : ComponentActivity() {
         val keys = packages.keys().asSequence().toList()
         keys.filterNot { it in ids }.forEach { packages.remove(it) }
         var categories = current.optJSONArray("categories").rows().filter { it.optString("provider_id") in ids }
-        for (id in ids.sortedBy { if (it == activeProvider) 0 else 1 }) {
+        val providerThreads = ids.sortedBy { if (it == activeProvider) 0 else 1 }.map { id -> Thread {
             val input = JSONObject().put("p_provider_id", id)
             safely {
                 val packageRpc = if (usesHargeisaMarket(tenant)) "get_kaafiye_preview_packages" else "get_public_packages"
                 val fresh = rpc(apiSettings, tenant, packageRpc, input)
-                packages.put(id, JSONArray(fresh.rows().filter { pack ->
+                synchronized(packages) { packages.put(id, JSONArray(fresh.rows().filter { pack ->
                     pack.opt("is_discovery_root") != true && (pack.optString("selling_price").toBigDecimalOrNull()?.signum() ?: 0) > 0
                 }.map { pack ->
                     // Respect the same visibility flag as the web storefront. A
@@ -455,18 +525,19 @@ class MainActivity : ComponentActivity() {
                         .put("cost_price", visibleCost ?: JSONObject.NULL)
                         .put("category_id", pack.optString("category_id"))
                         .put("connection_type_label", pack.optString("connection_type_label"))
-                }))
+                })) }
             }
             safely {
                 val fresh = rpc(apiSettings, tenant, "get_active_categories", input)
-                categories = categories.filter { it.optString("provider_id") != id } + fresh.rows().map { category ->
+                synchronized(packages) { categories = categories.filter { it.optString("provider_id") != id } + fresh.rows().map { category ->
                     JSONObject().put("id", category.getString("id"))
                         .put("provider_id", id)
                         .put("category_name", category.optString("category_name"))
                         .put("category_image", category.optString("category_image"))
-                }
+                } }
             }
-        }
+        } }
+        providerThreads.forEach { it.start() }; providerThreads.forEach { it.join() }
         updated.put("packages", packages)
         updated.put("categories", JSONArray(categories))
         return if (updated.toString() == current.toString()) null else updated
