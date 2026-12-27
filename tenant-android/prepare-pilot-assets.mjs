@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { projectNativePackage } from './native-package-fields.mjs';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
-const slug = process.env.TENANT_SLUG ?? 'ayaan';
+const slug = 'hurdaaye'; // TEMP Hurdaaye test APK
 if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) || snapshot.tenant.slug !== slug) {
   throw new Error('Invalid tenant slug or snapshot mismatch');
 }
@@ -139,12 +139,13 @@ execFileSync('convert', [splashCircle, '-background', 'none', '-gravity', 'cente
 const edahab = snapshot.paymentProviders.find(p => /dahab/i.test(p.provider_name || ''));
 if (edahab) {
   const dest = output + '/payment-logos/edahab-native.png';
-  // Database eDahab logo first. Some tenants (Hurdaaye) have no payment
-  // provider_logo in the DB, which left an empty tile: fall back to the
-  // tenant's own Somtel provider logo from the database, never a blank.
-  const somtel = snapshot.providers.find(p => /somtel/i.test(p.provider_name || ''));
-  const src = String(edahab.provider_logo || somtel?.provider_logo || '').trim();
-  if (src) {
+  // The eDahab payment logo is exactly the database provider_logo for
+  // that payment row. Never substitute another provider's artwork
+  // (Somtel): if the DB row has no logo, bundle none and the app shows
+  // its generic icon until a logo is added in the database.
+  const src = String(edahab.provider_logo || '').trim();
+  if (!src || src === 'null') await rm(dest, { force: true });
+  else {
     if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
       await cp('public' + src, dest);
     } else if (src.startsWith('data:image/')) {
@@ -167,15 +168,7 @@ if (edahab) {
     }
     execFileSync('convert', [dest, '-trim', '+repage', dest + '.trim.png']);
     await cp(dest + '.trim.png', dest);
-    // A white wordmark on transparency is invisible on the white payment
-    // tile: flatten it onto Somtel yellow so the logo actually shows.
-    const stats = execFileSync('identify', ['-format', '%[fx:mean.r],%[fx:mean.g],%[fx:mean.b],%[fx:mean.a]', dest], { encoding: 'utf8' })
-      .split(',').map(Number);
-    if (stats.length === 4 && stats.every(Number.isFinite) && stats[3] < 0.9 && stats[0] > 0.92 && stats[1] > 0.92 && stats[2] > 0.92) {
-      execFileSync('convert', [dest, '-background', '#FFCC33', '-flatten', dest + '.flat.png']);
-      await cp(dest + '.flat.png', dest);
-    }
     execFileSync('identify', [dest]);
-    console.log(`eDahab payment logo bundled from ${edahab.provider_logo ? 'payment provider DB logo' : 'Somtel provider DB logo (payment logo missing in DB)'}`);
+    console.log('eDahab payment logo bundled from payment provider DB logo');
   }
 }

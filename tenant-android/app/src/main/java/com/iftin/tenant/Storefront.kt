@@ -1595,7 +1595,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
     }
     var methodId by rememberSaveable { mutableStateOf<String?>(null) }
     var dialogOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(methods) { if (!offline && methodId == null) methodId = methods.firstOrNull()?.optString("id") }
+    LaunchedEffect(methods) { if (!offline && methods.none { it.optString("id") == methodId }) methodId = methods.firstOrNull()?.optString("id") }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
@@ -1650,9 +1650,14 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                 Box(Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(P.card)
                     .border(1.dp, tone.copy(alpha = .45f), RoundedCornerShape(13.dp)).padding(3.dp),
                     contentAlignment = Alignment.Center) {
-                    StorefrontImage(method.optString("provider_logo"), Modifier.fillMaxSize(), paymentLogo(name),
+                    // Database payment logo exactly as stored. A bundled
+                    // fallback may only show when the DB has no logo at
+                    // all: never another provider's artwork (eDahab must
+                    // not show the Somtel logo), and never strip/recolour it.
+                    StorefrontImage(method.optString("provider_logo"), Modifier.fillMaxSize(),
+                        if (method.optString("provider_logo").isBlank() || method.optString("provider_logo") == "null") paymentLogo(name) else null,
                         crop = false, decodeWidthDp = 128,
-                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone, stripBackground = true)
+                        emptyIcon = Icons.Outlined.Smartphone, iconTint = tone, stripBackground = false)
                 }
                 Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = P.ink)
                 Box(Modifier.size(20.dp).background(if (picked) Color(0xFF007952) else Color.Transparent, CircleShape)
@@ -1806,9 +1811,11 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 contentAlignment = Alignment.Center) {
                                 if (review) Icon(Icons.Outlined.ReceiptLong, null, tint = P.accent, modifier = Modifier.size(26.dp))
                                 else StorefrontImage(selected.optString("provider_logo"), Modifier.fillMaxSize(),
-                                    paymentLogo(selected.optString("provider_name")), crop = false, decodeWidthDp = 160,
+                                    if (selected.optString("provider_logo").isBlank() || selected.optString("provider_logo") == "null")
+                                        paymentLogo(selected.optString("provider_name")) else null,
+                                    crop = false, decodeWidthDp = 160,
                                     emptyIcon = Icons.Outlined.Smartphone,
-                                    iconTint = paymentTone(selected.optString("provider_name"), brand), stripBackground = true)
+                                    iconTint = paymentTone(selected.optString("provider_name"), brand), stripBackground = false)
                             }
                             Column(Modifier.weight(1f)) {
                                 if (!review) {
@@ -2141,6 +2148,17 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color = Color.Unspecified,
     bundledPath: String? = null, networkAvailable: Boolean = true, imageRevision: Int = 0,
     placeholderText: String? = null, stripBackground: Boolean = false) {
+    // Database artwork as stored may be http://, a bare storage/ path, or
+    // the literal "null": normalize so the exact DB image still loads
+    // instead of silently falling back to bundled artwork.
+    val path = path.trim().let { raw ->
+        when {
+            raw == "null" -> ""
+            raw.startsWith("http://", ignoreCase = true) -> "https://" + raw.substring(7)
+            raw.startsWith("storage/") || raw.startsWith("images/") -> "/" + raw
+            else -> raw
+        }
+    }
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = (decodeWidthDp * density).toInt().coerceAtLeast(1)
@@ -2151,7 +2169,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     val pinned = decodeWidthDp <= 160 && fallback != null
     fun cached(): ImageBitmap? = (if (pinned) pinnedStorefrontImages[cacheKey] else null)
         ?: storefrontImages.get(cacheKey)
-        ?: fallback?.let { storefrontImages.get("$it:$limit") }
+        // Fallback-key cache may hold a different row's DB image: only use
+        // it when this row has no database image of its own.
+        ?: if (path.isBlank()) fallback?.let { storefrontImages.get("$it:$limit") } else null
     // Keep the last successfully loaded bitmap across recompositions, cache-key
     // changes (bundled path -> remote URL) and retries: the logo must never
     // flicker back to the placeholder icon once it has appeared.
@@ -2214,9 +2234,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                 if (decoded != null) lastBitmap = decoded
                 if (decoded != null) {
                     storefrontImages.put(cacheKey, decoded)
-                    // Also under the fallback key cached() checks first, so a
-                    // recreated composition finds it immediately (no placeholder flash).
-                    fallback?.let { storefrontImages.put("$it:$limit", decoded) }
+                    // Under the fallback key only for rows with no DB image,
+                    // so one payment's logo can never appear on another.
+                    if (path.isBlank()) fallback?.let { storefrontImages.put("$it:$limit", decoded) }
                     if (pinned) pinnedStorefrontImages[cacheKey] = decoded
                 }
             }
@@ -2344,8 +2364,14 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
         try {
             conn.connectTimeout = 5000
             conn.readTimeout = 5000
-            conn.instanceFollowRedirects = false
-            if (conn.responseCode != 200 || conn.contentType?.startsWith("image/") != true) return@runCatching null
+            // Database logo URLs may redirect (storage/CDN) or be served as
+            // octet-stream: follow https redirects and let the decode below
+            // be the proof it is an image, not the content-type header.
+            conn.instanceFollowRedirects = true
+            if (conn.responseCode != 200) return@runCatching null
+            val type = conn.contentType?.lowercase().orEmpty()
+            if (type.isNotEmpty() && !type.startsWith("image/") &&
+                type != "application/octet-stream" && type != "binary/octet-stream") return@runCatching null
             conn.inputStream.use { input -> temp.outputStream().use { output ->
                 val buffer = ByteArray(8192)
                 var total = 0
