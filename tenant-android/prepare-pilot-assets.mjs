@@ -137,18 +137,45 @@ execFileSync('convert', [splashCircle, '-background', 'none', '-gravity', 'cente
   '-extent', '640x640', iconDir + '/tenant_splash_logo.png']);
 
 const edahab = snapshot.paymentProviders.find(p => /dahab/i.test(p.provider_name || ''));
-if (edahab && edahab.provider_logo) {
+if (edahab) {
   const dest = output + '/payment-logos/edahab-native.png';
-  const src = edahab.provider_logo || '';
-  if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
-    await cp('public' + src, dest);
-  } else {
-    // DB logo as stored: absolute URL, or same-origin /storage/... path.
-    const remote = /^https?:\/\//i.test(src) ? new URL(src)
-      : new URL(src.startsWith('/') ? src : '/' + src, 'https://iftinagents.com');
-    const response = await fetch(remote);
-    if (!response.ok) throw Error('Missing eDahab image');
-    await writeFile(dest, new Uint8Array(await response.arrayBuffer()));
+  // Database eDahab logo first. Some tenants (Hurdaaye) have no payment
+  // provider_logo in the DB, which left an empty tile: fall back to the
+  // tenant's own Somtel provider logo from the database, never a blank.
+  const somtel = snapshot.providers.find(p => /somtel/i.test(p.provider_name || ''));
+  const src = String(edahab.provider_logo || somtel?.provider_logo || '').trim();
+  if (src) {
+    if (src.startsWith('/offline-assets/tenant-bootstrap/') && !src.includes('..')) {
+      await cp('public' + src, dest);
+    } else if (src.startsWith('data:image/')) {
+      const base64 = src.slice(src.indexOf(',') + 1);
+      await writeFile(dest, Buffer.from(base64, 'base64'));
+    } else {
+      // DB logo as stored: absolute URL, or same-origin /storage/... path.
+      const remote = /^https?:\/\//i.test(src) ? new URL(src)
+        : new URL(src.startsWith('/') ? src : '/' + src, 'https://iftinagents.com');
+      const response = await fetch(remote);
+      if (!response.ok) throw Error('Missing eDahab image');
+      await writeFile(dest, new Uint8Array(await response.arrayBuffer()));
+    }
+    // SVG artwork stored under a .png name must become a real PNG, and
+    // transparent padding must not shrink the logo inside its tile.
+    const head = (await readFile(dest)).subarray(0, 512).toString('utf8');
+    if (head.includes('<svg')) {
+      execFileSync('rsvg-convert', ['--width', '384', '--keep-aspect-ratio', '--output', dest + '.png', dest]);
+      await cp(dest + '.png', dest);
+    }
+    execFileSync('convert', [dest, '-trim', '+repage', dest + '.trim.png']);
+    await cp(dest + '.trim.png', dest);
+    // A white wordmark on transparency is invisible on the white payment
+    // tile: flatten it onto Somtel yellow so the logo actually shows.
+    const stats = execFileSync('identify', ['-format', '%[fx:mean.r],%[fx:mean.g],%[fx:mean.b],%[fx:mean.a]', dest], { encoding: 'utf8' })
+      .split(',').map(Number);
+    if (stats.length === 4 && stats.every(Number.isFinite) && stats[3] < 0.9 && stats[0] > 0.92 && stats[1] > 0.92 && stats[2] > 0.92) {
+      execFileSync('convert', [dest, '-background', '#FFCC33', '-flatten', dest + '.flat.png']);
+      await cp(dest + '.flat.png', dest);
+    }
+    execFileSync('identify', [dest]);
+    console.log(`eDahab payment logo bundled from ${edahab.provider_logo ? 'payment provider DB logo' : 'Somtel provider DB logo (payment logo missing in DB)'}`);
   }
-  execFileSync('identify', [dest]);
 }

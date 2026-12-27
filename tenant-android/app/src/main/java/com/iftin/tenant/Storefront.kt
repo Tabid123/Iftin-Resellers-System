@@ -2092,12 +2092,15 @@ internal fun stripLogoBackground(source: ImageBitmap): ImageBitmap = runCatching
         }
     }
     // Trim fully-transparent borders so the logo fills its box.
-    var minX = w; var minY = h; var maxX = -1; var maxY = -1
+    var minX = w; var minY = h; var maxX = -1; var maxY = -1; var opaque = 0
     for (y in 0 until h) for (x in 0 until w) if (alpha(px[y * w + x]) > 12) {
+        opaque++
         if (x < minX) minX = x; if (x > maxX) maxX = x
         if (y < minY) minY = y; if (y > maxY) maxY = y
     }
-    if (maxX < 0) return@runCatching source
+    // Stripping must never erase the logo itself (e.g. a light eDahab
+    // wordmark on a light background): keep the original artwork.
+    if (maxX < 0 || opaque < w * h / 500) return@runCatching source
     if (minX == 0 && minY == 0 && maxX == w - 1 && maxY == h - 1) bmp.asImageBitmap()
     else Bitmap.createBitmap(bmp, minX, minY, maxX - minX + 1, maxY - minY + 1).asImageBitmap()
 }.getOrDefault(source)
@@ -2145,6 +2148,11 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // no placeholder-icon flash before the real logo appears.
     val bundledFirst = remember(cacheKey) {
         cached()
+            // Bundled DB artwork (offline-assets) is the exact database logo:
+            // decode it for the first frame, before any generic fallback.
+            ?: path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }
+                ?.let { runCatching { decodeAsset(context.assets, it.removePrefix("/"), limit) }.getOrNull() }
+                ?.let { if (stripBackground) stripLogoBackgroundCached(cacheKey, it) else it }
             // Category DB logo: bundled exact asset / disk cache decoded for
             // first frame, never a Wifi placeholder while it loads.
             ?: bundledPath?.removePrefix("/")?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
@@ -2158,7 +2166,10 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     val bitmap by produceState<ImageBitmap?>(bundledFirst ?: lastBitmap, cacheKey, networkAvailable) {
         if (value == null) value = lastBitmap
         var attempt = 0
-        while (value == null && attempt < 3) {
+        // A bundled fallback may already be showing, but the database image
+        // (path) must still load and replace it; otherwise a missing/blank
+        // fallback asset leaves an empty tile forever (eDahab payment logo).
+        while (attempt < 3 && (value == null || path.isNotBlank())) {
             if (attempt > 0) delay(1200L * attempt)
             attempt++
             val loaded = withContext(Dispatchers.IO) {
@@ -2197,7 +2208,7 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                     if (pinned) pinnedStorefrontImages[cacheKey] = decoded
                 }
             }
-            if (loaded != null) value = loaded
+            if (loaded != null) { value = loaded; break }
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -2208,7 +2219,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
         // Tenant logos (fallback asset): blank same-size box while loading,
         // never a phone placeholder icon.
         // DB image exists but not decoded yet: blank same-size box, no Wifi.
-        else if (fallback == null && path.isBlank() && emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
+        // No database image and no bundled fallback artwork: show the icon,
+        // never an empty tile.
+        else if (path.isBlank() && emptyIcon != null) Icon(emptyIcon, contentDescription = null, tint = if (iconTint == Color.Unspecified) P.muted else iconTint, modifier = Modifier.size(28.dp))
     }
 }
 
