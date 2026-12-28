@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { CLASSIC_STOREFRONT_FLAG, projectNativeDesignFlags } from '../tenant-android/native-design-flags.mjs';
 
 async function readDotEnv() {
   try {
@@ -154,8 +155,15 @@ try { rewardsEnabled = (await rpc('rewards_is_enabled', tenantId)) === true; } c
 try { shopEnabled = (await rpc('shop_is_enabled', tenantId)) === true; } catch {}
 try { const sim = (await fetchJson(`${supabaseUrl}/rest/v1/tenant_sim_features?select=enabled,waafipay_enabled,whatsapp_number&tenant_id=eq.${encodeURIComponent(tenantId)}&limit=1`, { headers: { 'x-tenant-id': tenantId } }))?.[0];
   if (sim) { simEnabled = sim.enabled === true; simWaafiEnabled = sim.waafipay_enabled === true; simWhatsapp = sim.whatsapp_number || ''; } } catch {}
+// Bundle the selected design so a new APK uses that tenant's chosen layout
+// even when its first launch is offline. Only this public preference is copied.
+const designRows = await fetchJson(
+  `${supabaseUrl}/rest/v1/tenant_native_app_features?select=feature_key,enabled&tenant_id=eq.${encodeURIComponent(tenantId)}&feature_key=eq.${CLASSIC_STOREFRONT_FLAG}`,
+  { headers: { 'x-tenant-id': tenantId } },
+);
+const nativeFeatures = projectNativeDesignFlags(designRows);
 const snapshot = {
-  rewardsEnabled, shopEnabled, simEnabled, simWaafiEnabled, simWhatsapp,
+  nativeFeatures, rewardsEnabled, shopEnabled, simEnabled, simWaafiEnabled, simWhatsapp,
   version: 1,
   generated_at: new Date().toISOString(),
   tenant,

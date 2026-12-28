@@ -1,0 +1,60 @@
+name: Build current native tenant preview
+run-name: Native preview • ${{ github.event_name == 'pull_request' && 'hurdaaye' || inputs.tenant_slug }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant_slug:
+        description: Tenant slug (uses its current Super Admin design selection)
+        required: true
+        type: string
+  pull_request:
+    branches: [main]
+    paths: ['tenant-android/**', '.github/workflows/build-current-native-tenant-preview.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    # Produce the requested Hurdaaye test build on this same-repo feature PR.
+    # Future previews are on-demand. No production signing or Play upload.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/classic-native-storefront-tenant') }}
+    runs-on: ubuntu-latest
+    env:
+      TENANT_SLUG: ${{ github.event_name == 'pull_request' && 'hurdaaye' || inputs.tenant_slug }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Package tenant storefront (public read-only catalog)
+        run: |
+          set -euo pipefail
+          [[ "$TENANT_SLUG" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]]
+          node scripts/generate-tenant-offline-bootstrap.mjs
+          if ! command -v convert >/dev/null || ! command -v rsvg-convert >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
+          fi
+          node --test tests/nativeStorefrontMedia.test.mjs
+          node tenant-android/prepare-pilot-assets.mjs
+          node -e 'const c=require("./tenant-android/app/build/storefront-assets/catalog.json"); console.log("Design:", c.nativeFeatures.classic_storefront_20261221 ? "Classic 21 December" : "Current Xirmo"); if(process.env.GITHUB_EVENT_NAME==="pull_request" && !c.nativeFeatures.classic_storefront_20261221) throw Error("Hurdaaye classic design must be enabled before building the preview")'
+      - name: Build isolated test APK
+        run: gradle -p tenant-android :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.TENANT_SLUG }}-native-preview
+          path: tenant-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

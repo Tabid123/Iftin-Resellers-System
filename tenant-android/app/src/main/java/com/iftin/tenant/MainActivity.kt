@@ -335,6 +335,14 @@ class MainActivity : ComponentActivity() {
         // Upgrade legacy offline caches that predate the price visibility fields.
         // Never overwrite cached visibility from a successful server refresh.
         if (packaged != null && packaged.optJSONObject("tenant")?.optString("id") == saved.optJSONObject("tenant")?.optString("id")) {
+            // An upgrade from a pre-classic APK can already have a cached
+            // catalog. Seed only the missing design preference from this
+            // tenant's new APK; never overwrite a live ON/OFF decision.
+            val savedFeatures = saved.optJSONObject("nativeFeatures") ?: JSONObject()
+            if (!savedFeatures.has(CLASSIC_STOREFRONT_FLAG)) {
+                savedFeatures.put(CLASSIC_STOREFRONT_FLAG, usesClassicStorefront(packaged))
+                saved.put("nativeFeatures", savedFeatures)
+            }
             val bundledPackages = packaged.optJSONObject("packages")
             val cachedPackages = saved.optJSONObject("packages")
             if (bundledPackages != null && cachedPackages != null) {
@@ -431,6 +439,9 @@ class MainActivity : ComponentActivity() {
             val flags = loadTenantRows(tid, "native-feature-flags",
                 "tenant_native_app_features?select=feature_key,enabled&tenant_id=eq.$tid")
             updated.put("nativeFeatures", JSONObject().apply {
+                // Missing override means modern. Store explicit false so
+                // a stale packaged classic preference cannot resurrect it.
+                put(CLASSIC_STOREFRONT_FLAG, false)
                 flags.rows().forEach { put(it.getString("feature_key"), it.getBoolean("enabled")) }
             })
         }

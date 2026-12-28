@@ -165,3 +165,31 @@ test('custom package footer text survives snapshot projection and clearing',()=>
  assert.equal(row.card_left,'Hadal'); assert.equal(row.card_right,'Habeen');
  assert.equal(projectNativePackage({}).card_left,null);
 });
+
+test('classic design is explicit, tenant-scoped and modern by default', async () => {
+ const { CLASSIC_STOREFRONT_FLAG, projectNativeDesignFlags } = await import('../tenant-android/native-design-flags.mjs');
+ assert.equal(projectNativeDesignFlags([])[CLASSIC_STOREFRONT_FLAG], false);
+ assert.equal(projectNativeDesignFlags(undefined)[CLASSIC_STOREFRONT_FLAG], false);
+ assert.equal(projectNativeDesignFlags([{feature_key:CLASSIC_STOREFRONT_FLAG,enabled:false}])[CLASSIC_STOREFRONT_FLAG], false);
+ assert.equal(projectNativeDesignFlags([{feature_key:'offline_mode',enabled:true}])[CLASSIC_STOREFRONT_FLAG], false);
+ assert.equal(projectNativeDesignFlags([{feature_key:CLASSIC_STOREFRONT_FLAG,enabled:'true'}])[CLASSIC_STOREFRONT_FLAG], false);
+ assert.equal(projectNativeDesignFlags([{feature_key:CLASSIC_STOREFRONT_FLAG,enabled:true}])[CLASSIC_STOREFRONT_FLAG], true);
+ const boot=read('scripts/generate-tenant-offline-bootstrap.mjs').toString();
+ const prep=read('tenant-android/prepare-pilot-assets.mjs').toString();
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const storefront=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const migration=read('supabase/migrations/20261228191300_classic_native_storefront_design.sql').toString();
+ assert.match(boot,/tenant_id=eq\.\$\{encodeURIComponent\(tenantId\)\}&feature_key=eq\.\$\{CLASSIC_STOREFRONT_FLAG\}/);
+ assert.match(prep,/snapshot\.nativeFeatures\?\.\[CLASSIC_STOREFRONT_FLAG\] === true/);
+ assert.match(activity,/if \(!savedFeatures\.has\(CLASSIC_STOREFRONT_FLAG\)\)/);
+ assert.match(activity,/put\(CLASSIC_STOREFRONT_FLAG, false\)/);
+ assert.match(storefront,/optBoolean\(CLASSIC_STOREFRONT_FLAG, false\) == true/);
+ assert.match(storefront,/if \(classic\) ClassicOffer\(/);
+ assert.match(storefront,/else TenantOffer\(pack, brand, providerName/);
+ assert.match(migration,/Classic Design — 21 December', false/);
+ assert.match(migration,/where slug = 'hurdaaye'/);
+ assert.doesNotMatch(storefront,/slug.*hurdaaye/);
+ // Both layouts still select through the same safe, current checkout.
+ assert.match(storefront,/ClassicOffer\([^\n]+\{ choosePackage\(pack\) \}/);
+ assert.match(storefront,/PurchasePreview\(catalog, purchase,[^\n]+classic = classic/);
+});
