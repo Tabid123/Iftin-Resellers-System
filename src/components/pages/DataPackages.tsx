@@ -390,7 +390,7 @@ const DataPackages = () => {
     const paymentProvidersList = cachedPaymentProviders ? JSON.parse(cachedPaymentProviders) : [];
     const senderPrefix = senderPhone?.substring(0, 2) || '';
     const payProvider = withTenantOfflinePayment(
-      paymentProvidersList.find((pp: any) => pp.prefix_code && senderPrefix && String(pp.prefix_code).startsWith(senderPrefix))
+      paymentProvidersList.find((pp: any) => pp.prefix_code && senderPrefix && String(pp.prefix_code).split(/[^0-9]+/).includes(senderPrefix))
       ?? paymentProvidersList[0],
     );
     const paymentNumber = payProvider?.payment_number || '';
@@ -746,7 +746,7 @@ const DataPackages = () => {
               const cachedPP = workspaceStorage.get('offline_payment_providers', workspaceId);
               const ppList = cachedPP ? JSON.parse(cachedPP) : [];
               const pp = withTenantOfflinePayment(
-                ppList.find((x: any) => x.prefix_code && sp && String(x.prefix_code).startsWith(sp)) ?? ppList[0],
+                ppList.find((x: any) => x.prefix_code && sp && String(x.prefix_code).split(/[^0-9]+/).includes(sp)) ?? ppList[0],
               );
 
               const amountFormatted = formatUssdAmount(amount);

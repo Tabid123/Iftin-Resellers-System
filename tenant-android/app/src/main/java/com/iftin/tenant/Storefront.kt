@@ -3000,12 +3000,15 @@ private fun PopularPackageRow(featured: JSONObject, providers: List<JSONObject>,
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(P.border))
 }
-private val prefixCodeRegex = Regex("""[0-9]{2}(?:[\s,]+[0-9]{2})*""")
-private val prefixSplitRegex = Regex("""[\s,]+""")
+private val prefixSplitRegex = Regex("""[^0-9]+""")
 internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
+    // Admin prefix is free (xor): whatever prefix(es) the admin entered are
+    // used exactly, any separator (62/65, 62,65, 62 65) and any length.
+    // Only empty or a legacy USSD dial prefix ("*712*") falls back to name.
     val raw = payment.optString("prefix_code").trim()
-    if (prefixCodeRegex.matches(raw)) {
-        return raw.split(prefixSplitRegex).distinct()
+    if (raw.isNotEmpty() && !raw.startsWith("*")) {
+        val groups = raw.split(prefixSplitRegex).filter { it.isNotEmpty() }.distinct()
+        if (groups.isNotEmpty()) return groups
     }
     val name = payment.optString("provider_name").lowercase(Locale.ROOT)
     return when {
