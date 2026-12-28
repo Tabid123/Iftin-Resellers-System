@@ -93,6 +93,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -178,7 +179,7 @@ internal fun tr(source: String): String = when (AppUi.lang) {
 }
 
 @Composable
-internal fun AppUiRoot(content: @Composable () -> Unit) {
+internal fun AppUiRoot(systemBarColor: Color? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     AppUi.load(context)
     val view = androidx.compose.ui.platform.LocalView.current
@@ -188,12 +189,12 @@ internal fun AppUiRoot(content: @Composable () -> Unit) {
             while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
             val window = (ctx as? android.app.Activity)?.window
         if (window != null) {
-            val bar = if (dark) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
-            @Suppress("DEPRECATION") window.statusBarColor = bar
-            @Suppress("DEPRECATION") window.navigationBarColor = bar
+            val bar = systemBarColor ?: if (dark) Color(0xFF101A15) else Color.White
+            @Suppress("DEPRECATION") window.statusBarColor = bar.toArgb()
+            @Suppress("DEPRECATION") window.navigationBarColor = bar.toArgb()
             val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !dark
-            controller.isAppearanceLightNavigationBars = !dark
+            controller.isAppearanceLightStatusBars = bar.luminance() > .45f
+            controller.isAppearanceLightNavigationBars = bar.luminance() > .45f
         }
     }
     val scheme = if (dark) darkColorScheme(
@@ -697,7 +698,9 @@ internal val ArStrings = mapOf(
 
 @Composable
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject, catalogRevision: Int = 0) {
-    AppUiRoot { StorefrontInner(catalog, providerId, selectProvider, loadNotifications, loadPayments, signedInPhone, loadSupportContacts, catalogRevision) }
+    val classicBar = if (usesClassicStorefront(catalog))
+        themeColor(catalog.getJSONObject("tenant").optString("primary_color"), Color(0xFF344252)) else null
+    AppUiRoot(systemBarColor = classicBar) { StorefrontInner(catalog, providerId, selectProvider, loadNotifications, loadPayments, signedInPhone, loadSupportContacts, catalogRevision) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -777,6 +780,12 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     var profileSheet by remember { mutableStateOf(false) }
     val flags = catalog.optJSONObject("nativeFeatures")
     val classic = usesClassicStorefront(catalog)
+    var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
+    fun toggleVoice() {
+        voiceMuted = !voiceMuted
+        NativeVoicePrompts.setMuted(context, voiceMuted)
+        if (!voiceMuted) NativeVoicePrompts.replay(context)
+    }
     val offlineEnabled = flags?.optBoolean("offline_mode", true) ?: true
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     val isHargeisa = usesHargeisaMarket(tenant)
@@ -817,12 +826,17 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             path?.let { category.optString("id") to it }
         }.toMap()
     }
-    // Preload every category DB logo while on home, so opening a provider
-    // shows logos immediately (no Wifi placeholder flash).
+    // Prewarm a small local batch only after selecting a provider.
+    // The home screen no longer fetches every category in the catalog.
     val densityForWarm = androidx.compose.ui.platform.LocalDensity.current.density
-    LaunchedEffect(catalog, catalogRevision) {
+    val warmCategories = remember(allCategories, providerId) {
+        if (providerId == null) emptyList() else allCategories.filter { it.optString("provider_id") == providerId }.take(12)
+    }
+    LaunchedEffect(warmCategories, catalogRevision) {
+        if (warmCategories.isEmpty()) return@LaunchedEffect
+        delay(250)
         withContext(Dispatchers.IO) {
-            warmCategoryImages(context, allCategories, bundledCategoryPaths, (64 * densityForWarm).toInt().coerceAtLeast(1), catalogRevision, online)
+            warmCategoryImages(context, warmCategories, bundledCategoryPaths, (48 * densityForWarm).toInt().coerceAtLeast(1), catalogRevision, false)
         }
     }
     val featured = remember(catalog) {
@@ -843,12 +857,12 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     // Keep the current design's featured-only policy. The archived classic
     // layout also had an available-packages list when there were no featured rows.
     val popular = remember(catalog, featured, classic) {
-        if (classic && featured.isEmpty()) providers.flatMap { provider ->
+        if (classic && featured.isEmpty()) providers.asSequence().flatMap { provider ->
             val id = provider.getString("id")
-            visiblePackages(id).map { pack -> JSONObject(pack.toString())
+            visiblePackages(id).asSequence().map { pack -> JSONObject(pack.toString())
                 .put("package_id", pack.getString("id")).put("provider_id", id)
                 .put("provider_name", provider.optString("provider_name")) }
-        }.take(6) else featured.take(5)
+        }.take(6).toList() else featured.take(5)
     }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
@@ -1091,7 +1105,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             }
             ClassicHeader(title, if (tab == 3) tr("Verified Account") else if (grid && category != null) providerName else "",
                 if (grid) brand else primary, grid, !home, subScreen, home, ::back,
-                onSupport = { openSupport(false) })
+                voiceMuted = voiceMuted, onVoiceToggle = ::toggleVoice, onSupport = { openSupport(false) })
         } else {
         Row(
             Modifier.fillMaxWidth().background(P.header)
@@ -1159,12 +1173,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
-                var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
-                IconButton(onClick = {
-                    voiceMuted = !voiceMuted
-                    NativeVoicePrompts.setMuted(context, voiceMuted)
-                    if (!voiceMuted) NativeVoicePrompts.replay(context)
-                }, modifier = Modifier.size(44.dp)
+                IconButton(onClick = ::toggleVoice, modifier = Modifier.size(44.dp)
                     .background(if (AppUi.dark) Color(0xFF16324F) else Color(0xFFE3F0FF), RoundedCornerShape(14.dp))) {
                     Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
                         if (voiceMuted) tr("Codka shid") else tr("Codka demi"),
@@ -2198,9 +2207,11 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color, online: Boole
 // edges: only background connected to the border is cleared, so white
 // details inside the logo survive. Already-transparent logos pass through
 // (only trimmed). Result is cached by StorefrontImage's cache key.
-private val strippedLogoCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+private val strippedLogoCache = object : LruCache<String, ImageBitmap>(2 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
 internal fun stripLogoBackgroundCached(key: String, source: ImageBitmap): ImageBitmap =
-    strippedLogoCache.getOrPut(key) { stripLogoBackground(source) }
+    strippedLogoCache.get(key) ?: stripLogoBackground(source).also { strippedLogoCache.put(key, it) }
 
 internal fun stripLogoBackground(source: ImageBitmap): ImageBitmap = runCatching {
     val w = source.width; val h = source.height
@@ -2301,11 +2312,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val limit = (decodeWidthDp * density).toInt().coerceAtLeast(1)
     val cacheKey = remember(path, fallback, limit, bundledPath, imageRevision, stripBackground) { "$path|$fallback|$limit|$bundledPath|$imageRevision|strip=$stripBackground" }
-    // Logos (small decode) are pinned in a never-evicted map: the shared
-    // 6MB LruCache evicts them while browsing categories/packages, so on
-    // returning home the header/provider logo fell back to a placeholder.
+    // Separate bounded logo cache avoids memory growth across revisions.
     val pinned = decodeWidthDp <= 160 && fallback != null
-    fun cached(): ImageBitmap? = (if (pinned) pinnedStorefrontImages[cacheKey] else null)
+    fun cached(): ImageBitmap? = (if (pinned) pinnedStorefrontImages.get(cacheKey) else null)
         ?: storefrontImages.get(cacheKey)
         // Fallback-key cache may hold a different row's DB image: only use
         // it when this row has no database image of its own.
@@ -2315,32 +2324,30 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     // flicker back to the placeholder icon once it has appeared.
     var lastBitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) } // per DB image: never show another category/package logo
     var loadFailed by remember(cacheKey) { mutableStateOf(false) }
-    // Bundled tenant logo decoded synchronously for the very first frame:
-    // no placeholder-icon flash before the real logo appears.
-    val bundledFirst = remember(cacheKey) {
-        cached()
-            // Bundled DB artwork (offline-assets) is the exact database logo:
-            // decode it for the first frame, before any generic fallback.
-            ?: path.takeIf { it.startsWith("/offline-assets/tenant-bootstrap/") }
-                ?.let { runCatching { decodeAsset(context.assets, it.removePrefix("/"), limit) }.getOrNull() }
-                ?.let { if (stripBackground) stripLogoBackgroundCached(cacheKey, it) else it }
-            // Category DB logo: bundled exact asset / disk cache decoded for
-            // first frame, never a Wifi placeholder while it loads.
-            ?: bundledPath?.removePrefix("/")?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
-            ?: path.takeIf { it.startsWith("/") && !it.startsWith("/offline-assets/") }
-                ?.let { runCatching { decodeRemoteImage(context, "https://iftinagents.com" + it, limit, false) }.getOrNull() }
-            ?: path.takeIf { it.startsWith("https://") }
-                ?.let { runCatching { decodeRemoteImage(context, it, limit, false) }.getOrNull() }
-            ?: fallback?.let { runCatching { decodeAsset(context.assets, it, limit) }.getOrNull() }
-            ?.let { if (stripBackground) stripLogoBackgroundCached("$fallback:$limit", it) else it }
-    }
-    val bitmap by produceState<ImageBitmap?>(bundledFirst ?: lastBitmap, cacheKey, networkAvailable) {
-        if (value == null) value = lastBitmap
+    // Only a memory-cache lookup during composition. Disk reads, image
+    // decoding, and logo processing happen off the UI thread.
+    var bitmap by remember(cacheKey) { mutableStateOf(cached()) }
+    LaunchedEffect(cacheKey, networkAvailable) {
+        cached()?.let {
+            bitmap = it
+            // An offline fallback must still refresh when connectivity returns.
+            if (!networkAvailable || path.isBlank() || path.startsWith("/offline-assets/") || path.startsWith("data:"))
+                return@LaunchedEffect
+        }
+        if (bitmap == null) bitmap = lastBitmap
+        // Show the exact bundled image without waiting for a remote request.
+        if (bitmap == null && bundledPath != null) {
+            bitmap = withContext(Dispatchers.IO) {
+                decodeAsset(context.assets, bundledPath.removePrefix("/"), limit)?.let {
+                    if (stripBackground) stripLogoBackgroundCached(cacheKey, it) else it
+                }
+            }
+        }
         var attempt = 0
         // A bundled fallback may already be showing, but the database image
         // (path) must still load and replace it; otherwise a missing/blank
         // fallback asset leaves an empty tile forever (eDahab payment logo).
-        while (attempt < 3 && (value == null || path.isNotBlank())) {
+        while (attempt < (if (networkAvailable) 3 else 1) && (bitmap == null || path.isNotBlank())) {
             if (attempt > 0) delay(1200L * attempt)
             attempt++
             val loaded = withContext(Dispatchers.IO) {
@@ -2376,11 +2383,11 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                     // Under the fallback key only for rows with no DB image,
                     // so one payment's logo can never appear on another.
                     if (path.isBlank()) fallback?.let { storefrontImages.put("$it:$limit", decoded) }
-                    if (pinned) pinnedStorefrontImages[cacheKey] = decoded
+                    if (pinned) pinnedStorefrontImages.put(cacheKey, decoded)
                 }
             }
-            if (loaded != null) { value = loaded; break }
-            if (attempt >= 3) loadFailed = true
+            if (loaded != null) { bitmap = loaded; break }
+            if (attempt >= (if (networkAvailable) 3 else 1)) loadFailed = true
         }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -2615,7 +2622,9 @@ private fun decodeSvgImage(bytes: ByteArray, limit: Int): ImageBitmap? = runCatc
 
 // Never-evicted cache for small logos only (header, provider, payment):
 // a handful of tiny bitmaps, so the logo always shows after navigation.
-private val pinnedStorefrontImages = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+private val pinnedStorefrontImages = object : LruCache<String, ImageBitmap>(3 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
 
 private val storefrontImages = object : LruCache<String, ImageBitmap>(6 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
@@ -2926,16 +2935,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
                 .clickable { launch(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://iftindigital.com/"))) },
                 fallback = "iftin-digital-solutions-logo.png", decodeWidthDp = 220)
         } }
-        item {
-            AppUiControls(primary)
-            var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
-            ClassicProfileOption(if (voiceMuted) tr("Codka shid") else tr("Codka demi"),
-                if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, primary) {
-                voiceMuted = !voiceMuted
-                NativeVoicePrompts.setMuted(context, voiceMuted)
-                if (!voiceMuted) NativeVoicePrompts.replay(context)
-            }
-        }
+        item { AppUiControls(primary) }
         if (error) item { TenantNotice(tr("Ficilka lama furi karin. Mar kale isku day."), Color(0xFFB91C1C)) }
     } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3293,7 +3293,8 @@ internal fun usesClassicStorefront(catalog: JSONObject): Boolean =
 
 @Composable
 private fun ClassicHeader(title: String, subtitle: String, color: Color, grid: Boolean,
-    showBack: Boolean, centered: Boolean, home: Boolean, onBack: () -> Unit, onSupport: () -> Unit) {
+    showBack: Boolean, centered: Boolean, home: Boolean, onBack: () -> Unit,
+    voiceMuted: Boolean, onVoiceToggle: () -> Unit, onSupport: () -> Unit) {
     val ink = if (color.luminance() > .76f) Color.Black else Color.White
     Row(Modifier.fillMaxWidth().background(color).heightIn(min = if (grid) 76.dp else 56.dp)
         .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3306,7 +3307,12 @@ private fun ClassicHeader(title: String, subtitle: String, color: Color, grid: B
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) Text(subtitle, fontSize = 14.sp, color = ink.copy(alpha = .8f))
         }
-        if (showBack) Spacer(Modifier.width(40.dp))
+        IconButton(onClick = onVoiceToggle,
+            modifier = Modifier.size(40.dp).background(ink.copy(alpha = .16f), CircleShape)) {
+            Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
+                if (voiceMuted) tr("Codka shid") else tr("Codka demi"), tint = ink, modifier = Modifier.size(22.dp))
+        }
+        if (home) Spacer(Modifier.width(6.dp))
         if (home) IconButton(onClick = onSupport,
             modifier = Modifier.size(40.dp).background(ink.copy(alpha = .16f), CircleShape)) {
             Icon(Icons.Outlined.Call, tr("Taageero"), tint = ink)
