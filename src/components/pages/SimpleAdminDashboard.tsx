@@ -20,6 +20,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { AddManualDeliveryDialog } from '@/components/admin/AddManualDeliveryDialog';
 import { SomlinkApiDeviceCard } from '@/components/admin/SomlinkApiDeviceCard';
 import { AmtelApiDeviceCard } from '@/components/admin/AmtelApiDeviceCard';
+import { useSomlinkVirtualBalance } from '@/hooks/useSomlinkVirtualBalance';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import TenantBrandMark from '@/components/TenantBrandMark';
 import { useTenant } from '@/contexts/TenantContext';
@@ -108,6 +109,7 @@ const SimpleAdminDashboard = () => {
   const { theme, toggleTheme } = useTheme();
   const isSo = language === 'so';
   const tenantState = useTenant();
+  const somlinkVirtual = useSomlinkVirtualBalance();
   const tenant = tenantState.tenant;
   const tenantReady = tenantState.status === 'ready' || tenantState.status === 'platform';
   const {
@@ -616,8 +618,9 @@ const SimpleAdminDashboard = () => {
                 <AmtelApiDeviceCard isSo={isSo} />
               </div>
 
-              {deviceCards.length > 0 && (() => {
-                const totalEvoucher = deviceCards.reduce((sum, d) => sum + d.sims.reduce((s, sim) => s + sim.evoucher_balance, 0), 0);
+              {(deviceCards.length > 0 || somlinkVirtual.configured) && (() => {
+                // Physical SIM e-voucher plus the Somlink API virtual wallet.
+                const totalEvoucher = deviceCards.reduce((sum, d) => sum + d.sims.reduce((s, sim) => s + sim.evoucher_balance, 0), 0) + (somlinkVirtual.balance ?? 0);
                 const totalEvc = deviceCards.reduce((sum, d) => sum + d.sims.reduce((s, sim) => s + sim.evc_balance, 0), 0);
                 const totalAll = totalEvoucher + totalEvc;
                 const shillingBalances = deviceCards.flatMap(d => d.sims).filter(sim => sim.shilling_balance !== null);

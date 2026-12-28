@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useSomlinkVirtualBalance } from '@/hooks/useSomlinkVirtualBalance';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DollarSign, TrendingUp, Package, Smartphone, Calendar, CheckCircle, XCircle, Clock, Wallet, Percent, Save, SlidersHorizontal, CalendarIcon } from 'lucide-react';
 import { formatPrice, cn } from '@/lib/utils';
@@ -80,6 +81,7 @@ interface ProviderDailyStats {
 
 export const AnalyticsDashboard = ({ refreshTrigger }: { refreshTrigger?: number }) => {
   const { language } = useLanguage();
+  const somlinkVirtual = useSomlinkVirtualBalance();
   const [analytics, setAnalytics] = useState<AnalyticsData>({
     totalRevenue: 0,
     totalCost: 0,
@@ -1112,7 +1114,8 @@ export const AnalyticsDashboard = ({ refreshTrigger }: { refreshTrigger?: number
           return sum + (p.evoucher_balance || p.evc_plus_balance);
         }, 0);
         const totalEvcPlus = hormuudProvider?.evc_plus_balance || 0;
-        const grandTotal = totalEvoucher + totalEvcPlus;
+        // Somlink API virtual wallet counts in the total like a SIM balance.
+        const grandTotal = totalEvoucher + (somlinkVirtual.balance ?? 0) + totalEvcPlus;
         
         return (
           <Card className="bg-gradient-to-r from-primary/5 to-primary/10 border-primary/20">
@@ -1126,7 +1129,7 @@ export const AnalyticsDashboard = ({ refreshTrigger }: { refreshTrigger?: number
               <div className="grid grid-cols-3 gap-2">
                 <div className="text-center p-2 md:p-3 rounded-lg bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800">
                   <p className="text-[10px] md:text-xs text-muted-foreground">E-Voucher</p>
-                  <p className="text-sm md:text-xl font-bold text-green-600 dark:text-green-400">${totalEvoucher.toLocaleString()}</p>
+                  <p className="text-sm md:text-xl font-bold text-green-600 dark:text-green-400">${(totalEvoucher + (somlinkVirtual.balance ?? 0)).toLocaleString()}</p>
                 </div>
                 <div className="text-center p-2 md:p-3 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800">
                   <p className="text-[10px] md:text-xs text-muted-foreground">EVC Plus</p>
@@ -1155,7 +1158,15 @@ export const AnalyticsDashboard = ({ refreshTrigger }: { refreshTrigger?: number
         </CardHeader>
         <CardContent className="p-3 md:p-6 pt-0">
           <div className="grid gap-2 md:gap-3 grid-cols-2 lg:grid-cols-3">
-            {providerBalances.map(provider => {
+            {(() => {
+              const rows = providerBalances.map(p => ({ ...p }));
+              if (somlinkVirtual.configured) {
+                const existing = rows.find(p => p.provider_name.trim().toLowerCase() === 'somlink');
+                if (existing) existing.evoucher_balance += (somlinkVirtual.balance ?? 0);
+                else rows.push({ provider_name: 'Somlink', evoucher_balance: somlinkVirtual.balance ?? 0, evc_plus_balance: 0, sim_count: 0, evoucher_rate: providerRates.find(r => r.provider_name.trim().toLowerCase() === 'somlink')?.evoucher_rate || 0 });
+              }
+              return rows;
+            })().map(provider => {
               const pName = provider.provider_name.toLowerCase();
               const borderColor = pName.includes('hormuud') ? 'border-l-hormuud' : pName.includes('somtel') ? 'border-l-somtel' : pName.includes('somnet') ? 'border-l-somnet' : pName.includes('somlink') ? 'border-l-somlink' : pName.includes('amtel') ? 'border-l-amtel' : 'border-l-primary';
               const bgColor = pName.includes('hormuud') ? 'bg-hormuud/5 dark:bg-hormuud/10' : pName.includes('somtel') ? 'bg-somtel/5 dark:bg-somtel/10' : pName.includes('somnet') ? 'bg-somnet/5 dark:bg-somnet/10' : pName.includes('somlink') ? 'bg-somlink/5 dark:bg-somlink/10' : pName.includes('amtel') ? 'bg-amtel/5 dark:bg-amtel/10' : 'bg-primary/5';
@@ -1166,7 +1177,7 @@ export const AnalyticsDashboard = ({ refreshTrigger }: { refreshTrigger?: number
                   <CardHeader className="p-2.5 md:p-4 pb-1">
                     <CardTitle className={`text-sm md:text-base ${textColor}`}>{provider.provider_name}</CardTitle>
                     <CardDescription className="text-[10px] md:text-xs">
-                      {provider.sim_count} SIM • Rate: {(provider.evoucher_rate * 100).toFixed(1)}%
+                      {provider.sim_count > 0 ? `${provider.sim_count} SIM` : 'Virtual API'} • Rate: {(provider.evoucher_rate * 100).toFixed(1)}%
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="p-2.5 md:p-4 pt-0 space-y-1">
