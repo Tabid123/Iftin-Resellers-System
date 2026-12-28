@@ -10,6 +10,7 @@ import { toast } from '@/hooks/use-toast'
 import { ArrowLeft, Bell, Loader2, Upload, X, KeyRound, Copy, Check, UserCog, Printer, Trash2 } from 'lucide-react'
 import FirebasePushSettings from '@/components/platform/FirebasePushSettings'
 import NotificationLimitSettings from '@/components/platform/NotificationLimitSettings'
+import DesignTemplateSettings from '@/components/platform/DesignTemplateSettings'
 import ThemePreview from '@/components/platform/ThemePreview'
 import PartnerApiTab from '@/components/platform/PartnerApiTab'
 import WaafiPayIntegrationSettings from '@/components/admin/WaafiPayIntegrationSettings'
@@ -917,6 +918,8 @@ export default function ResellerDetailPage() {
       {tenant && <FirebasePushSettings key={tenant.id} tenantId={tenant.id} client={supabase} />}
 
       {tenant && <NotificationLimitSettings key={`limit-${tenant.id}`} tenantId={tenant.id} client={supabase} />}
+
+      {tenant && <DesignTemplateSettings key={`design-${tenant.id}`} tenantId={tenant.id} client={supabase} />}
 
       <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
         <CardHeader>

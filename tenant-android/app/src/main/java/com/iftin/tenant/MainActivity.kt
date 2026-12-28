@@ -436,7 +436,7 @@ class MainActivity : ComponentActivity() {
         }
         safely {
             val config = loadTenantRows(tid, "native-app-config",
-                "tenant_native_app_config?select=promotion_text,privacy_url,maintenance,min_version_code,latest_version_code,currency_code,receiver_prefixes&tenant_id=eq.$tid&limit=1")
+                "tenant_native_app_config?select=promotion_text,privacy_url,maintenance,min_version_code,latest_version_code,currency_code,receiver_prefixes,design_template&tenant_id=eq.$tid&limit=1")
             updated.put("nativeConfig", config.optJSONObject(0) ?: JSONObject())
         }
         safely {

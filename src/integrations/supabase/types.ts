@@ -3201,6 +3201,7 @@ export type Database = {
       tenant_native_app_config: {
         Row: {
           currency_code: string | null
+          design_template: string
           latest_version_code: number
           maintenance: boolean
           min_version_code: number
@@ -3212,6 +3213,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           currency_code?: string | null
+          design_template?: string
           latest_version_code?: number
           maintenance?: boolean
           min_version_code?: number
@@ -3222,6 +3224,7 @@ export type Database = {
         }
         Update: {
           currency_code?: string | null
+          design_template?: string
           latest_version_code?: number
           maintenance?: boolean
           min_version_code?: number
