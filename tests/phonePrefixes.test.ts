@@ -31,27 +31,25 @@ describe('tenant payment sender prefixes', () => {
   });
 });
 
-describe('EVC Plus sender validation across tenant configurations', () => {
-  it.each(['Evcplus', 'EVC Plus', 'EVC-Plus', 'EVC', 'Hormuud'])(
-    'accepts 61 and 77 for %s regardless of legacy tenant prefix',
-    (name) => {
-      for (const stored of ['61', '77', '61,77', '77,61', '*712*', '', null, '68']) {
-        const allowed = getPaymentSenderPrefixes(name, stored);
-        expect(allowed).toEqual(['61', '77']);
-        expect(formatPrefixes(allowed)).toBe('61 ama 77');
-        expect(matchesAllowedPrefix('610000000', allowed)).toBe(true);
-        expect(matchesAllowedPrefix('770000000', allowed)).toBe(true);
-        for (const invalid of ['680000000', '620000000', '710000000', '650000000']) {
-          expect(matchesAllowedPrefix(invalid, allowed)).toBe(false);
-        }
-      }
-    },
-  );
-  it('preserves tenant-specific sender settings and receiver validation', () => {
-    expect(getPaymentSenderPrefixes('ZAAD', '65')).toEqual(['65']);
-    expect(getPaymentSenderPrefixes('ZAAD', '63,65')).toEqual(['63', '65']);
-    expect(getPaymentSenderPrefixes('Jeeb', '68')).toEqual(['68']);
-    expect(getPaymentSenderPrefixes('eDahab', '62')).toEqual(['62']);
+describe('admin sender prefix is free (xor)', () => {
+  it('uses exactly the prefixes the admin entered, any separator or length', () => {
+    expect(getPaymentSenderPrefixes('E-Dahab', '62/65')).toEqual(['62', '65']);
+    expect(getPaymentSenderPrefixes('E-Dahab', '62,65')).toEqual(['62', '65']);
+    expect(getPaymentSenderPrefixes('E-Dahab', '62 65')).toEqual(['62', '65']);
+    expect(getPaymentSenderPrefixes('Anything', '99')).toEqual(['99']);
+    expect(getPaymentSenderPrefixes('Anything', '6')).toEqual(['6']);
+    expect(getPaymentSenderPrefixes('Anything', '612/77')).toEqual(['612', '77']);
+    expect(matchesAllowedPrefix('650000000', getPaymentSenderPrefixes('E-Dahab', '62/65'))).toBe(true);
+    expect(matchesAllowedPrefix('610000000', getPaymentSenderPrefixes('E-Dahab', '62/65'))).toBe(false);
+  });
+  it('admin prefix wins over wallet-name defaults, even for EVC', () => {
+    expect(getPaymentSenderPrefixes('EVC Plus', '61')).toEqual(['61']);
+    expect(getPaymentSenderPrefixes('EVC Plus', '77/68')).toEqual(['77', '68']);
+  });
+  it('empty or legacy USSD prefix falls back to wallet-name defaults', () => {
+    expect(getPaymentSenderPrefixes('EVC Plus', '*712*')).toEqual(['61', '77']);
+    expect(getPaymentSenderPrefixes('EVC Plus', '')).toEqual(['61', '77']);
+    expect(getPaymentSenderPrefixes('Somtel', null)).toEqual(['62']);
     expect(getAllowedPrefixes('Somlink', '63,65')).toEqual(['64']);
   });
 });
