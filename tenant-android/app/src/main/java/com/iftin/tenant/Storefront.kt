@@ -778,6 +778,9 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val flags = catalog.optJSONObject("nativeFeatures")
     val offlineEnabled = flags?.optBoolean("offline_mode", true) ?: true
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
+    // Second native template: old Kaafiye design, super-admin selectable.
+    // Default/missing = Xirmo, unchanged for every other tenant.
+    val kaafiye = nativeConfig.optString("design_template") == "kaafiye"
     val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
     var featureScreen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1039,7 +1042,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             catalog.optString("simWhatsapp")) { featureScreen = null }; return }
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
-    val grid = showPackages && purchase == null && tab == 0
+    val grid = !kaafiye && showPackages && purchase == null && tab == 0
     // Native voice prompts (Al-Islaam recordings, Kotlin template only)
     LaunchedEffect(home, providerId, categoryId, grid, purchase?.optString("id"), offline, featureScreen) {
         if (featureScreen != null) { NativeVoicePrompts.stop(); return@LaunchedEffect }
@@ -1059,21 +1062,22 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             OfflinePurchaseDialog(catalog, offlinePurchase, providerId.orEmpty(), brand, usesShillings) { offlinePurchaseId = null }
         }
     }
-    Column(Modifier.fillMaxSize().background(when { grid -> P.bg; tab != 0 -> P.bg; else -> P.header })) {
+    Column(Modifier.fillMaxSize().background(when { kaafiye -> P.bg; grid -> P.bg; tab != 0 -> P.bg; else -> P.header })) {
         // Home/tab header (AFTER): logo left + tenant name, sound right only.
         // No profile/bell buttons; profile stays in Settings, unread badge
         // lives on the Alerts bottom-nav tab. Sub-screens keep back/title.
         val subScreen = purchase != null || (tab == 0 && provider != null)
         Row(
-            Modifier.fillMaxWidth().background(P.header)
+            Modifier.fillMaxWidth().background(if (kaafiye) primary else P.header)
                 .height(70.dp).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (subScreen) {
                 IconButton(onClick = { back() },
-                    modifier = if (grid) Modifier.size(40.dp).background(P.card, RoundedCornerShape(12.dp)).border(1.dp, P.border, RoundedCornerShape(12.dp))
+                    modifier = if (kaafiye) Modifier.size(44.dp).background(Color.White, CircleShape)
+                    else if (grid) Modifier.size(40.dp).background(P.card, RoundedCornerShape(12.dp)).border(1.dp, P.border, RoundedCornerShape(12.dp))
                     else Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))) {
-                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = P.accent, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Outlined.ArrowBack, tr("Dib u noqo"), tint = if (kaafiye) primary else P.accent, modifier = Modifier.size(22.dp))
                 }
                 Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1083,7 +1087,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                 showPackages -> category?.optString("category_name")?.takeIf { it.isNotBlank() } ?: providerName
                                 else -> providerName
                             },
-                            color = P.ink, fontSize = if (grid) 21.sp else if (purchase != null) 16.sp else 17.sp, maxLines = 1,
+                            color = if (kaafiye) Color.White else P.ink, fontSize = if (grid) 21.sp else if (purchase != null) 16.sp else 17.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
                             textAlign = if (grid) TextAlign.Start else TextAlign.Center
                         )
@@ -1093,7 +1097,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                             provider != null -> name
                             else -> ""
                         }
-                        if (subtitle.isNotBlank()) Text(subtitle, color = P.muted, fontSize = 12.sp, maxLines = 1)
+                        if (subtitle.isNotBlank()) Text(subtitle, color = if (kaafiye) Color.White.copy(alpha = 0.85f) else P.muted, fontSize = 12.sp, maxLines = 1)
                     }
                 }
                 if (purchase != null) {
@@ -1125,7 +1129,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                         }
                         size
                     }
-                    Text(name, color = if (AppUi.dark) Color(0xFF8FB8FF) else Color(0xFF1E3A8A),
+                    Text(name, color = if (kaafiye) Color.White else if (AppUi.dark) Color(0xFF8FB8FF) else Color(0xFF1E3A8A),
                         fontSize = nameSize.sp, maxLines = 1, softWrap = false,
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
                 }
@@ -1136,10 +1140,10 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     NativeVoicePrompts.setMuted(context, voiceMuted)
                     if (!voiceMuted) NativeVoicePrompts.replay(context)
                 }, modifier = Modifier.size(44.dp)
-                    .background(if (AppUi.dark) Color(0xFF16324F) else Color(0xFFE3F0FF), RoundedCornerShape(14.dp))) {
+                    .background(if (kaafiye) Color.White else if (AppUi.dark) Color(0xFF16324F) else Color(0xFFE3F0FF), if (kaafiye) CircleShape else RoundedCornerShape(14.dp))) {
                     Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
                         if (voiceMuted) tr("Codka shid") else tr("Codka demi"),
-                        tint = if (AppUi.dark) Color(0xFF7FB3FF) else Color(0xFF2563EB),
+                        tint = if (kaafiye) primary else if (AppUi.dark) Color(0xFF7FB3FF) else Color(0xFF2563EB),
                         modifier = Modifier.size(22.dp))
                 }
             }
@@ -1177,7 +1181,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     item { Box(Modifier.padding(top = if (provider == null) 0.dp else 14.dp)) { StorefrontBanners(catalog, primary, online) } }
                     item {
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (provider == null) tr("Dooro shirkadda") else providerName,
+                            Text(if (provider == null) tr(if (kaafiye) "Dooro shirkada aa rabtid" else "Dooro shirkadda") else providerName,
                                 Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = P.ink)
                             if (provider != null) TextButton(onClick = { back() }) {
                                 Icon(Icons.Outlined.ArrowBack, null, Modifier.size(17.dp), tint = primary)
@@ -1201,8 +1205,8 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                     val color = if (provider == null) providerColor(label, border = true) else brand
                                     Column(
                                         Modifier.weight(1f).offlineEffect(home && !online && item != null, home && !online && item == null).height(if (provider == null) 106.dp else 114.dp)
-                                            .clip(shape).background(if (item == null) P.tint else P.card)
-                                            .border(1.dp, P.border, shape)
+                                            .clip(shape).background(if (item == null) (if (kaafiye) primary else P.tint) else P.card)
+                                            .border(if (kaafiye) 2.dp else 1.dp, if (kaafiye) (if (item == null) primary else color) else P.border, shape)
                                             .clickable(enabled = !home || online || item == null) {
                                                 when {
                                                     item == null -> openSavedOffline()
@@ -1213,7 +1217,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                         verticalArrangement = Arrangement.Center,
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (item == null) Icon(Icons.Outlined.WifiOff, null, tint = P.accent, modifier = Modifier.size(32.dp))
+                                        if (item == null) Icon(Icons.Outlined.WifiOff, null, tint = if (kaafiye) Color.White else P.accent, modifier = Modifier.size(32.dp))
                                         else StorefrontImage(
                                             item.optString(if (provider == null) "provider_logo" else "category_image"),
                                             Modifier.size(if (provider == null) 64.dp else 46.dp, if (provider == null) 48.dp else 46.dp),
@@ -1233,7 +1237,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null) Modifier.fillMaxWidth() else Modifier,
                                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Center, color = if (item == null) P.accent else P.ink, maxLines = if (provider != null) 1 else 2)
+                                            textAlign = TextAlign.Center, color = if (item == null) (if (kaafiye) Color.White else P.accent) else P.ink, maxLines = if (provider != null) 1 else 2)
                                     }
                                 }
                             }
@@ -1327,7 +1331,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 Text(tr("Badal Lambarka"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
-        if (purchase == null && !grid) StorefrontNavigation(tab, primary, unreadNotifications, ::selectTab)
+        if (purchase == null && !grid) StorefrontNavigation(tab, primary, unreadNotifications, ::selectTab, kaafiye)
         if (profileSheet) ProfileSheet(tenant, primary, signedInPhone, unreadNotifications,
             onClose = { profileSheet = false },
             onOrders = { profileSheet = false; selectTab(1) },
@@ -1369,11 +1373,11 @@ private fun providerGradient(name: String, fallback: Color): Pair<Color, Color> 
 }
 
 @Composable
-private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: Int, onSelect: (Int) -> Unit) {
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)) {
+private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: Int, onSelect: (Int) -> Unit, kaafiye: Boolean = false) {
+    Box(Modifier.fillMaxWidth().background(if (kaafiye) primary else Color.Transparent).navigationBarsPadding().padding(start = if (kaafiye) 6.dp else 12.dp, end = if (kaafiye) 6.dp else 12.dp, top = 6.dp, bottom = if (kaafiye) 6.dp else 12.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
-                .background(P.header).border(1.dp, P.border, RoundedCornerShape(25.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(if (kaafiye) 0.dp else 25.dp))
+                .background(if (kaafiye) primary else P.header).border(1.dp, if (kaafiye) primary else P.border, RoundedCornerShape(if (kaafiye) 0.dp else 25.dp))
                 .selectableGroup().padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -1381,7 +1385,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                 val active = tab == index
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(19.dp))
-                        .background(if (active) primary else Color.Transparent)
+                        .background(if (active) (if (kaafiye) Color.White else primary) else Color.Transparent)
                         .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
                         .height(62.dp).padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1389,12 +1393,12 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(if (active) item.selectedIcon else item.icon, contentDescription = null,
-                            tint = if (active) tenantBarContentColor(primary) else P.ink, modifier = Modifier.size(22.dp))
+                            tint = if (kaafiye) (if (active) primary else Color.White) else if (active) tenantBarContentColor(primary) else P.ink, modifier = Modifier.size(22.dp))
                         if (index == 2 && unreadNotifications > 0) Box(
                             Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp)
                                 .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                                .background(primary, RoundedCornerShape(20.dp))
-                                .border(2.dp, P.header, RoundedCornerShape(20.dp))
+                                .background(if (kaafiye) Color(0xFFDC2626) else primary, RoundedCornerShape(20.dp))
+                                .border(2.dp, if (kaafiye) primary else P.header, RoundedCornerShape(20.dp))
                                 .padding(horizontal = 3.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1403,7 +1407,7 @@ private fun StorefrontNavigation(tab: Int, primary: Color, unreadNotifications: 
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(item.label, color = if (active) tenantBarContentColor(primary) else P.ink,
+                    Text(if (kaafiye && index == 3) tr("Profile") else item.label, color = if (kaafiye) (if (active) primary else Color.White) else if (active) tenantBarContentColor(primary) else P.ink,
                         fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                 }
             }
