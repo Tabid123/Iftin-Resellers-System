@@ -40,7 +40,7 @@ jobs:
           path: ~/.android/debug.keystore
           key: ayaan-pilot-debug-key-v1
       - name: Build Hurdaaye Kaafiye test APK (pilot signing)
-        run: bash android-app/gradlew -p tenant-android :app:assembleRelease
+        run: rm -rf ~/.gradle/caches && bash android-app/gradlew -p tenant-android :app:assembleRelease --refresh-dependencies
       - name: Rename APK
         run: cp tenant-android/app/build/outputs/apk/release/app-release.apk hurdaaye-kaafiye-test.apk && ls -lh hurdaaye-kaafiye-test.apk
       - uses: actions/upload-artifact@v4
