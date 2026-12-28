@@ -73,9 +73,11 @@ serve(async (req) => {
   const title = cleanText(body?.title, 100);
   const message = cleanText(body?.message, 500);
   const path = safePath(body?.path);
+  const action = String(body?.action ?? 'send').trim();
+  const channel = body?.channel === 'in_app' ? 'in_app' : 'push';
 
   if (!isUuid(tenantId)) return json({ error: 'invalid_tenant' }, 400);
-  if (!title || !message) return json({ error: 'title_and_message_required' }, 400);
+  if (action === 'send' && (!title || !message)) return json({ error: 'title_and_message_required' }, 400);
 
   const [{ data: tenant }, { data: membership }, { data: role }] = await Promise.all([
     admin.from('tenants').select('id, owner_user_id, status, logo_url').eq('id', tenantId).maybeSingle(),
@@ -89,6 +91,40 @@ serve(async (req) => {
   const isTenantAdmin = membershipRole === 'owner' || membershipRole === 'admin';
   const authorized = tenant.owner_user_id === user.id || isTenantAdmin || Boolean(role);
   if (!authorized) return json({ error: 'forbidden' }, 403);
+  const isSuperAdmin = Boolean(role);
+
+  // Delete goes through here too: direct table writes are closed by RLS so
+  // the quota cannot be bypassed. Deleting never restores quota (log stays).
+  if (action === 'delete') {
+    const notificationId = String(body?.notification_id ?? '').trim();
+    if (!isUuid(notificationId)) return json({ error: 'invalid_notification' }, 400);
+    const { error: deleteError } = await admin.from('notifications')
+      .delete().eq('id', notificationId).eq('tenant_id', tenantId);
+    if (deleteError) return json({ error: 'notification_delete_failed' }, 500);
+    return json({ success: true, deleted: true });
+  }
+  if (action !== 'send') return json({ error: 'invalid_action' }, 400);
+
+  // Plan 2 quota: 1/day, 4/week, 6h cooldown (per-tenant settings in DB).
+  // Super admin is unlimited but still logged. In-app and push share one
+  // claim, so an announcement counts once however it is delivered.
+  const { data: quota, error: quotaError } = await admin.rpc('claim_notification_send', {
+    p_tenant_id: tenantId, p_sender_id: user.id, p_channel: channel,
+    p_is_super_admin: isSuperAdmin,
+  });
+  if (quotaError || !quota) {
+    console.error('notification quota claim failed', quotaError);
+    return json({ error: 'Xadka notification-ka lama hubin karo, mar kale isku day' }, 500);
+  }
+  if (!quota.claimed) {
+    const messages: Record<string, string> = {
+      daily_limit: 'Xadka maanta waa buuxaa (1 maalin), berri ayuu furmayaa',
+      weekly_limit: 'Xadka toddobaadka waa buuxaa (4 toddobaad), toddobaadka xiga ayuu furmayaa',
+      cooldown: 'Fadlan sug, notification kale 6 saacadood ka dib ayaad diri kartaa',
+    };
+    return json({ error: messages[String(quota.reason)] || 'Xadka notification-ka waa buuxaa',
+      quota }, 429);
+  }
 
   const { data: notification, error: insertError } = await admin
     .from('notifications')
@@ -98,7 +134,18 @@ serve(async (req) => {
 
   if (insertError || !notification) {
     console.error('notification insert failed', insertError);
+    // Announcement was never created, so give the claimed slot back.
+    if (quota.log_id) await admin.from('notification_send_log').delete().eq('id', quota.log_id);
     return json({ error: 'notification_create_failed' }, 500);
+  }
+  if (quota.log_id) {
+    await admin.from('notification_send_log')
+      .update({ notification_id: notification.id }).eq('id', quota.log_id);
+  }
+
+  if (channel === 'in_app') {
+    return json({ success: true, notification, push_configured: false,
+      push_sent: false, in_app_only: true, quota });
   }
 
   // Only public admin announcements go to FCM topics. Never send personal
@@ -115,12 +162,12 @@ serve(async (req) => {
         android: { notification: { channel_id: 'tenant_service_updates', icon: 'ic_tenant_notification' } },
       }, false);
       return json({ success: true, notification, push_configured: true, push_sent: true,
-        push_scope: 'fcm_public_tenant', push_accepted: true, recipients: null });
+        push_scope: 'fcm_public_tenant', push_accepted: true, recipients: null, quota });
     } catch (error) {
       console.error('FCM public announcement failed', { stage: error instanceof FcmError ? error.stage : 'internal_error',
         status: error instanceof FcmError ? error.status : null });
       return json({ success: true, notification, push_configured: true, push_sent: false,
-        push_scope: 'fcm_public_tenant', push_error: 'provider_rejected' });
+        push_scope: 'fcm_public_tenant', push_error: 'provider_rejected', quota });
     }
   }
 
@@ -157,6 +204,7 @@ serve(async (req) => {
       push_configured: false,
       push_sent: false,
       push_scope: pushScope,
+      quota,
     });
   }
 
@@ -196,7 +244,7 @@ serve(async (req) => {
         push_configured: true,
         push_sent: false,
         push_error: 'provider_rejected',
-        push_scope: pushScope,
+        push_scope: pushScope, quota,
       });
     }
 
@@ -207,7 +255,7 @@ serve(async (req) => {
       push_sent: true,
       push_scope: pushScope,
       push_id: typeof pushBody?.id === 'string' ? pushBody.id : null,
-      recipients: Number.isFinite(Number(pushBody?.recipients)) ? Number(pushBody.recipients) : null,
+      recipients: Number.isFinite(Number(pushBody?.recipients)) ? Number(pushBody.recipients) : null, quota,
     });
   } catch (error) {
     console.error('OneSignal request failed', { error, scope: pushScope });
@@ -218,6 +266,7 @@ serve(async (req) => {
       push_sent: false,
       push_error: 'provider_unreachable',
       push_scope: pushScope,
+      quota,
     });
   }
 });

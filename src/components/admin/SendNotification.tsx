@@ -20,12 +20,25 @@ interface Notification {
   created_at: string;
 }
 
+interface NotificationQuota {
+  daily_limit: number;
+  daily_used: number;
+  weekly_limit: number;
+  weekly_used: number;
+  cooldown_hours: number;
+  allowed: boolean;
+  reason: string | null;
+  next_available_at: string | null;
+  is_super_admin?: boolean;
+}
+
 interface SendNotificationResult {
   success?: boolean;
   push_configured?: boolean;
   push_sent?: boolean;
   push_error?: string;
   recipients?: number | null;
+  quota?: NotificationQuota;
   error?: string;
 }
 
@@ -63,40 +76,47 @@ export function SendNotification() {
     },
   });
 
+  const quotaQueryKey = ["notification-quota", tenantId] as const;
+  const { data: quota } = useQuery({
+    queryKey: quotaQueryKey,
+    enabled: Boolean(tenantId),
+    queryFn: async () => {
+      if (!tenantId) return null;
+      const { data, error } = await supabase.rpc("get_notification_quota", {
+        p_tenant_id: tenantId,
+      });
+      if (error) return null; // migration not run yet: server still enforces
+      return data as NotificationQuota;
+    },
+  });
+  const quotaBlocked = Boolean(quota && !quota.allowed && !quota.is_super_admin);
+
   const sendMutation = useMutation({
     mutationFn: async () => {
       if (!tenantId) throw new Error("Workspace-ka lama garanayo");
-
-      if (!isNativePush) {
-        const { error } = await supabase.from("notifications").insert({
-          title: title.trim(),
-          message: message.trim(),
-          tenant_id: tenantId,
-        });
-        if (error) throw error;
-        return { success: true, push_sent: false, in_app_only: true } as const;
-      }
-
+      // In-app and push both go through the edge function so the quota
+      // (1/day, 4/week, 6h cooldown) is enforced server-side for both.
       const { data, error } = await invokeEdgeFunction<SendNotificationResult>(
         "send-tenant-notification",
         {
           tenant_id: tenantId,
           title: title.trim(),
           message: message.trim(),
+          channel: isNativePush ? "push" : "in_app",
           path: "/notifications",
           logo_url: tenant?.logo_url || null,
         },
       );
-
       if (error) throw error;
       if (!data?.success) throw new Error(data?.error || "Notification-ka lama diri karin");
-      return { ...data, in_app_only: false };
+      return { ...data, in_app_only: !isNativePush };
     },
     onSuccess: (result) => {
       setTitle("");
       setMessage("");
       queryClient.invalidateQueries({ queryKey: notificationQueryKey });
       queryClient.invalidateQueries({ queryKey: ["user-notifications", tenantId] });
+      queryClient.invalidateQueries({ queryKey: quotaQueryKey });
 
       if (result.in_app_only) {
         toast.success("Fariinta app-ka dhexdiisa waa la diray!");
@@ -123,13 +143,12 @@ export function SendNotification() {
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
       if (!tenantId) throw new Error("Workspace-ka lama garanayo");
-      const { error } = await supabase
-        .from("notifications")
-        .delete()
-        .eq("id", id)
-        .eq("tenant_id", tenantId);
-
+      const { data, error } = await invokeEdgeFunction<SendNotificationResult>(
+        "send-tenant-notification",
+        { action: "delete", tenant_id: tenantId, notification_id: id },
+      );
       if (error) throw error;
+      if (!data?.success) throw new Error(data?.error || "Lama tirtiri karin");
     },
     onSuccess: () => {
       toast.success("Fariinta waa la tirtiray!");
@@ -137,6 +156,7 @@ export function SendNotification() {
       queryClient.invalidateQueries({ queryKey: ["user-notifications", tenantId] });
     },
     onError: (error: Error) => {
+      queryClient.invalidateQueries({ queryKey: quotaQueryKey });
       toast.error("Khalad: " + error.message);
     },
   });
@@ -187,9 +207,19 @@ export function SendNotification() {
               rows={4}
             />
           </div>
+          {quota && (
+            <p className="text-sm text-muted-foreground">
+              {quota.is_super_admin
+                ? "Super admin: xad ma lihid"
+                : `Maanta: ${quota.daily_used}/${quota.daily_limit} · Toddobaadka: ${quota.weekly_used}/${quota.weekly_limit}` +
+                  (quotaBlocked && quota.next_available_at
+                    ? ` · Xiga wuxuu furmayaa ${format(new Date(quota.next_available_at), "MMM dd, HH:mm")}`
+                    : "")}
+            </p>
+          )}
           <Button
             onClick={handleSend}
-            disabled={sendMutation.isPending || isTenantLoading || !tenantId}
+            disabled={sendMutation.isPending || isTenantLoading || !tenantId || quotaBlocked}
             className="w-full"
           >
             {sendMutation.isPending ? (
