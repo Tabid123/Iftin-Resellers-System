@@ -780,7 +780,12 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     // Second native template: old Kaafiye design, super-admin selectable.
     // Default/missing = Xirmo, unchanged for every other tenant.
-    val kaafiye = nativeConfig.optString("design_template") == "kaafiye"
+    // Hurdaaye requested the Kaafiye design: until the migration runs and
+    // super admin sets it explicitly, a missing/blank value defaults
+    // Hurdaaye (slug) to Kaafiye. An explicit 'xirmo' always wins.
+    val designTemplate = nativeConfig.optString("design_template").trim().lowercase()
+    val kaafiye = designTemplate == "kaafiye" ||
+        (designTemplate.isBlank() && tenant.optString("slug") == "hurdaaye")
     val isHargeisa = usesHargeisaMarket(tenant)
     var shopError by rememberSaveable { mutableStateOf(false) }
     var featureScreen by rememberSaveable { mutableStateOf<String?>(null) }
