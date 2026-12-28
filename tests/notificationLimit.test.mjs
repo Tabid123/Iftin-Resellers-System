@@ -1,0 +1,42 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const migration = readFileSync(
+  new URL("../supabase/migrations/20261228110000_notification_limits.sql", import.meta.url),
+  "utf8",
+);
+const edge = readFileSync(
+  new URL("../supabase/functions/send-tenant-notification/index.ts", import.meta.url),
+  "utf8",
+);
+const ui = readFileSync(
+  new URL("../src/components/admin/SendNotification.tsx", import.meta.url),
+  "utf8",
+);
+
+// Plan 2 defaults: 1/day, 4/week, 6h cooldown.
+assert.match(migration, /daily_limit int not null default 1/);
+assert.match(migration, /weekly_limit int not null default 4/);
+assert.match(migration, /cooldown_hours numeric not null default 6/);
+// Mogadishu day/week, super-admin sends logged but not counted.
+assert.match(migration, /Africa\/Mogadishu/);
+assert.match(migration, /not is_super_admin/);
+// Atomic claim + undeletable log for tenants.
+assert.match(migration, /pg_advisory_xact_lock/);
+assert.match(migration, /revoke all on public\.notification_send_log from anon, authenticated/);
+// Direct-write bypass closed.
+assert.match(migration, /revoke insert, update, delete on public\.notifications from anon, authenticated/);
+assert.match(migration, /drop policy if exists tenant_isolation on public\.notifications/);
+// Edge enforces with Somali 429, in-app and push share one claim.
+assert.match(edge, /claim_notification_send/);
+assert.match(edge, /429/);
+assert.match(edge, /Xadka maanta waa buuxaa/);
+assert.match(edge, /channel === 'in_app'/);
+// UI routes both modes through edge, shows quota, disables when blocked.
+assert.doesNotMatch(ui, /from\("notifications"\)\.insert/);
+assert.doesNotMatch(ui, /\.delete\(\)\s*\.eq\("id"/);
+assert.match(ui, /get_notification_quota/);
+assert.match(ui, /quotaBlocked/);
+assert.match(ui, /Maanta:/);
+
+console.log("notificationLimit: all assertions passed");
