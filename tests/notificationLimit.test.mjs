@@ -39,4 +39,26 @@ assert.match(ui, /get_notification_quota/);
 assert.match(ui, /quotaBlocked/);
 assert.match(ui, /Maanta:/);
 
+
+// Tenant sees remaining, super admin edits per-tenant limits (RLS already
+// super-admin-write in migration above, so no new migration needed).
+const limitSettings = readFileSync(
+  new URL("../src/components/platform/NotificationLimitSettings.tsx", import.meta.url),
+  "utf8",
+);
+const resellerDetail = readFileSync(
+  new URL("../src/components/pages/platform/ResellerDetailPage.tsx", import.meta.url),
+  "utf8",
+);
+assert.match(ui, /Maanta u dhiman/);
+assert.match(ui, /Toddobaadka u dhiman/);
+assert.match(ui, /daily_limit - quota\.daily_used/);
+assert.match(ui, /weekly_limit - quota\.weekly_used/);
+assert.match(migration, /notification limits super admin update/);
+assert.match(limitSettings, /tenant_notification_limits/);
+assert.match(limitSettings, /daily_limit: dailyNum/);
+assert.match(limitSettings, /weekly_limit: weeklyNum/);
+assert.match(limitSettings, /cooldown_hours: cooldownNum/);
+assert.match(resellerDetail, /NotificationLimitSettings/);
+
 console.log("notificationLimit: all assertions passed");

@@ -207,16 +207,29 @@ export function SendNotification() {
               rows={4}
             />
           </div>
-          {quota && (
-            <p className="text-sm text-muted-foreground">
-              {quota.is_super_admin
-                ? "Super admin: xad ma lihid"
-                : `Maanta: ${quota.daily_used}/${quota.daily_limit} · Toddobaadka: ${quota.weekly_used}/${quota.weekly_limit}` +
-                  (quotaBlocked && quota.next_available_at
-                    ? ` · Xiga wuxuu furmayaa ${format(new Date(quota.next_available_at), "MMM dd, HH:mm")}`
-                    : "")}
-            </p>
-          )}
+          {quota && (quota.is_super_admin ? (
+            <p className="text-sm text-muted-foreground">Super admin: xad ma lihid</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="text-xs text-muted-foreground">Maanta u dhiman</p>
+                  <p className="text-3xl font-bold">{Math.max(0, quota.daily_limit - quota.daily_used)}</p>
+                  <p className="text-xs text-muted-foreground">Maanta: {quota.daily_used}/{quota.daily_limit} la isticmaalay</p>
+                </div>
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="text-xs text-muted-foreground">Toddobaadka u dhiman</p>
+                  <p className="text-3xl font-bold">{Math.max(0, quota.weekly_limit - quota.weekly_used)}</p>
+                  <p className="text-xs text-muted-foreground">Toddobaadka: {quota.weekly_used}/{quota.weekly_limit} la isticmaalay</p>
+                </div>
+              </div>
+              {quotaBlocked && quota.next_available_at && (
+                <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900">
+                  Xiga wuxuu furmayaa {format(new Date(quota.next_available_at), "MMM dd, HH:mm")}
+                </p>
+              )}
+            </div>
+          ))}
           <Button
             onClick={handleSend}
             disabled={sendMutation.isPending || isTenantLoading || !tenantId || quotaBlocked}
