@@ -1819,7 +1819,13 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
                     shape = if (review) RoundedCornerShape(26.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = P.card
                 ) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 21.dp, vertical = if (review) 23.dp else 10.dp),
+                    // Sticky footer: fields scroll, the action button is
+                    // always fully visible above the system navigation bar
+                    // (it was cut off at the bottom of the sheet).
+                    Column(Modifier.padding(horizontal = 21.dp)
+                        .padding(top = if (review) 23.dp else 10.dp)
+                        .navigationBarsPadding().padding(bottom = 16.dp)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(if (review) 16.dp else if (maxDialogHeight < 380.dp) 12.dp else 20.dp)) {
                         if (!review) Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
                             .background(P.border, RoundedCornerShape(9.dp)))
@@ -1916,6 +1922,9 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Text(tr("Fadlan geli lambar ku bilaabma") + " " + allowedReceiverPrefixes.joinToString(" " + tr("ama") + " "), color = Color(0xFFDC2626), fontSize = 12.sp)
                             }
                         }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (message.isNotBlank()) TenantNotice(message, Color(0xFFB91C1C))
                         if (review) {
                             val confirmAmount = pack.optDouble("selling_price")
@@ -1940,6 +1949,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                                 Icon(Icons.Outlined.ChevronRight, null, tint = Color.White, modifier = Modifier.size(19.dp))
                             }
                         }
+                    }
                     }
                 }
             }
@@ -2340,29 +2350,38 @@ private fun bannerCacheKey(path: String, bundled: String?, limit: Int): String =
 private fun loadBannerBitmap(context: android.content.Context, path: String, bundled: String?, limit: Int, network: Boolean): ImageBitmap? {
     val key = bannerCacheKey(path, bundled, limit)
     bannerBitmaps.get(key)?.let { return it }
+    // Normalize DB banner paths exactly like StorefrontImage: http://, bare
+    // storage path or relative path must still load instead of white blank.
+    val remoteUrl = when {
+        path.startsWith("https://") -> path
+        path.startsWith("http://", ignoreCase = true) -> "https://" + path.substring(7)
+        path.startsWith("/") -> "https://iftinagents.com" + path
+        path.isNotBlank() && !path.contains("://") && !path.startsWith("data:") ->
+            "https://iftinagents.com/" + path
+        else -> null
+    }
+    // Low egress order: bundled asset and on-disk cache first (zero network),
+    // network only when nothing local exists. decodeRemoteImage revalidates
+    // conditionally after 24h and keeps the stale copy on any failure, so a
+    // banner that once loaded never turns white and is not re-downloaded
+    // in full on every open.
     val bitmap = (if (path == "iftin-logo-banner") runCatching {
             val text = context.assets.open("iftin-logo-banner.jpg.b64").bufferedReader().use { it.readText() }
             val bytes = android.util.Base64.decode(text, android.util.Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
         }.getOrNull() else null)
-        ?: (if (network) when {
-            path.startsWith("https://") -> decodeRemoteImage(context, path, limit, network)
-            path.startsWith("/storage/") -> decodeRemoteImage(context, "https://iftinagents.com" + path, limit, network)
-            else -> null
-        } else null) ?: bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
-        ?: when {
-            path.startsWith("https://") -> decodeRemoteImage(context, path, limit, network)
-            path.startsWith("/storage/") -> decodeRemoteImage(context, "https://iftinagents.com" + path, limit, network)
-            path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64") && path.length <= 6 * 1024 * 1024 -> runCatching {
+        ?: bundled?.removePrefix("/")?.let { decodeAsset(context.assets, it, limit) }
+        // Disk cache inside decodeRemoteImage: no network at all for 24h,
+        // then one conditional revalidation; stale copy kept on failure.
+        ?: remoteUrl?.let { decodeRemoteImage(context, it, limit, network) }
+        ?: (if (path.startsWith("data:image/") && path.substringBefore(',').endsWith(";base64") && path.length <= 6 * 1024 * 1024) runCatching {
                 val bytes = android.util.Base64.decode(path.substringAfter(','), android.util.Base64.DEFAULT)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 var sample = 1
                 while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit * 2 && sample < 1024) sample *= 2
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-            }.getOrNull()
-            else -> null
-        }
+            }.getOrNull() else null)
     if (bitmap != null) bannerBitmaps.put(key, bitmap)
     return bitmap
 }
@@ -2401,13 +2420,25 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
             .shadow(10.dp, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .border(1.dp, P.border, RoundedCornerShape(22.dp))
-            .background(if (isIftinBanner) Color.White else P.card)
+            .background(if (isIftinBanner) Color.White else primary)
             .then(if (isIftinBanner) Modifier.clickable {
                 openExternal(context, android.content.Intent(android.content.Intent.ACTION_VIEW,
                     android.net.Uri.parse("https://iftindigital.com/")))
             } else Modifier), contentAlignment = Alignment.Center) {
             if (image != null) Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else if (online) CircularProgressIndicator(Modifier.size(22.dp), color = primary, strokeWidth = 2.dp)
+            else {
+                // Never a white/blank banner: tenant colour + tenant name
+                // placeholder while loading or if the image cannot load.
+                val tenantName = catalog.optJSONObject("tenant")?.optString("name").orEmpty()
+                    .ifBlank { catalog.optString("tenant_name") }
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tenantName.isNotBlank()) Text(tenantName, color = Color.White,
+                        fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (online) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                }
+            }
         }
     }
 }
@@ -2419,7 +2450,10 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
     val folder = java.io.File(context.cacheDir, "storefront-media").apply { mkdirs() }
     val file = java.io.File(folder, digest)
-    val stale = file.exists() && System.currentTimeMillis() - file.lastModified() > 3_600_000L
+    // Revalidate at most once a day, conditionally (304 = no image body,
+    // near-zero egress). A failed revalidation keeps the cached copy below
+    // instead of returning null, so images/banners never turn blank.
+    val stale = file.exists() && System.currentTimeMillis() - file.lastModified() > 86_400_000L
     if ((!file.exists() || stale) && allowNetwork && connectedNow(context)) {
         val temp = java.io.File.createTempFile("asset-", ".tmp", folder)
         val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
@@ -2430,10 +2464,20 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
             // octet-stream: follow https redirects and let the decode below
             // be the proof it is an image, not the content-type header.
             conn.instanceFollowRedirects = true
-            if (conn.responseCode != 200) return@runCatching null
+            if (stale) conn.setRequestProperty("If-Modified-Since",
+                java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("GMT") }
+                    .format(java.util.Date(file.lastModified())))
+            if (conn.responseCode == 304) { file.setLastModified(System.currentTimeMillis()) }
+            else if (conn.responseCode != 200) {
+                if (!file.exists()) return@runCatching null
+                // Keep stale cached image; fall through to decode it.
+            } else {
             val type = conn.contentType?.lowercase().orEmpty()
             if (type.isNotEmpty() && !type.startsWith("image/") &&
-                type != "application/octet-stream" && type != "binary/octet-stream") return@runCatching null
+                type != "application/octet-stream" && type != "binary/octet-stream") {
+                if (!file.exists()) return@runCatching null
+            } else {
             conn.inputStream.use { input -> temp.outputStream().use { output ->
                 val buffer = ByteArray(8192)
                 var total = 0
@@ -2446,6 +2490,11 @@ private fun decodeRemoteImage(context: android.content.Context, url: String, lim
                 }
             } }
             if (stale) file.delete(); temp.renameTo(file)
+            }
+            }
+        } catch (e: Exception) {
+            // Network failure must not blank a cached image/banner.
+            if (!file.exists()) return@runCatching null
         } finally { conn.disconnect(); temp.delete() }
     }
     if (!file.exists()) return@runCatching null
