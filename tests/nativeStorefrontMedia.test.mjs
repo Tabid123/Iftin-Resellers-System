@@ -193,3 +193,36 @@ test('classic design is explicit, tenant-scoped and modern by default', async ()
  assert.match(storefront,/ClassicOffer\([^\n]+\{ choosePackage\(pack\) \}/);
  assert.match(storefront,/PurchasePreview\(catalog, purchase,[^\n]+classic = classic/);
 });
+
+test('classic voice toggle is in header and system bars follow the tenant color', () => {
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ const header=src.slice(src.indexOf('private fun ClassicHeader'),src.indexOf('private fun ClassicNavigation'));
+ assert.match(header,/IconButton\(onClick = onVoiceToggle/);
+ assert.match(header,/Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp/);
+ assert.match(src,/NativeVoicePrompts.setMuted\(context, voiceMuted\)/);
+ assert.match(src,/AppUiRoot\(systemBarColor = classicBar\)/);
+ assert.match(activity,/if \(classicBars\) barColor/);
+ assert.match(activity,/window.statusBarColor = systemBarColor.toArgb\(\)/);
+ assert.match(activity,/window.navigationBarColor = systemBarColor.toArgb\(\)/);
+ assert.match(activity,/background\(if \(classicBars\) barColor else P.header\)/);
+});
+
+test('native images are decoded asynchronously with bounded caches and limited prefetch',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const image=src.slice(src.indexOf('internal fun StorefrontImage('),src.indexOf('private fun bannerSourceKey'));
+ assert.match(image,/LaunchedEffect\(cacheKey, networkAvailable\)/);
+ assert.ok(image.indexOf('withContext(Dispatchers.IO)') < image.indexOf('decodeAsset('));
+ assert.match(src,/pinnedStorefrontImages = object : LruCache/);
+ assert.match(src,/strippedLogoCache = object : LruCache/);
+ assert.match(src,/providerId == null\) emptyList\(\) else allCategories.filter/);
+ assert.match(src,/\.take\(12\)/);
+ const prep=read('tenant-android/prepare-pilot-assets.mjs').toString();
+ const opt=read('tenant-android/optimize-native-assets.mjs').toString();
+ const workflow=read('.github/workflows/build-current-native-tenant-preview.yml').toString();
+ assert.match(prep,/optimizeNativeAssets\(output,/);
+ assert.match(opt,/reduced.length < bytes.length/);
+ assert.match(opt,/banners.has\(relative\) \? 1080 : 512/);
+ assert.match(workflow,/:app:assembleRelease/);
+ assert.match(workflow,/app-release.apk/);
+});

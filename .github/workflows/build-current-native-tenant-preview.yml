@@ -19,7 +19,7 @@ jobs:
   preview:
     # Produce the requested Hurdaaye test build on this same-repo feature PR.
     # Future previews are on-demand. No production signing or Play upload.
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/classic-native-storefront-tenant') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/classic-native-polish-lightweight') }}
     runs-on: ubuntu-latest
     env:
       TENANT_SLUG: ${{ github.event_name == 'pull_request' && 'hurdaaye' || inputs.tenant_slug }}
@@ -51,10 +51,27 @@ jobs:
           node --test tests/nativeStorefrontMedia.test.mjs
           node tenant-android/prepare-pilot-assets.mjs
           node -e 'const c=require("./tenant-android/app/build/storefront-assets/catalog.json"); console.log("Design:", c.nativeFeatures.classic_storefront_20261221 ? "Classic 21 December" : "Current Xirmo"); if(process.env.GITHUB_EVENT_NAME==="pull_request" && !c.nativeFeatures.classic_storefront_20261221) throw Error("Hurdaaye classic design must be enabled before building the preview")'
-      - name: Build isolated test APK
-        run: gradle -p tenant-android :app:assembleDebug --no-daemon
+      - name: Build optimized isolated test APK
+        run: gradle -p tenant-android :app:assembleRelease --no-daemon
+      - name: Check APK contents and size
+        run: |
+          python - <<'PY_APK'
+          import json, pathlib, zipfile, os
+          p = pathlib.Path('tenant-android/app/build/outputs/apk/release/app-release.apk')
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              c = json.loads(z.read('assets/catalog.json'))
+              assert c['tenant']['slug'] == os.environ['TENANT_SLUG']
+              assert 'assets/audio/phone.wav' in z.namelist()
+              assert 'assets/audio/otp.wav' in z.namelist()
+              assert 'assets/audio/offline.wav' in z.namelist()
+              if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+                  assert c['nativeFeatures']['classic_storefront_20261221'] is True
+                  assert p.stat().st_size < 18 * 1024 * 1024, 'Hurdaaye preview must stay lightweight'
+          print('Verified optimized APK bytes:', p.stat().st_size)
+          PY_APK
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.TENANT_SLUG }}-native-preview
-          path: tenant-android/app/build/outputs/apk/debug/app-debug.apk
+          path: tenant-android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

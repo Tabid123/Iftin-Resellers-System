@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { projectNativePackage } from './native-package-fields.mjs';
 import { CLASSIC_STOREFRONT_FLAG } from './native-design-flags.mjs';
+import { optimizeNativeAssets } from './optimize-native-assets.mjs';
 
 const snapshot = JSON.parse(await readFile('public/tenant-bootstrap.json', 'utf8'));
 const slug = process.env.TENANT_SLUG ?? 'ayaan';
@@ -173,3 +174,9 @@ if (edahab) {
     console.log('eDahab payment logo bundled from payment provider DB logo');
   }
 }
+
+// Run last so all database/source-matched offline artwork and fallback logos
+// are present; audio recordings, SVGs and catalog files stay byte unchanged.
+const optimized = await optimizeNativeAssets(output, snapshot.banners
+  .filter(b => b.media_type !== 'video').map(b => String(b.banner_image || '')));
+console.log('Native raster assets:', optimized.images, 'optimized;', optimized.before, '->', optimized.after, 'bytes');

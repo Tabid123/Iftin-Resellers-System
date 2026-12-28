@@ -195,13 +195,17 @@ class MainActivity : ComponentActivity() {
                         val tenant = data.getJSONObject("tenant")
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
                         val darkBars = AppUi.dark
+                        val classicBars = usesClassicStorefront(data)
+                        val systemBarColor = if (classicBars) barColor else if (darkBars) Color(0xFF101A15) else Color.White
                         SideEffect {
-                            val bar = if (darkBars) android.graphics.Color.rgb(16, 26, 21) else android.graphics.Color.WHITE
-                            window.statusBarColor = bar
-                            window.navigationBarColor = bar
+                            // On Android 15+ the bars are transparent: the root
+                            // draws the tenant color behind the system insets.
+                            window.statusBarColor = systemBarColor.toArgb()
+                            window.navigationBarColor = systemBarColor.toArgb()
                             WindowCompat.getInsetsController(window, window.decorView).apply {
-                                isAppearanceLightStatusBars = !darkBars
-                                isAppearanceLightNavigationBars = !darkBars
+                                val lightIconsBackground = systemBarColor.luminance() > .45f
+                                isAppearanceLightStatusBars = lightIconsBackground
+                                isAppearanceLightNavigationBars = lightIconsBackground
                             }
                         }
                         val tenantId = tenant.getString("id")
@@ -226,8 +230,8 @@ class MainActivity : ComponentActivity() {
                             onDispose { session.unregisterOnSharedPreferenceChangeListener(listener) }
                         }
                         val signedInPhone = phone
-                        Box(Modifier.fillMaxSize().background(P.header)) {
-                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        Box(Modifier.fillMaxSize().background(if (classicBars) barColor else P.header)) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().background(P.header)) {
                         val config = data.optJSONObject("nativeConfig") ?: JSONObject()
                         val installedVersion = remember {
                             val info = packageManager.getPackageInfo(packageName, 0)
