@@ -856,16 +856,9 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                 .put("validity_days", entry.optString("validity_days").ifBlank { pack.optString("validity_days") })
         }
     }
-    // Keep the current design's featured-only policy. The archived classic
-    // layout also had an available-packages list when there were no featured rows.
-    val popular = remember(catalog, featured, classic) {
-        if (classic && featured.isEmpty()) providers.asSequence().flatMap { provider ->
-            val id = provider.getString("id")
-            visiblePackages(id).asSequence().map { pack -> JSONObject(pack.toString())
-                .put("package_id", pack.getString("id")).put("provider_id", id)
-                .put("provider_name", provider.optString("provider_name")) }
-        }.take(2).toList() else featured.take(5)
-    }
+    // Featured/popular is admin-selected only (tenant admin, max 5).
+    // No hardcoded/default fallback: empty selection shows no section.
+    val popular = remember(catalog, featured) { featured.take(5) }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var offline by rememberSaveable { mutableStateOf(false) }
     var offlineSetup by rememberSaveable(tenantId,signedInPhone) {
@@ -3554,13 +3547,13 @@ private fun ClassicOffer(pack: JSONObject, primary: Color, usesShillings: Boolea
             }
             Text(pack.optString("package_name").trim(),
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp).basicMarquee(),
-                color = accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp,
+                color = accent, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, lineHeight = 26.sp,
                 maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
         }
         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 11.dp)) {
             Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(classicMoney(price, usesShillings), Modifier.weight(1f), color = accent,
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(classicMoney(price, usesShillings), Modifier.weight(1f), color = Color.Black,
+                    fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (old.isFinite() && old > price) Text(classicMoney(old, usesShillings),
                     fontSize = 12.sp, color = P.muted, maxLines = 1,
                     textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
@@ -3594,9 +3587,9 @@ private fun ClassicOffer(pack: JSONObject, primary: Color, usesShillings: Boolea
                                 ClassicDetailKind.OTHER -> Icons.Outlined.Info
                             }
                             Icon(icon, null, Modifier.size(13.dp),
-                                tint = if (detail.kind == ClassicDetailKind.CALL) Color(0xFFB13D71) else accent)
+                                tint = accent)
                             Spacer(Modifier.width(4.dp))
-                            Text(detail.text, color = accent, fontSize = 12.sp, lineHeight = 16.sp,
+                            Text(detail.text, color = P.muted, fontSize = 12.sp, lineHeight = 16.sp,
                                 maxLines = 1, softWrap = false,
                                 textAlign = if (isSms) TextAlign.End else TextAlign.Start,
                                 modifier = Modifier.weight(1f, fill = false).basicMarquee(

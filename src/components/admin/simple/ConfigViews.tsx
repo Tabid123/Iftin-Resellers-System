@@ -943,6 +943,8 @@ export const FeaturedCustomView = ({ isSo }: { isSo: boolean }) => {
   };
 
   const addFeatured = async () => {
+    if (featured.filter(f => f.is_active).length >= 5) { toast.error(isSo ? 'Ugu badnaan 5 xirmo ayaa la dooran karaa' : 'Maximum 5 featured packages'); return; }
+    if (featured.some(f => f.package_id === newPkgId)) { toast.error(isSo ? 'Xirmadan hore ayaa loo doortay' : 'Already selected'); return; }
     if (!newPkgId) { toast.error('Select a package'); return; }
     const { data, error } = await supabase.from('featured_packages').insert({ package_id: newPkgId }).select('*, data_packages_config(package_name, selling_price, data_amount, provider_id, ussd_code)').single();
     if (error) { toast.error('Error: ' + error.message); return; }
@@ -1002,7 +1004,7 @@ export const FeaturedCustomView = ({ isSo }: { isSo: boolean }) => {
         activeColor="bg-amber-600" totalCount={featured.length} allLabel={isSo ? 'Dhammaan' : 'All'}
         countFn={id => featured.filter(f => f.data_packages_config?.provider_id === id).length} />
       <button onClick={() => setShowAdd(!showAdd)} className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
-        <Plus className="w-4 h-4" /> {isSo ? 'Featured Ku Dar' : 'Add Featured'}
+        <Plus className="w-4 h-4" /> {isSo ? `Xirmooyinka ugu Caansan Ku Dar (${featured.filter(f => f.is_active).length}/5)` : `Add Featured (${featured.filter(f => f.is_active).length}/5)`}
       </button>
       {showAdd && (
         <div className="bg-white dark:bg-gray-800 rounded-xl border p-3 space-y-2 animate-in slide-in-from-top-2">

@@ -306,3 +306,14 @@ test('classic round3: payment dialog, static promotion, SIM card, no voice, prov
  assert.match(src,/ClassicOffer\(pack, brand,/);
  assert.match(src,/0xFFF59E0B/);
 });
+
+test('classic package v3 + featured admin only max5 no fallback',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const admin=read('src/components/admin/simple/ConfigViews.tsx').toString();
+ assert.match(src,/fontWeight = FontWeight\.ExtraBold, fontSize = 20\.sp/);
+ assert.match(src,/classicMoney\(price, usesShillings\)[\s\S]{0,120}color = Color\.Black/);
+ assert.match(src,/Text\(detail\.text, color = P\.muted/);
+ assert.match(src,/admin-selected only \(tenant admin, max 5\)/);
+ assert.doesNotMatch(src,/classic && featured\.isEmpty\(\)/);
+ assert.match(admin,/Maximum 5 featured packages/);
+});
