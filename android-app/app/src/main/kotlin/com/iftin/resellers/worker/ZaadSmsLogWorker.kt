@@ -38,11 +38,22 @@ class ZaadSmsLogWorker(context: Context, params: WorkerParameters) : CoroutineWo
         fun extractSomtelBalance(sender: String, body: String): String? =
             if (sender.trim().removePrefix("+") == "9999") somtelBalance.find(body)?.groupValues?.get(1) else null
 
+        // Only the Kaafiye delivery agent handles these verified incoming carrier formats.
+        fun isKaafiyeExtraShilling(sender: String, body: String): Boolean {
+            val cleanSender = sender.trim().removePrefix("+")
+            return (cleanSender == "222" && body.contains("ZAAD SERVICES", ignoreCase = true) &&
+                body.contains("via Soltelco", ignoreCase = true) && body.contains("SLSH", ignoreCase = true) &&
+                Regex("""ka\s*heshay""", RegexOption.IGNORE_CASE).containsMatchIn(body)) ||
+                (cleanSender.equals("eDahab-SHL", ignoreCase = true) &&
+                    body.contains("Shilling You received from", ignoreCase = true) &&
+                    body.contains("[eDahab Service-Shilling]", ignoreCase = true))
+        }
+
         fun supports(tenant: String?, sender: String, body: String): Boolean =
-            isZaadShilling(body) || (tenant == KAAFIYE_TENANT && extractSomtelBalance(sender, body) != null)
+            isZaadShilling(body) || (tenant == KAAFIYE_TENANT && (extractSomtelBalance(sender, body) != null || isKaafiyeExtraShilling(sender, body)))
 
         fun shouldForward(context: Context, sender: String, body: String): Boolean =
-            isZaadShilling(body) || (extractSomtelBalance(sender, body) != null &&
+            isZaadShilling(body) || ((extractSomtelBalance(sender, body) != null || isKaafiyeExtraShilling(sender, body)) &&
                 AuthRepository(context.applicationContext).getTenantId() == KAAFIYE_TENANT)
 
         fun enqueue(context: Context, sender: String, body: String, timestamp: Long, slot: Int, number: String) {
@@ -102,7 +113,7 @@ class ZaadSmsLogWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             client.newCall(req).execute().use { response ->
                 if (response.isSuccessful && JSONObject(response.body?.string().orEmpty()).optBoolean("success")) {
-                    if (tenant == KAAFIYE_TENANT && sender.trim().removePrefix("+") == "222" && isZaadShilling(body)) {
+                    if (tenant == KAAFIYE_TENANT && (sender.trim().removePrefix("+") == "222" && isZaadShilling(body) || isKaafiyeExtraShilling(sender, body))) {
                         // The authenticated SMS upload has returned; wake the local delivery service.
                         com.iftin.resellers.service.UssdDialerService.requestOrderPoll()
                     }
