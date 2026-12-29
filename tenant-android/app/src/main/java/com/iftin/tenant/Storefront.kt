@@ -2984,8 +2984,11 @@ private fun ClassicSimCard(providers: List<JSONObject>, primary: Color, onClick:
                 }
             }
         }
-        if (providers.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            providers.take(3).forEach { provider ->
+        val simProviders = listOf("hormuud", "somnet", "somtel").mapNotNull { wanted ->
+            providers.firstOrNull { it.optString("provider_name").lowercase(Locale.ROOT).contains(wanted) }
+        }
+        if (simProviders.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            simProviders.forEach { provider ->
                 val label = provider.optString("provider_name")
                 Row(Modifier.weight(1f).clip(RoundedCornerShape(50.dp)).background(P.card)
                     .border(1.dp, P.border, RoundedCornerShape(50.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
@@ -3325,12 +3328,17 @@ internal fun paymentSenderPrefixes(payment: JSONObject): List<String> {
     // Admin prefix is free (xor): whatever prefix(es) the admin entered are
     // used exactly, any separator (62/65, 62,65, 62 65) and any length.
     // Only empty or a legacy USSD dial prefix ("*712*") falls back to name.
+    val name = payment.optString("provider_name").lowercase(Locale.ROOT)
     val raw = payment.optString("prefix_code").trim()
     if (raw.isNotEmpty() && !raw.startsWith("*")) {
         val groups = raw.split(prefixSplitRegex).filter { it.isNotEmpty() }.distinct()
-        if (groups.isNotEmpty()) return groups
+        if (groups.isNotEmpty()) {
+            // EVC Plus / Hormuud numbers start with 61 or 77: an admin entry
+            // of only "61" must not reject 77 senders.
+            return if (name.contains("hormuud") || name.contains("evc"))
+                (groups + listOf("61", "77")).distinct() else groups
+        }
     }
-    val name = payment.optString("provider_name").lowercase(Locale.ROOT)
     return when {
         name.contains("hormuud") || name.contains("evc") -> listOf("61", "77")
         name.contains("somtel") || name.contains("edahab") || name.contains("e-dahab") || name.contains("e dahab") -> listOf("62", "65")
