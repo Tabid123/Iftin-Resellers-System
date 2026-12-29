@@ -58,7 +58,15 @@ internal object NativeVoicePrompts {
     fun receiverKind(providerName: String, categoryName: String, packageName: String, connection: String): String {
         val all = "$providerName $categoryName $packageName $connection".lowercase()
         val voice = listOf("ku hadal","kuhadal","voice","hadal").any { it in all }
+        // Provider name wins over package/category words: a Somnet
+        // "Qanciye Plus" bundle whose text mentions 5G must play the
+        // Somnet prompt, not the 5G prompt.
+        val provider = providerName.lowercase()
         return when {
+            "somnet" in provider -> if (voice) "receiver-somnet-voice" else "receiver-somnet-internet"
+            "somtel" in provider -> if (voice) "receiver-somtel-voice" else "receiver-somtel-internet"
+            "amtel" in provider -> "receiver-amtel"
+            "somlink" in provider -> "receiver-somlink"
             Regex("ard[ae]y|student").containsMatchIn(all) -> "receiver-adsl-arday"
             "adsl" in all -> "receiver-adsl"
             "dsl" in all -> "receiver-dsl"

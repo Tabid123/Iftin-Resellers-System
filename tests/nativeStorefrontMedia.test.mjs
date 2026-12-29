@@ -270,3 +270,16 @@ test('Classic home and categories share the live rotating banner and expanded ve
  assert.match(src,/if \(classic\) 80.dp else 0.dp/);
  assert.match(src,/heightIn\(min = 62.dp\)/);
 });
+
+test('classic fixes: banner, preload, marquee details/promotion, no Arabic, Somnet voice',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const voice=read('tenant-android/app/src/main/java/com/iftin/tenant/NativeVoicePrompts.kt').toString();
+ assert.match(src,/height\(if \(classic\) 132\.dp/);
+ assert.match(src,/warmStorefrontImages\(context,\s+providers\.map/);
+ assert.match(src,/paymentLogoUrl\(it\)/);
+ assert.doesNotMatch(src,/placeholderText = if \(provider == null\) label/);
+ assert.match(src,/promotion, color = P\.ink[\s\S]{0,300}maxLines = 1, softWrap = false/);
+ assert.match(src,/isSms\) 5\.dp/);
+ assert.doesNotMatch(src,/العربية/);
+ assert.ok(voice.indexOf('"somnet" in provider') < voice.indexOf('"5g" in all'));
+});

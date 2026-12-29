@@ -125,7 +125,7 @@ internal object AppUi {
     fun load(context: android.content.Context) {
         if (loaded) return; loaded = true
         val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-        lang = prefs.getString("lang_v2", "en") ?: "en" // v2: ignore pre-selector installs, default English
+        lang = (prefs.getString("lang_v2", "en") ?: "en").takeIf { it == "so" } ?: "en" // Arabic removed: stored "ar" falls back to English
         dark = prefs.getString("dark_v2", "light") == "dark" // first install always LIGHT; dark only after user toggles
     }
     fun setLang(context: android.content.Context, value: String) {
@@ -175,7 +175,6 @@ internal fun paymentLogoUrl(method: JSONObject?): String {
 
 internal fun tr(source: String): String = when (AppUi.lang) {
     "so" -> source
-    "ar" -> ArStrings[source] ?: EnStrings[source] ?: source
     else -> EnStrings[source] ?: source
 }
 
@@ -212,8 +211,7 @@ internal fun AppUiRoot(systemBarColor: Color? = null, content: @Composable () ->
         CompositionLocalProvider(
             LocalTenantSystemBar provides inheritedBar,
             androidx.compose.ui.platform.LocalLayoutDirection provides
-                if (AppUi.lang == "ar") androidx.compose.ui.unit.LayoutDirection.Rtl
-                else androidx.compose.ui.unit.LayoutDirection.Ltr
+                androidx.compose.ui.unit.LayoutDirection.Ltr
         ) { content() }
     }
 }
@@ -224,7 +222,7 @@ internal fun AppUiRoot(systemBarColor: Color? = null, content: @Composable () ->
 internal fun LanguageDarkButtons(primary: Color) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    val langs = listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية")
+    val langs = listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             IconButton(onClick = { open = true },
@@ -256,7 +254,7 @@ internal fun LanguageDarkButtons(primary: Color) {
 internal fun AppUiControls(primary: Color, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية")
+        Text(listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali")
             .firstOrNull { it.first == AppUi.lang }?.second.orEmpty(),
             color = P.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         LanguageDarkButtons(primary)
@@ -844,6 +842,21 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
             warmCategoryImages(context, warmCategories, bundledCategoryPaths, (48 * densityForWarm).toInt().coerceAtLeast(1), catalogRevision, false)
         }
     }
+    // First-open preload (items 2+6): provider logos, payment logos and
+    // package/provider artwork decode off-thread as soon as the catalog
+    // arrives, before the user reaches those screens.
+    LaunchedEffect(catalog, catalogRevision, online) {
+        withContext(Dispatchers.IO) {
+            val limit = (64 * densityForWarm).toInt().coerceAtLeast(1)
+            warmStorefrontImages(context,
+                providers.map { it.optString("provider_logo") } +
+                catalog.optJSONArray("paymentProviders").rows().map { paymentLogoUrl(it) },
+                limit, catalogRevision, online, stripBackground = true)
+            warmStorefrontImages(context,
+                allCategories.map { it.optString("category_image") },
+                (52 * densityForWarm).toInt().coerceAtLeast(1), catalogRevision, online)
+        }
+    }
     val featured = remember(catalog) {
         catalog.optJSONArray("featuredPackages").rows().mapNotNull { entry ->
             val id = entry.optString("provider_id")
@@ -1307,7 +1320,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                                 else -> Icons.Outlined.Wifi
                                             },
                                             iconTint = color,
-                                            placeholderText = if (provider == null) label else null
+                                            placeholderText = null
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(label, modifier = if (provider != null && classic) Modifier.fillMaxWidth().basicMarquee() else if (provider != null) Modifier.fillMaxWidth() else Modifier,
@@ -1377,8 +1390,10 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                             val promotion = nativeConfig.optString("promotion_text").takeUnless { it.isBlank() || it == "null" }
                                 ?: if (offlineEnabled) "$name ka iibso Internet adigoona qof wicin, waqti kasta, xitaa offline!"
                                 else "$name ka iibso Internet adigoona qof wicin, waqti kasta!"
-                            Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).background(primary.copy(alpha = .06f)).padding(horizontal = 13.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                Text(promotion, color = P.ink, textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 19.sp)
+                            Box(Modifier.fillMaxWidth().background(primary.copy(alpha = .06f)).padding(horizontal = 13.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                Text(promotion, color = P.ink, textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 18.sp,
+                                    maxLines = 1, softWrap = false,
+                                    modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1000, velocity = 35.dp))
                             }
                         }
                         packages.chunked(2).forEach { pair ->
@@ -2215,7 +2230,7 @@ private fun StorefrontBanners(catalog: JSONObject, primary: Color, online: Boole
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val modifier = Modifier.fillMaxWidth().height(if (classic) 175.dp else 150.dp).shadow(10.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).border(1.dp, P.border, RoundedCornerShape(22.dp))
+        val modifier = Modifier.fillMaxWidth().height(if (classic) 132.dp else 150.dp).shadow(if (classic) 14.dp else 10.dp, RoundedCornerShape(if (classic) 18.dp else 22.dp), clip = false, ambientColor = primary.copy(alpha = .35f), spotColor = primary.copy(alpha = .45f)).clip(RoundedCornerShape(if (classic) 18.dp else 22.dp)).border(1.dp, P.border, RoundedCornerShape(if (classic) 18.dp else 22.dp))
         val path = banner.optString("banner_image")
         if (video) key(path) {
             val view = remember(path) { android.widget.VideoView(context) }
@@ -2306,6 +2321,34 @@ internal fun stripLogoBackground(source: ImageBitmap): ImageBitmap = runCatching
     if (minX == 0 && minY == 0 && maxX == w - 1 && maxY == h - 1) bmp.asImageBitmap()
     else Bitmap.createBitmap(bmp, minX, minY, maxX - minX + 1, maxY - minY + 1).asImageBitmap()
 }.getOrDefault(source)
+
+// Preload artwork into the same memory cache StorefrontImage reads, so
+// provider/payment/package logos are already decoded on first paint
+// instead of flashing the letter placeholder / empty box.
+internal fun warmStorefrontImages(context: android.content.Context, paths: List<String>,
+    limit: Int, revision: Int, online: Boolean, stripBackground: Boolean = false) {
+    paths.distinct().forEach { raw ->
+        val path = raw.trim().let {
+            when {
+                it == "null" -> ""
+                it.startsWith("http://", ignoreCase = true) -> "https://" + it.substring(7)
+                it.startsWith("storage/") || it.startsWith("images/") -> "/" + it
+                it.isNotBlank() && !it.startsWith("/") && !it.startsWith("data:") && !it.contains("://") -> "/" + it
+                else -> it
+            }
+        }
+        if (path.isBlank() || path.startsWith("data:image/")) return@forEach
+        val key = "$path|null|$limit|null|$revision|strip=$stripBackground"
+        if (storefrontImages.get(key) != null) return@forEach
+        val decoded = when {
+            path.startsWith("/offline-assets/tenant-bootstrap/") -> decodeAsset(context.assets, path.removePrefix("/"), limit)
+            path.startsWith("/") -> if (online) decodeRemoteImage(context, "https://iftinagents.com" + path, limit) else null
+            path.startsWith("https://") -> if (online) decodeRemoteImage(context, path, limit) else null
+            else -> null
+        } ?: return@forEach
+        storefrontImages.put(key, if (stripBackground) stripLogoBackgroundCached(key, decoded) else decoded)
+    }
+}
 
 internal fun warmCategoryImages(context: android.content.Context, categories: List<JSONObject>,
     bundledPaths: Map<String, String>, limit: Int, revision: Int, online: Boolean) {
@@ -2973,7 +3016,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
         } }
         item { ClassicSettingsGroup("Dejinta") {
             var languageOpen by remember { mutableStateOf(false) }
-            val languages = listOf("en" to "English", "so" to "Soomaali", "ar" to "العربية")
+            val languages = listOf("en" to "English", "so" to "Soomaali")
             Box {
                 ClassicProfileOption("Luqadda", Icons.Outlined.Language, primary, trailing = {
                     Text(languages.firstOrNull { it.first == AppUi.lang }?.second.orEmpty(), fontSize = 12.sp, color = P.muted)
@@ -3484,21 +3527,30 @@ private fun ClassicOffer(pack: JSONObject, primary: Color, usesShillings: Boolea
             }
             if (details.isNotEmpty()) {
                 Divider(color = P.border)
+                // Call pinned to the start corner, SMS to the opposite
+                // corner a touch lower; long text scrolls on one line.
+                val ordered = details.sortedBy { if (it.kind == ClassicDetailKind.SMS) 1 else 0 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    details.forEach { detail ->
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+                    ordered.forEach { detail ->
+                        val isSms = detail.kind == ClassicDetailKind.SMS
+                        Row(Modifier.weight(1f).padding(top = if (isSms) 5.dp else 0.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = if (isSms) Arrangement.End else Arrangement.Start) {
                             val icon = when (detail.kind) {
                                 ClassicDetailKind.CALL -> Icons.Outlined.Call
                                 ClassicDetailKind.SMS -> Icons.Outlined.ChatBubbleOutline
                                 ClassicDetailKind.DATA -> Icons.Outlined.Wifi
                                 ClassicDetailKind.OTHER -> Icons.Outlined.Info
                             }
-                            Icon(icon, null, Modifier.padding(top = 2.dp).size(13.dp),
+                            Icon(icon, null, Modifier.size(13.dp),
                                 tint = if (detail.kind == ClassicDetailKind.CALL) Color(0xFFB13D71) else accent)
+                            Spacer(Modifier.width(4.dp))
                             Text(detail.text, color = accent, fontSize = 12.sp, lineHeight = 16.sp,
-                                modifier = Modifier.weight(1f))
+                                maxLines = 1, softWrap = false,
+                                textAlign = if (isSms) TextAlign.End else TextAlign.Start,
+                                modifier = Modifier.weight(1f, fill = false).basicMarquee(
+                                    iterations = Int.MAX_VALUE, initialDelayMillis = 1000, velocity = 30.dp))
                         }
                     }
                 }
