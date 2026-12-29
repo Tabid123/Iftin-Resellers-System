@@ -22,6 +22,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+// Tenant SIM balances legitimately exceed $200 (e.g. Macaash Data Amtel $381.35 on
+// 28 Dec 2026, while the dashboard kept showing a stale $13.45 because the parsed
+// balance was discarded). This cap only guards against parsing IDs/data sizes as money.
+private const val MAX_REASONABLE_BALANCE = 100_000.0
+
 class SmsReceiver : BroadcastReceiver() {
     private val TAG = "SmsReceiver"
     private val API_URL = com.iftin.resellers.config.ApiConfig.FUNCTIONS_URL + "/process-payment-receipt"
@@ -582,8 +587,8 @@ class SmsReceiver : BroadcastReceiver() {
                         continue  // Skip this match, try next pattern
                     }
                     
-                    // ✅ Reasonable balance validation (max $200 for telecom balance)
-                    if (amount > 200) {
+                    // ✅ Reasonable balance validation (see MAX_REASONABLE_BALANCE)
+                    if (amount > MAX_REASONABLE_BALANCE) {
                         Log.d(TAG, "⚠️ Skipping unreasonable balance: $$amount (too high, likely data size)")
                         continue
                     }
@@ -651,7 +656,7 @@ class SmsReceiver : BroadcastReceiver() {
                         }
                         
                         // ✅ Reasonable balance validation
-                        if (amount > 200) {
+                        if (amount > MAX_REASONABLE_BALANCE) {
                             Log.d(TAG, "⚠️ Skipping unreasonable E-Voucher: $$amount")
                             continue
                         }
@@ -698,7 +703,7 @@ class SmsReceiver : BroadcastReceiver() {
                         }
                         
                         // ✅ Reasonable balance validation
-                        if (amount > 200) {
+                        if (amount > MAX_REASONABLE_BALANCE) {
                             Log.d(TAG, "⚠️ Skipping unreasonable Amtel balance: $$amount")
                             continue
                         }
@@ -745,7 +750,7 @@ class SmsReceiver : BroadcastReceiver() {
                         }
                         
                         // ✅ Reasonable balance validation
-                        if (amount > 200) {
+                        if (amount > MAX_REASONABLE_BALANCE) {
                             Log.d(TAG, "⚠️ Skipping unreasonable EVC balance: $$amount")
                             continue
                         }
