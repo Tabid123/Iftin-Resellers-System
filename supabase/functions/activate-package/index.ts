@@ -451,14 +451,24 @@ serve(async (req) => {
 
       // Kaafiye shilling matching must run with the agent's authenticated JWT,
       // not the service-role client used to store SMS logs.
-      const isKaafiyeZaad = tenantId === '25b025f2-f07c-4e61-b991-9ddfc6bfc57b' &&
-        String(body?.sms_sender || '') === '222' && body?.sms_type === 'incoming' &&
-        Number(body?.sim_slot) === 1 && /ZAAD SHILLING/i.test(smsBody);
+      const kaafiyeIncoming = tenantId === '25b025f2-f07c-4e61-b991-9ddfc6bfc57b' && body?.sms_type === 'incoming';
+      const smsSender = String(body?.sms_sender || '').trim();
+      const smsSlot = Number(body?.sim_slot);
+      const isKaafiyeExtra = kaafiyeIncoming && (
+        (smsSender === '222' && smsSlot === 1 && /ZAAD SERVICES/i.test(smsBody) && /via Soltelco/i.test(smsBody)) ||
+        (/^edahab-shl$/i.test(smsSender) && smsSlot === 2 && /Shilling You received from/i.test(smsBody))
+      );
+      const isKaafiyeZaad = kaafiyeIncoming && (
+        isKaafiyeExtra || (smsSender === '222' && smsSlot === 1 && /ZAAD SHILLING/i.test(smsBody))
+      );
       const matchKaafiye = async (id: string) => {
         if (!isKaafiyeZaad) return null;
         const auth = req.headers.get('Authorization') || '';
         const token = auth.replace(/^Bearer\s+/i, '');
         if (!token || token === auth) return 'authentication_required';
+        // Older delivery agents only upload diagnostic logs with the public key.
+        // The updated authenticated agent is required before an extra-format SMS can fulfil.
+        if (isKaafiyeExtra && token === Deno.env.get('SUPABASE_ANON_KEY')) return 'agent_update_required';
         const userClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
           global: { headers: { Authorization: auth } },
           auth: { persistSession: false, autoRefreshToken: false },
