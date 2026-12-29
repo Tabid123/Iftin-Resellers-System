@@ -4,7 +4,7 @@ import { useTenant } from '@/contexts/TenantContext';
 
 /**
  * Tenant staff permissions. An owner or platform super-admin is never restricted.
- * Legacy staff with no permission rows retain full access; new/edit forms write
+ * Staff with no permission rows have no access; new/edit forms write
  * explicit rows (or the NO_ACCESS_KEY marker), so an empty selection is unambiguous.
  */
 export const NO_ACCESS_KEY = 'no_access';
@@ -73,8 +73,7 @@ export function useAdminPermissions() {
           .select('permission_key').eq('tenant_id', tenantId).eq('user_id', user.id);
         if (error) throw error;
         const keys = (data || []).map((row) => row.permission_key);
-        // Legacy admin accounts with no rows are Full Access.
-        if (active) setState({ tenantId, loading: false, fullAccess: keys.length === 0, keys, error: null });
+        if (active) setState({ tenantId, loading: false, fullAccess: false, keys, error: null });
       } catch (error) {
         console.error('Unable to load tenant staff permissions:', error);
         if (active) setState({
