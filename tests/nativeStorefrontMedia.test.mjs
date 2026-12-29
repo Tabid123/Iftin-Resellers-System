@@ -283,3 +283,14 @@ test('classic fixes: banner, preload, marquee details/promotion, no Arabic, Somn
  assert.doesNotMatch(src,/العربية/);
  assert.ok(voice.indexOf('"somnet" in provider') < voice.indexOf('"5g" in all'));
 });
+
+test('classic round2: visible banner shadow, no dark mode, raised Pay Now, logo first paint',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(src,/\.shadow\(if \(classic\) 20\.dp/);
+ assert.match(src,/dark = false \/\/ Dark mode removed/);
+ assert.doesNotMatch(src,/ClassicProfileOption\("Dark Mode"/);
+ assert.doesNotMatch(src,/AppUi\.setDark\(context, !AppUi\.dark\)/);
+ assert.match(src,/bottom = 30\.dp/);
+ assert.match(src,/Warm-preload key/);
+ assert.match(src,/Bundled provider\/payment logo FIRST/);
+});

@@ -126,7 +126,7 @@ internal object AppUi {
         if (loaded) return; loaded = true
         val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
         lang = (prefs.getString("lang_v2", "en") ?: "en").takeIf { it == "so" } ?: "en" // Arabic removed: stored "ar" falls back to English
-        dark = prefs.getString("dark_v2", "light") == "dark" // first install always LIGHT; dark only after user toggles
+        dark = false // Dark mode removed (Saabir): always light, stored preference ignored
     }
     fun setLang(context: android.content.Context, value: String) {
         lang = value
@@ -134,9 +134,9 @@ internal object AppUi {
             .edit().putString("lang_v2", value).apply()
     }
     fun setDark(context: android.content.Context, value: Boolean) {
-        dark = value
+        dark = false // Dark mode removed entirely
         context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-            .edit().putString("dark_v2", if (value) "dark" else "light").apply()
+            .edit().putString("dark_v2", "light").apply()
     }
 }
 
@@ -240,12 +240,6 @@ internal fun LanguageDarkButtons(primary: Color) {
                         onClick = { AppUi.setLang(context, code); open = false })
                 }
             }
-        }
-        IconButton(onClick = { AppUi.setDark(context, !AppUi.dark) },
-            modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))
-                .border(1.dp, P.border, RoundedCornerShape(14.dp))) {
-            Icon(if (AppUi.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                tr("Muuqaalka"), tint = P.ink, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -1847,7 +1841,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         }
         if (classic) {
             Divider(color = P.border)
-            Box(Modifier.fillMaxWidth().background(if (AppUi.dark) P.bg else Color(0xFFF5F7FB)).padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 13.dp)) {
+            Box(Modifier.fillMaxWidth().background(if (AppUi.dark) P.bg else Color(0xFFF5F7FB)).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 30.dp)) {
                 Button(
                     onClick = { message = ""; dialogOpen = true },
                     enabled = selected != null && !failed,
@@ -2396,6 +2390,9 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
     val pinned = decodeWidthDp <= 160 && fallback != null
     fun cached(): ImageBitmap? = (if (pinned) pinnedStorefrontImages.get(cacheKey) else null)
         ?: storefrontImages.get(cacheKey)
+        // Warm-preload key (no fallback/bundled segment): first paint hits it
+        // instead of flashing a letter/empty tile while remote decodes.
+        ?: storefrontImages.get("$path|null|$limit|null|$imageRevision|strip=$stripBackground")
         // Fallback-key cache may hold a different row's DB image: only use
         // it when this row has no database image of its own.
         ?: if (path.isBlank()) fallback?.let { storefrontImages.get("$it:$limit") } else null
@@ -2415,6 +2412,15 @@ internal fun StorefrontImage(path: String, modifier: Modifier, fallback: String?
                 return@LaunchedEffect
         }
         if (bitmap == null) bitmap = lastBitmap
+        // Bundled provider/payment logo FIRST (synchronous asset decode off
+        // thread) so normal logo shows immediately, never a letter.
+        if (bitmap == null && fallback != null) {
+            bitmap = withContext(Dispatchers.IO) {
+                decodeAsset(context.assets, fallback, limit)?.let {
+                    if (stripBackground) stripLogoBackgroundCached(cacheKey, it) else it
+                }
+            }
+        }
         // Show the exact bundled image without waiting for a remote request.
         if (bitmap == null && bundledPath != null) {
             bitmap = withContext(Dispatchers.IO) {
@@ -2578,11 +2584,11 @@ private fun NativeBannerImage(catalog: JSONObject, path: String, online: Boolean
     }
     val image = bitmap
     // Match the tenant storefront RotatingBanner: fixed 2.5:1, max height 320dp, object-cover.
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = if (classic) 14.dp else 0.dp), contentAlignment = Alignment.Center) {
         val bannerHeight = if (classic) (maxWidth / 2.15f).coerceIn(160.dp, 210.dp) else (maxWidth / 2.5f).coerceAtMost(320.dp)
         val isIftinBanner = path == "iftin-logo-banner"
         Box(Modifier.fillMaxWidth().height(bannerHeight)
-            .then(if (classic) Modifier else Modifier.shadow(10.dp, RoundedCornerShape(22.dp)))
+            .shadow(if (classic) 20.dp else 10.dp, RoundedCornerShape(if (classic) 12.dp else 22.dp), clip = false, ambientColor = primary.copy(alpha = .45f), spotColor = primary.copy(alpha = .55f))
             .clip(RoundedCornerShape(if (classic) 12.dp else 22.dp))
             .border(1.dp, P.border, RoundedCornerShape(if (classic) 12.dp else 22.dp))
             .background(if (isIftinBanner || (classic && image != null)) Color.White else primary)
@@ -3030,12 +3036,6 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
                 }
             }
             Divider(color = P.border)
-            ClassicProfileOption("Dark Mode", Icons.Outlined.DarkMode, primary, trailing = {
-                Box(Modifier.size(34.dp, 20.dp).background(if (AppUi.dark) primary else P.border, CircleShape).padding(3.dp),
-                    contentAlignment = if (AppUi.dark) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Box(Modifier.size(14.dp).background(Color.White, CircleShape))
-                }
-            }) { AppUi.setDark(context, !AppUi.dark) }
         } }
         item { ClassicSettingsGroup("Account") {
             ClassicProfileOption("Log Out", Icons.Outlined.Logout, primary, danger = true, action = ::logout)
@@ -3086,7 +3086,7 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
             SettingsToggle(Icons.Outlined.TextFields, tr("Qoraal weyn"), tr("Ogeysiisyada iyo dejinta"), Color(0xFF236BAC), bigText, scale, onBigTextChange)
             SettingsDivider()
             Column(Modifier.padding(vertical = 10.dp)) {
-                Text(tr("Luqadda") + " · " + tr("Dark Mode"), fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = P.ink)
+                Text(tr("Luqadda"), fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = P.ink)
                 AppUiControls(primary)
             }
         } } }
