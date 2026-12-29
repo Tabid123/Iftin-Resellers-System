@@ -194,13 +194,12 @@ test('classic design is explicit, tenant-scoped and modern by default', async ()
  assert.match(storefront,/PurchasePreview\(catalog, purchase,[^\n]+classic = classic/);
 });
 
-test('classic voice toggle is in header and system bars follow the tenant color', () => {
+test('classic has no voice and system bars follow the tenant color', () => {
  const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
  const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
  const header=src.slice(src.indexOf('private fun ClassicHeader'),src.indexOf('private fun ClassicNavigation'));
- assert.match(header,/IconButton\(onClick = onVoiceToggle/);
- assert.match(header,/Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp/);
- assert.match(src,/NativeVoicePrompts.setMuted\(context, voiceMuted\)/);
+ assert.doesNotMatch(header,/VolumeUp|VolumeOff|onVoiceToggle/);
+ assert.doesNotMatch(src,/NativeVoicePrompts/);
  assert.match(src,/AppUiRoot\(systemBarColor = classicBar\)/);
  assert.match(activity,/if \(classicBars\) barColor/);
  assert.match(activity,/window.statusBarColor = systemBarColor.toArgb\(\)/);
@@ -278,7 +277,7 @@ test('classic fixes: banner, preload, marquee details/promotion, no Arabic, Somn
  assert.match(src,/warmStorefrontImages\(context,\s+providers\.map/);
  assert.match(src,/paymentLogoUrl\(it\)/);
  assert.doesNotMatch(src,/placeholderText = if \(provider == null\) label/);
- assert.match(src,/promotion, color = P\.ink[\s\S]{0,300}maxLines = 1, softWrap = false/);
+ assert.match(src,/promotion, color = P\.ink[\s\S]{0,300}maxLines = 2, overflow = TextOverflow\.Ellipsis/);
  assert.match(src,/isSms\) 5\.dp/);
  assert.doesNotMatch(src,/العربية/);
  assert.ok(voice.indexOf('"somnet" in provider') < voice.indexOf('"5g" in all'));
@@ -293,4 +292,17 @@ test('classic round2: visible banner shadow, no dark mode, raised Pay Now, logo 
  assert.match(src,/bottom = 30\.dp/);
  assert.match(src,/Warm-preload key/);
  assert.match(src,/Bundled provider\/payment logo FIRST/);
+});
+
+test('classic round3: payment dialog, static promotion, SIM card, no voice, provider colors, amber points',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(src,/Gali Lambarka aad lacagta ka direyso/);
+ assert.match(src,/Gali Lambarka xirmada lagu shubaayo/);
+ assert.match(src,/Text\("Cancel"/); assert.match(src,/Text\(if \(busy\) tr\("Sug…"\) else "Pay Now"/);
+ assert.match(src,/classicDialog = classic && !review/);
+ assert.doesNotMatch(src,/NativeVoicePrompts|VolumeUp|VolumeOff/);
+ assert.match(src,/ClassicSimCard\(providers, primary\)/);
+ assert.match(src,/Iibso SIM Card VIP/); assert.match(src,/Dalbo SIM kaaga cusub hadda/);
+ assert.match(src,/ClassicOffer\(pack, brand,/);
+ assert.match(src,/0xFFF59E0B/);
 });
