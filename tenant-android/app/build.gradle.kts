@@ -53,6 +53,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.caverock:androidsvg-aar:1.4")
