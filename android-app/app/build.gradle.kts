@@ -13,8 +13,8 @@ android {
         applicationId = "com.iftin.resellers"
         minSdk = 23
         targetSdk = 34
-        versionCode = 26
-        versionName = "3.14"
+        versionCode = 27
+        versionName = "3.15"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
