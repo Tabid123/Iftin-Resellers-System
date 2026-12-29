@@ -185,7 +185,7 @@ export function SendNotification() {
         <CardContent className="space-y-4">
           {isNativePush && (
             <p className="text-sm text-muted-foreground">
-              Notification-kan wuxuu u baxayaa qalabka tenant-kan ee OneSignal ku xiran.
+              Notification-kan wuxuu u baxayaa qalabka tenant-kan ee FCM ku xiran.
             </p>
           )}
           <div>

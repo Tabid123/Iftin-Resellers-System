@@ -62,3 +62,13 @@ assert.match(limitSettings, /cooldown_hours: cooldownNum/);
 assert.match(resellerDetail, /NotificationLimitSettings/);
 
 console.log("notificationLimit: all assertions passed");
+
+// Regression 2026-12-29: make_interval(hours => double) does not exist in
+// Postgres; quota RPCs errored and every send failed. Fix uses secs.
+const quotaFix = readFileSync(
+  new URL("../supabase/migrations/20261229141000_fix_notification_quota_interval.sql", import.meta.url),
+  "utf8",
+);
+assert.doesNotMatch(quotaFix, /make_interval\(hours =>/);
+assert.match(quotaFix, /make_interval\(secs => \(v_cooldown \* 3600\)::double precision\)/);
+console.log("notification quota interval fix ok");
