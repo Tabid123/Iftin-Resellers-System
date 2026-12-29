@@ -19,7 +19,7 @@ jobs:
   preview:
     # Produce the requested Hurdaaye test build on this same-repo feature PR.
     # Future previews are on-demand. No production signing or Play upload.
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/classic-native-polish-lightweight' || github.event.pull_request.head.ref == 'feat/classic-native-approved-prototype')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'fix/classic-native-polish-lightweight' || github.event.pull_request.head.ref == 'feat/classic-native-approved-prototype' || github.event.pull_request.head.ref == 'fix/classic-native-spacious-catalog')) }}
     runs-on: ubuntu-latest
     env:
       TENANT_SLUG: ${{ github.event_name == 'pull_request' && 'hurdaaye' || inputs.tenant_slug }}

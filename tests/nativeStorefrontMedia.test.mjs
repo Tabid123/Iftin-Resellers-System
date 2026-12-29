@@ -247,13 +247,26 @@ test('Classic points badge, marquee titles and fixed payment footer match the ap
  assert.match(offer,/rewardPoints > 0/);
  assert.match(offer,/Alignment.TopStart/);
  assert.match(offer,/basicMarquee\(\)/);
- assert.doesNotMatch(offer,/% OFF|connection_type_label/);
+ assert.doesNotMatch(offer,/% OFF|— Mins|— SMS/);
+ assert.match(offer,/classicPackageDetails\(pack.optString\("card_left"\), pack.optString\("card_right"\),\s*pack.optString\("data_amount"\), pack.optString\("connection_type_label"\)\)/);
  const pay=src.slice(src.indexOf('private fun PurchasePreview('),src.indexOf('if (offline && selected == null)',src.indexOf('private fun PurchasePreview(')));
  assert.match(pay,/if \(classic\) Modifier.weight\(1f\).fillMaxWidth\(\).verticalScroll/);
  assert.match(pay,/if \(!classic && selected != null\) Button/);
  assert.match(pay,/enabled = selected != null && !failed/);
- assert.match(pay,/heightIn\(min = 51.dp\)/);
+ assert.match(pay,/heightIn\(min = 56.dp\)/);
  assert.match(src,/if \(classic && purchase != null\) \{/);
  assert.match(src,/LocalTenantSystemBar provides inheritedBar/);
  for(const label of ['Taageero','Dejinta','Account']) assert.ok(src.includes('ClassicSettingsGroup("'+label+'")'));
+});
+
+
+test('Classic home and categories share the live rotating banner and expanded vertical sizing', () => {
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const branch=src.slice(src.indexOf('} else if (!showPackages) {'),src.indexOf('val labels = if (provider == null)'));
+ assert.match(branch,/item \{ Box\(Modifier.padding\(top = if \(classic \|\| provider == null\) 0.dp else 14.dp\)\) \{ StorefrontBanners/);
+ assert.doesNotMatch(branch,/if \(!classic \|\| provider == null\) item/);
+ assert.match(src,/if \(provider == null\) 99.dp else 114.dp/);
+ assert.match(src,/heightIn\(min = 70.dp\)/);
+ assert.match(src,/if \(classic\) 80.dp else 0.dp/);
+ assert.match(src,/heightIn\(min = 62.dp\)/);
 });
