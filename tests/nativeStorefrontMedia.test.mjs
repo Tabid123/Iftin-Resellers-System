@@ -226,3 +226,34 @@ test('native images are decoded asynchronously with bounded caches and limited p
  assert.match(workflow,/:app:assembleRelease/);
  assert.match(workflow,/app-release.apk/);
 });
+
+test('approved Classic popular shortcut resolves stable IDs and opens category, not checkout', () => {
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const shortcut=src.slice(src.indexOf('fun openClassicPopular('),src.indexOf('fun quickPay('));
+ assert.match(shortcut,/visiblePackages\(entryProviderId\).firstOrNull/);
+ assert.match(shortcut,/purchaseId = null/);
+ assert.match(shortcut,/featuredId = packId/);
+ assert.match(shortcut,/categoryId = pack.optString\("category_id"\)/);
+ assert.match(shortcut,/selectProvider\(entryProviderId\)/);
+ assert.doesNotMatch(shortcut,/purchaseId = packId/);
+ assert.match(src,/Xirmooyinka ugu caansan/);
+ assert.match(src,/openClassicPopular\(entry\)/);
+ assert.match(src,/Icon\(Icons.Filled.Check, "Xirmada la doortay"/);
+});
+
+test('Classic points badge, marquee titles and fixed payment footer match the approved prototype', () => {
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const offer=src.slice(src.indexOf('private fun ClassicOffer('),src.indexOf('private fun ClassicPopularRow('));
+ assert.match(offer,/rewardPoints > 0/);
+ assert.match(offer,/Alignment.TopStart/);
+ assert.match(offer,/basicMarquee\(\)/);
+ assert.doesNotMatch(offer,/% OFF|connection_type_label/);
+ const pay=src.slice(src.indexOf('private fun PurchasePreview('),src.indexOf('if (offline && selected == null)',src.indexOf('private fun PurchasePreview(')));
+ assert.match(pay,/if \(classic\) Modifier.weight\(1f\).fillMaxWidth\(\).verticalScroll/);
+ assert.match(pay,/if \(!classic && selected != null\) Button/);
+ assert.match(pay,/enabled = selected != null && !failed/);
+ assert.match(pay,/heightIn\(min = 51.dp\)/);
+ assert.match(src,/if \(classic && purchase != null\) \{/);
+ assert.match(src,/LocalTenantSystemBar provides inheritedBar/);
+ for(const label of ['Taageero','Dejinta','Account']) assert.ok(src.includes('ClassicSettingsGroup("'+label+'")'));
+});
