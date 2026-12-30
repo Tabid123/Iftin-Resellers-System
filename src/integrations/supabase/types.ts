@@ -4760,6 +4760,15 @@ export type Database = {
         Args: { p_checkout_id: string; p_order_id: string }
         Returns: undefined
       }
+      list_unmatched_bank_receipts: {
+        Args: {
+          p_limit?: number
+          p_offset?: number
+          p_platform?: boolean
+          p_start?: string
+        }
+        Returns: Json
+      }
       manual_delivery_catalog: { Args: { p_provider: string }; Returns: Json }
       manual_delivery_tenant: {
         Args: Record<PropertyKey, never>
