@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS iftin_bank_inbox_tenant_id_idx ON public.iftin_bank_inbox(tenant_id);
