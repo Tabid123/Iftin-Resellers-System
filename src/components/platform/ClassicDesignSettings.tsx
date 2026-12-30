@@ -19,11 +19,11 @@ export default function ClassicDesignSettings({ tenantId, client = platformSupab
   useEffect(() => {
     let active = true
     setLoading(true)
-    client.from('tenant_native_app_features')
+    Promise.resolve(client.from('tenant_native_app_features')
       .select('enabled')
       .eq('tenant_id', tenantId)
       .eq('feature_key', 'classic_storefront_20261221')
-      .maybeSingle()
+      .maybeSingle())
       .then(({ data, error }) => {
         if (!active) return
         if (error) { setLoadError('Design-ka lama soo qaadin.'); return }
