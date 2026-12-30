@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -33,6 +34,8 @@ class TenantPushService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, TENANT_PUSH_CHANNEL)
             .setSmallIcon(R.drawable.ic_tenant_notification)
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.drawable.tenant_notification_large))
+            .setColor(ContextCompat.getColor(this, R.color.tenant_notification_color))
             .setContentTitle(title.take(100))
             .setContentText(body.take(500))
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(500)))

@@ -107,7 +107,11 @@ execFileSync('convert', [iconSource, '-resize', '192x192', '-background', 'none'
 
 // Android notification small icons use only the alpha mask, not full-color artwork.
 // Use the exact tenant launcher artwork. Remove an opaque, uniform corner background.
-const notificationSource = output + '/tenant-login-logo.png';
+// Trim transparent padding first: a non-square logo is centred in a square canvas,
+// so the canvas corner is transparent padding, not the logo background. Sampling it
+// skipped background removal and produced a solid white square notification icon.
+const notificationSource = output + '/../tenant-notification-source.png';
+execFileSync('convert', [output + '/tenant-login-logo.png', '-trim', '+repage', 'PNG32:' + notificationSource]);
 const corner = execFileSync('convert', [notificationSource, '-format', '%[pixel:p{0,0}]', 'info:'], { encoding: 'utf8' }).trim();
 const alpha = Number(execFileSync('convert', [notificationSource, '-format', '%[fx:p{0,0}.a]', 'info:'], { encoding: 'utf8' }));
 const removeBackground = alpha > 0.95 ? ['-fuzz', '18%', '-transparent', corner] : [];
@@ -116,11 +120,25 @@ execFileSync('convert', [notificationSource, '-alpha', 'on', ...removeBackground
   '-channel', 'RGB', '-evaluate', 'set', '100%', '+channel', '-trim', '+repage',
   '-resize', '80x80', '-gravity', 'center', '-background', 'none', '-extent', '96x96', 'PNG32:' + notificationMask]);
 const coverage = Number(execFileSync('convert', [notificationMask, '-alpha', 'extract', '-format', '%[fx:mean]', 'info:'], { encoding: 'utf8' }));
-if (!Number.isFinite(coverage) || coverage < 0.025) {
-  // A flat-color logo has no recoverable foreground; keep its original silhouette.
-  execFileSync('convert', [notificationSource, '-alpha', 'on', '-channel', 'RGB', '-evaluate', 'set', '100%', '+channel',
+if (!Number.isFinite(coverage) || coverage < 0.025 || coverage > 0.8) {
+  // Background removal recovered no usable foreground (or left a solid block).
+  // Derive the mask from luminance instead: parts far from the corner background
+  // lightness become opaque, the background itself transparent.
+  const cornerLightness = Number(execFileSync('convert', [notificationSource, '-crop', '1x1+0+0', '+repage',
+    '-format', '%[fx:(r+g+b)/3]', 'info:'], { encoding: 'utf8' }));
+  execFileSync('convert', [notificationSource, '-alpha', 'off', '-colorspace', 'Gray',
+    ...(cornerLightness > 0.5 ? ['-negate'] : []), '-alpha', 'copy',
+    '-channel', 'RGB', '-evaluate', 'set', '100%', '+channel', '-trim', '+repage',
     '-resize', '80x80', '-gravity', 'center', '-background', 'none', '-extent', '96x96', 'PNG32:' + notificationMask]);
+  const retryCoverage = Number(execFileSync('convert', [notificationMask, '-alpha', 'extract', '-format', '%[fx:mean]', 'info:'], { encoding: 'utf8' }));
+  console.log('Notification icon mask coverage', coverage, '-> luminance mask', retryCoverage);
+} else {
+  console.log('Notification icon mask coverage', coverage);
 }
+// Full-color tenant logo as the notification large icon.
+execFileSync('convert', [notificationSource, '-alpha', 'on', ...removeBackground, '-trim', '+repage',
+  '-resize', '176x176', '-gravity', 'center', '-background', 'none', '-extent', '192x192',
+  'PNG32:' + iconDir + '/tenant_notification_large.png']);
 
 const splashColor = (process.env.PILOT_SPLASH_COLOR || (/^#[0-9a-f]{6}$/i.test(snapshot.tenant.primary_color) ? snapshot.tenant.primary_color : '#FFFFFF')).trim();
 if (!/^#[0-9a-f]{6}$/i.test(splashColor)) {
@@ -128,8 +146,9 @@ if (!/^#[0-9a-f]{6}$/i.test(splashColor)) {
 }
 const resourceValues = 'tenant-android/app/build/storefront-res/values';
 await mkdir(resourceValues, { recursive: true });
+const notificationColor = /^#[0-9a-f]{6}$/i.test(snapshot.tenant.primary_color) ? snapshot.tenant.primary_color : '#1565C0';
 await writeFile(resourceValues + '/tenant_splash.xml',
-  `<resources><color name="tenant_splash_background">${splashColor}</color></resources>\n`);
+  `<resources><color name="tenant_splash_background">${splashColor}</color><color name="tenant_notification_color">${notificationColor}</color></resources>\n`);
 // Android 12 masks the system splash icon. Fit the logo inside its safe area.
 const splashCircle = output + '/../tenant-splash-circle.png';
 execFileSync('convert', [iconSource, '-resize', '384x384', '-background', 'none', '-gravity', 'center',
