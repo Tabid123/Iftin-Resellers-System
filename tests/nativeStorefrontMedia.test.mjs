@@ -332,3 +332,11 @@ test('Xirmo keeps voice, dark mode and Arabic; Classic has none',()=>{
  const classicSettings=src.slice(src.indexOf('if (classic) LazyColumn'),src.indexOf('} else LazyColumn'));
  assert.doesNotMatch(classicSettings,/العربية|Dark Mode|VolumeUp|pref_sound/);
 });
+
+test('Xirmo header bold, dark provider logos stripped, sheet raised',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ assert.match(src,/fontWeight = FontWeight\.ExtraBold\)\n                \}\n                Spacer\(Modifier\.width\(10\.dp\)\)\n                IconButton\(onClick = ::toggleVoice/);
+ assert.match(src,/stripBackground = !classic && provider == null/);
+ assert.match(src,/Modifier\.padding\(bottom = 18\.dp\)/);
+ assert.match(src,/padding\(bottom = if \(review \|\| classicDialog\) 16\.dp else 34\.dp\)/);
+});

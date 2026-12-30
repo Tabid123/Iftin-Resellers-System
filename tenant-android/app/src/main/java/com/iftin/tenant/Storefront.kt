@@ -1211,7 +1211,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     val nameSize = remember(name, maxWidthPx) {
                         var size = 22
                         while (size > 16) {
-                            val w = measurer.measure(name, TextStyle(fontSize = size.sp, fontWeight = FontWeight.Bold)).size.width
+                            val w = measurer.measure(name, TextStyle(fontSize = size.sp, fontWeight = FontWeight.ExtraBold)).size.width
                             if (w <= maxWidthPx) break
                             size--
                         }
@@ -1219,7 +1219,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     }
                     Text(name, color = if (AppUi.dark) Color(0xFF8FB8FF) else Color(0xFF1E3A8A),
                         fontSize = nameSize.sp, maxLines = 1, softWrap = false,
-                        overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                        overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.ExtraBold)
                 }
                 Spacer(Modifier.width(10.dp))
                 IconButton(onClick = ::toggleVoice, modifier = Modifier.size(44.dp)
@@ -1337,6 +1337,8 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                                                 else -> Icons.Outlined.Wifi
                                             },
                                             iconTint = color,
+                                            // Xirmo dark: strip white logo background (Classic unchanged)
+                                            stripBackground = !classic && provider == null,
                                             placeholderText = null
                                         )
                                         Spacer(Modifier.height(4.dp))
@@ -1973,7 +1975,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         }
         Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             val classicDialog = classic && !review
-            BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(if (review || classicDialog) 16.dp else 0.dp), contentAlignment = if (review || classicDialog) Alignment.Center else Alignment.BottomCenter) {
+            BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().imePadding().then(if (review || classicDialog) Modifier.padding(16.dp) else Modifier.padding(bottom = 18.dp)), contentAlignment = if (review || classicDialog) Alignment.Center else Alignment.BottomCenter) {
                 val maxDialogHeight = if (review || classicDialog) maxHeight * .9f else maxHeight
                 Surface(
                     modifier = Modifier.widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxDialogHeight),
@@ -1984,7 +1986,7 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
                     // (it was cut off at the bottom of the sheet).
                     Column(Modifier.padding(horizontal = 21.dp)
                         .padding(top = if (review || classicDialog) 23.dp else 10.dp)
-                        .navigationBarsPadding().padding(bottom = 16.dp)) {
+                        .navigationBarsPadding().padding(bottom = if (review || classicDialog) 16.dp else 34.dp)) {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(if (review) 16.dp else if (maxDialogHeight < 380.dp) 12.dp else 20.dp)) {
                         if (!review && !classicDialog) Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
