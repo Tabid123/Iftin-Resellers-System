@@ -1,7 +1,7 @@
 # Qorshe: Lacagaha bankiga ee Awdheegle iyo Najax
 
 ## Ujeeddo
-Haddii macmiilku qaybta **Faahfaahin** ku qoro lambar maqan, gaabisan, qaloocan, ama kaba duwan dalabka la sugayo, lacagtu ha noqoto **unmatched**; dalabna ha la abuurin, xirmona ha la dirin. Isku xeer ayaa lagu daraa **Awdheegle iyo Najax**.
+Haddii macmiilku qaybta **Faahfaahin** ku qoro lambar maqan, gaabisan, qaloocan, ama ka duwan dalabka la sugayo, lacagtu ha noqoto **unmatched**; dalabna ha la abuurin, xirmona ha la dirin. Isku xeer ayaa lagu daraa **Awdheegle iyo Najax**.
 
 ## Waxa la xaqiijiyay
 - Labada app waxay lacagaha bankiga ku kaydsadaan `bank_transactions`, waxayna hayaan `match_status`, `match_notes`, `matched_payment_id` iyo `matched_order_id`.
@@ -46,5 +46,5 @@ Lambar dhamaystiran oo qof kale leeyahay, nidaamku ma ogaan karo inuu qaldan yah
 ## Faahfaahin farsamo
 - **Awdheegle:** `bank-push-transaction`, `salaam_stage_direct_topup`, `UnmatchedPayments.tsx`, `ResendDialog.tsx`, iyo `SimpleAdminDashboard.tsx`.
 - **Najax:** `bank-push-transaction`, `UnmatchedPayments.tsx`, `BankTransactions.tsx`, iyo `SimpleAdminDashboard.tsx`.
-- Miisas cusub lama baahna; istiаmlaa diiwaannada iyo xiriirrada hadda jira. Ha fududeyn ammaanka: dib-u-dirista gacan waa admin oo keliya, mana furfurayso endpoint-ka bankiga.
+- Miisas cusub lama baahna; isticmaal diiwaannada iyo xiriirrada hadda jira. Ha fududeyn ammaanka: dib-u-dirista gacan waa admin oo keliya, mana furfurayso endpoint-ka bankiga.
 - Labada app waa projects kala gooni ah: isbeddelka, tijaabada iyo daabacidda waa in lagu dhammeeyaa mid kasta.
