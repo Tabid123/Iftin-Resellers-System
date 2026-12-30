@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity() {
                         val barColor = themeColor(tenant.optString("primary_color"), Color(0xFF344252))
                         val darkBars = AppUi.dark
                         val classicBars = usesClassicStorefront(data)
+                        LaunchedEffect(classicBars) { AppUi.applyDesign(this@MainActivity, classicBars) }
                         val systemBarColor = if (classicBars) barColor else if (darkBars) Color(0xFF101A15) else Color.White
                         SideEffect {
                             // On Android 15+ the bars are transparent: the root

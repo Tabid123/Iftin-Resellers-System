@@ -199,7 +199,7 @@ test('classic has no voice and system bars follow the tenant color', () => {
  const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
  const header=src.slice(src.indexOf('private fun ClassicHeader'),src.indexOf('private fun ClassicNavigation'));
  assert.doesNotMatch(header,/VolumeUp|VolumeOff|onVoiceToggle/);
- assert.doesNotMatch(src,/NativeVoicePrompts/);
+ assert.match(src,/if \(classic \|\| featureScreen != null\) \{ NativeVoicePrompts\.stop/);
  assert.match(src,/AppUiRoot\(systemBarColor = classicBar\)/);
  assert.match(activity,/if \(classicBars\) barColor/);
  assert.match(activity,/window.statusBarColor = systemBarColor.toArgb\(\)/);
@@ -279,16 +279,16 @@ test('classic fixes: banner, preload, marquee details/promotion, no Arabic, Somn
  assert.doesNotMatch(src,/placeholderText = if \(provider == null\) label/);
  assert.match(src,/promotion, color = P\.ink[\s\S]{0,300}maxLines = 2, overflow = TextOverflow\.Ellipsis/);
  assert.match(src,/isSms\) 5\.dp/);
- assert.doesNotMatch(src,/العربية/);
+ assert.match(src,/العربية/); // Arabic Xirmo only
  assert.ok(voice.indexOf('"somnet" in provider') < voice.indexOf('"5g" in all'));
 });
 
 test('classic round2: visible banner shadow, no dark mode, raised Pay Now, logo first paint',()=>{
  const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
  assert.match(src,/\.shadow\(if \(classic\) 20\.dp/);
- assert.match(src,/dark = false \/\/ Dark mode removed/);
+ assert.match(src,/if \(classic\) \{ dark = false; return \}/);
  assert.doesNotMatch(src,/ClassicProfileOption\("Dark Mode"/);
- assert.doesNotMatch(src,/AppUi\.setDark\(context, !AppUi\.dark\)/);
+ assert.match(src,/if \(!classic\) IconButton\(onClick = \{ AppUi\.setDark/);
  assert.match(src,/bottom = 30\.dp/);
  assert.match(src,/Warm-preload key/);
  assert.match(src,/Bundled provider\/payment logo FIRST/);
@@ -300,7 +300,7 @@ test('classic round3: payment dialog, static promotion, SIM card, no voice, prov
  assert.match(src,/Gali Lambarka xirmada lagu shubaayo/);
  assert.match(src,/Text\("Cancel"/); assert.match(src,/Text\(if \(busy\) tr\("Sug…"\) else "Pay Now"/);
  assert.match(src,/classicDialog = classic && !review/);
- assert.doesNotMatch(src,/NativeVoicePrompts|VolumeUp|VolumeOff/);
+ assert.match(src,/Xirmo voice prompts only; Classic stays silent/);
  assert.match(src,/ClassicSimCard\(providers, primary\)/);
  assert.match(src,/Iibso SIM Card VIP/); assert.match(src,/Dalbo SIM kaaga cusub hadda/);
  assert.match(src,/ClassicOffer\(pack, brand,/);
@@ -316,4 +316,19 @@ test('classic package v3 + featured admin only max5 no fallback',()=>{
  assert.match(src,/admin-selected only \(tenant admin, max 5\)/);
  assert.doesNotMatch(src,/classic && featured\.isEmpty\(\)/);
  assert.match(admin,/Maximum 5 featured packages/);
+});
+
+test('Xirmo keeps voice, dark mode and Arabic; Classic has none',()=>{
+ const src=read('tenant-android/app/src/main/java/com/iftin/tenant/Storefront.kt').toString();
+ const activity=read('tenant-android/app/src/main/java/com/iftin/tenant/MainActivity.kt').toString();
+ assert.match(src,/fun applyDesign\(context: android\.content\.Context, classicDesign: Boolean\)/);
+ assert.match(src,/if \(classicDesign\) \{[\s\S]{0,160}lang = "en"[\s\S]{0,80}dark = false[\s\S]{0,80}NativeVoicePrompts\.stop\(\)/);
+ assert.match(src,/"ar" -> if \(AppUi\.classic\) EnStrings/);
+ assert.match(src,/LayoutDirection\.Rtl/);
+ assert.match(src,/if \(!classic\) IconButton\(onClick = \{ AppUi\.setDark/);
+ assert.match(src,/IconButton\(onClick = ::toggleVoice/);
+ assert.match(src,/if \(classic\) return@LaunchedEffect \/\/ Classic: no voice/);
+ assert.match(activity,/AppUi\.applyDesign\(this@MainActivity, classicBars\)/);
+ const classicSettings=src.slice(src.indexOf('if (classic) LazyColumn'),src.indexOf('} else LazyColumn'));
+ assert.doesNotMatch(classicSettings,/العربية|Dark Mode|VolumeUp|pref_sound/);
 });
