@@ -41,3 +41,7 @@
 - [x] Remove Najax logo/colours flash before tenant branding loads (admin login + app start).
 - [ ] APK: bundle voice prompts locally, faster splash, payment status re-check on app resume.
 - [x] Keep phone/OTP inputs above the Android keyboard and verify the APK live handoff that carries published web changes.
+
+- [x] Bank gateway: classify empty/wrong faahfaahin as unmatched (single complete receiver only), list bank unmatched for super admin and tenant staff, include in dashboard count; 6 tests pass.
+- [ ] Awdheegle and Najax: show bank unmatched in their own unmatched pages and add manual resend; must be done in those projects.
+- [ ] Verify the Bank Gateway unmatched list in a signed-in super-admin session; sign-in is unavailable to browser tooling.

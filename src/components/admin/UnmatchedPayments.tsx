@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader2, AlertTriangle, UserX, Package, HelpCircle, Trash2 } from 'lucide-react';
 import { UnmatchedPaymentActions } from './UnmatchedPaymentActions';
 import { AdminPagination, ADMIN_PAGE_SIZE } from './simple/AdminPagination';
+import { BankUnmatchedList } from './BankUnmatchedList';
 
 type PeriodFilter = 'today' | 'week' | 'month' | 'year' | 'all';
 
@@ -214,6 +215,7 @@ const UnmatchedPayments = () => {
   }
 
   return (
+    <div className="space-y-4">
     <Card>
       <CardHeader className="space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -365,6 +367,8 @@ const UnmatchedPayments = () => {
         <AdminPagination page={page} total={totalRows} pageSize={ADMIN_PAGE_SIZE} onPageChange={setPage} />
       </CardContent>
     </Card>
+    <BankUnmatchedList start={getPeriodStart(period)?.toISOString() ?? null} />
+    </div>
   );
 };
 

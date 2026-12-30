@@ -1,3 +1,4 @@
+import { parseBankUnmatched } from '@/lib/bankUnmatched';
 import { useSaleAmount } from '@/hooks/useSaleAmount';
 import { ecommerceExpiryNotice, AYAAN_NOTICE_MS } from '@/lib/ecommerceExpiryNotice';
 import { useState, useEffect, useCallback } from 'react';
@@ -392,7 +393,9 @@ const SimpleAdminDashboard = () => {
           .select('id', { count: 'exact', head: true })
           .eq('status', 'unmatched')
           .eq('tenant_id', tid ?? '00000000-0000-0000-0000-000000000000');
-        setUnmatchedCount(count || 0);
+        // Unmatched = SMS + Bank.
+        const { data: bank } = await supabase.rpc('list_unmatched_bank_receipts', { p_limit: 1 });
+        setUnmatchedCount((count || 0) + parseBankUnmatched(bank).total);
       }
 
       if (isPartner) {
