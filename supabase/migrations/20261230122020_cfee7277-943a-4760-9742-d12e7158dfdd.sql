@@ -1,0 +1,2 @@
+DROP POLICY iftin_bank_inbox_tenant_unmatched_read ON public.iftin_bank_inbox;
+ALTER POLICY iftin_bank_inbox_super_read ON public.iftin_bank_inbox USING ((SELECT public.is_super_admin()) OR (state='unmatched' AND tenant_id=(SELECT public.effective_tenant_id()) AND ids_security.staff_has_grants(tenant_id,ARRAY['view_transactions']::text[])));
