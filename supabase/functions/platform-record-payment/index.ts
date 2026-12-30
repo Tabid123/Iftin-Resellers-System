@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
 
     const { error: updateError } = await admin
       .from('tenants')
-      .update({ current_period_end: period_end.toISOString(), status: 'active' })
+      .update({ current_period_end: period_end.toISOString(), status: 'active', trial_ends_at: null })
       .eq('id', tenant_id)
     if (updateError) return json({ error: updateError.message }, 500)
 
