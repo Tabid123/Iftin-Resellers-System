@@ -17,6 +17,7 @@ import WaafiPayIntegrationSettings from '@/components/admin/WaafiPayIntegrationS
 import SomlinkIntegrationSettings from '@/components/admin/SomlinkIntegrationSettings'
 import AmtelIntegrationSettings from '@/components/admin/AmtelIntegrationSettings'
 import CachedImage from '@/components/CachedImage'
+import { billingPlanPatch, findBillingPlan, type BillingCycle } from '@/lib/billingPlan'
 
 
 const mogadishu = 'Africa/Mogadishu'
@@ -68,6 +69,7 @@ export default function ResellerDetailPage() {
   const [storeStage, setStoreStage] = useState<string | null>(null)
   const [tenant, setTenant] = useState<any>(null)
   const [plans, setPlans] = useState<any[]>([])
+  const [billingCycleDraft, setBillingCycleDraft] = useState<BillingCycle>('yearly')
   const [payments, setPayments] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [payForm, setPayForm] = useState({
@@ -303,6 +305,7 @@ export default function ResellerDetailPage() {
       setAccent((t as any).accent_color ?? '')
       setSupportPhone(t.support_phone ?? '')
       setLogoUrl(t.logo_url ?? null)
+      setBillingCycleDraft(t.billing_cycle === 'monthly' ? 'monthly' : 'yearly')
       setPeriodEnd(toDateInput(t.current_period_end))
       setTrialEnds(toDateInput((t as any).trial_ends_at))
       setFirstYearPrice((t as any).first_year_price != null ? String((t as any).first_year_price) : '50')
@@ -322,6 +325,21 @@ export default function ResellerDetailPage() {
     toast({ title: 'La cusboonaysiiyay' })
     load()
     return true
+  }
+
+  const saveBillingPlan = async () => {
+    try {
+      const patch = billingPlanPatch(plans, billingCycleDraft)
+      if (tenant.billing_cycle === patch.billing_cycle && tenant.plan_id === patch.plan_id &&
+          tenant.monthly_price === patch.monthly_price) return
+      const next = billingCycleDraft === 'monthly' ? 'Monthly — $15/bishii' : 'Yearly'
+      if (!window.confirm('Ma hubtaa inaad u beddelayso ' + next + '? Muddada iyo taariikhda lacag-bixinta lama beddelayo.')) return
+      if (await update(patch)) {
+        setPayForm(f => ({ ...f, amount: patch.monthly_price ?? 0, period_days: patch.billing_cycle === 'monthly' ? 30 : 365 }))
+      }
+    } catch (e: any) {
+      toast({ title: 'Khalad', description: e.message, variant: 'destructive' })
+    }
   }
 
   const suspendWithReason = async () => {
@@ -358,6 +376,7 @@ export default function ResellerDetailPage() {
   }
 
   const giveTrial3 = async () => {
+    if (!window.confirm('Sii 3 maalmood oo trial ah? Muddada subscription-ka hadda jirta waa la beddeli doonaa.')) return
     const end = new Date()
     end.setDate(end.getDate() + 3)
     await update({
@@ -414,6 +433,9 @@ export default function ResellerDetailPage() {
   const period = periodSummary(tenant, now)
   const effectiveTenantStatus = period.status
   const monthly = tenant.billing_cycle === 'monthly'
+  const draftPlan = findBillingPlan(plans, billingCycleDraft)
+  const samePlan = tenant.billing_cycle === billingCycleDraft && tenant.plan_id === draftPlan?.id &&
+    (billingCycleDraft === 'monthly' ? Number(tenant.monthly_price) === 15 : tenant.monthly_price == null)
   const price = monthly ? tenant.monthly_price : tenant.renewal_yearly_price
   const latest = payments.find(p => p.paid_at)
   const storeLabels: Record<string, string> = {
@@ -421,7 +443,7 @@ export default function ResellerDetailPage() {
     submitted: '$50 · Apple loo gudbiyay', published: '$50 · La daabacay',
   }
   const details: string[][] = [
-    ['Qorshaha', tenant.status === 'trial' ? 'Tijaabo' : monthly ? 'Bille' : 'Sannadle'],
+    ['Qorshaha', monthly ? 'Bille' : 'Sannadle'],
     [monthly ? 'Qiimaha bishii' : 'Cusboonaysiinta sannadka', price == null ? 'Lama cayimin' : '$' + Number(price)],
     ['Lacagtii ugu dambaysay ee rukumashada', latest ? '$' + latest.amount + ' · ' + localDate(latest.paid_at) : 'Xog lama hayo'],
     ['Taariikhda la sameeyay', localDate(tenant.created_at)],
@@ -588,6 +610,28 @@ export default function ResellerDetailPage() {
           <LinkRow label="Email (owner)" value={ownerEmail ?? 'Lama helin'} />
           <LinkRow label="Admin dashboard link" value={adminUrl} />
           <LinkRow label="Link-ga macaamiisha (public)" value={publicUrl} />
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl border-slate-200 bg-white shadow-sm">
+        <CardHeader><CardTitle className="text-base">Qorshaha Subscription-ka</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <Label htmlFor="billing-plan">Plan</Label>
+              <select id="billing-plan" className="mt-1 h-10 w-full rounded-md border bg-background px-3"
+                value={billingCycleDraft} disabled={saving}
+                onChange={e => setBillingCycleDraft(e.target.value === 'monthly' ? 'monthly' : 'yearly')}>
+                <option value="monthly">Monthly — $15 / bishii</option>
+                <option value="yearly">Yearly — heshiiska sannadlaha</option>
+              </select>
+            </div>
+            <Button size="sm" onClick={saveBillingPlan} disabled={saving || !draftPlan || samePlan}>
+              {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Keydi qorshaha
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Qorshaha oo keliya ayaa la beddelayaa. Waqtiga xiritaanka, trial-ka iyo taariikhda lacag-bixinta sidii hore ayay ahaanayaan.</p>
         </CardContent>
       </Card>
 
