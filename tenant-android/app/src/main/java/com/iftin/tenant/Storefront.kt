@@ -48,6 +48,8 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Close
@@ -116,23 +118,41 @@ import java.util.Locale
 internal object AppUi {
     var lang by mutableStateOf("en")
     var dark by mutableStateOf(false)
+    // Design scope: Classic has no voice/dark/Arabic; Xirmo keeps all three.
+    var classic by mutableStateOf(false)
     var tenantColor by mutableStateOf<Color?>(null)
     private var loaded = false
     fun load(context: android.content.Context) {
         if (loaded) return; loaded = true
         val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-        lang = (prefs.getString("lang_v2", "en") ?: "en").takeIf { it == "so" } ?: "en" // Arabic removed: stored "ar" falls back to English
-        dark = false // Dark mode removed (Saabir): always light, stored preference ignored
+        lang = (prefs.getString("lang_v2", "en") ?: "en").takeIf { it in setOf("en", "so", "ar") } ?: "en"
+        dark = prefs.getString("dark_v2", "light") == "dark" // Xirmo: first install LIGHT, dark only after toggle
+    }
+    // Called once the tenant design is known. Classic forces light + EN/SO
+    // and silences voice without erasing the user's Xirmo preferences.
+    fun applyDesign(context: android.content.Context, classicDesign: Boolean) {
+        load(context)
+        classic = classicDesign
+        val prefs = context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
+        if (classicDesign) {
+            if (lang == "ar") lang = "en"
+            dark = false
+            NativeVoicePrompts.stop()
+        } else {
+            lang = (prefs.getString("lang_v2", "en") ?: "en").takeIf { it in setOf("en", "so", "ar") } ?: "en"
+            dark = prefs.getString("dark_v2", "light") == "dark"
+        }
     }
     fun setLang(context: android.content.Context, value: String) {
-        lang = value
+        lang = if (classic && value == "ar") "en" else value
         context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-            .edit().putString("lang_v2", value).apply()
+            .edit().putString("lang_v2", lang).apply()
     }
     fun setDark(context: android.content.Context, value: Boolean) {
-        dark = false // Dark mode removed entirely
+        if (classic) { dark = false; return } // Classic: no dark mode, keep Xirmo pref
+        dark = value
         context.getSharedPreferences("app-ui", android.content.Context.MODE_PRIVATE)
-            .edit().putString("dark_v2", "light").apply()
+            .edit().putString("dark_v2", if (value) "dark" else "light").apply()
     }
 }
 
@@ -171,6 +191,7 @@ internal fun paymentLogoUrl(method: JSONObject?): String {
 
 internal fun tr(source: String): String = when (AppUi.lang) {
     "so" -> source
+    "ar" -> if (AppUi.classic) EnStrings[source] ?: source else ArStrings[source] ?: EnStrings[source] ?: source
     else -> EnStrings[source] ?: source
 }
 
@@ -207,7 +228,8 @@ internal fun AppUiRoot(systemBarColor: Color? = null, content: @Composable () ->
         CompositionLocalProvider(
             LocalTenantSystemBar provides inheritedBar,
             androidx.compose.ui.platform.LocalLayoutDirection provides
-                androidx.compose.ui.unit.LayoutDirection.Ltr
+                if (AppUi.lang == "ar" && !AppUi.classic) androidx.compose.ui.unit.LayoutDirection.Rtl
+                else androidx.compose.ui.unit.LayoutDirection.Ltr
         ) { content() }
     }
 }
@@ -215,10 +237,11 @@ internal fun AppUiRoot(systemBarColor: Color? = null, content: @Composable () ->
 // Language popup (flag + name + check) + dark toggle. Login shows the two
 // 44dp buttons top-right (mockup v4); Dejinta reuses the same popup.
 @Composable
-internal fun LanguageDarkButtons(primary: Color) {
+internal fun LanguageDarkButtons(primary: Color, classic: Boolean = AppUi.classic) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    val langs = listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali")
+    val langs = if (classic) listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali")
+        else listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             IconButton(onClick = { open = true },
@@ -237,6 +260,12 @@ internal fun LanguageDarkButtons(primary: Color) {
                 }
             }
         }
+        if (!classic) IconButton(onClick = { AppUi.setDark(context, !AppUi.dark) },
+            modifier = Modifier.size(44.dp).background(P.tint, RoundedCornerShape(14.dp))
+                .border(1.dp, P.border, RoundedCornerShape(14.dp))) {
+            Icon(if (AppUi.dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                tr("Muuqaalka"), tint = P.ink, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -244,7 +273,8 @@ internal fun LanguageDarkButtons(primary: Color) {
 internal fun AppUiControls(primary: Color, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali")
+        Text((if (AppUi.classic) listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali")
+            else listOf("en" to "🇬🇧 English", "so" to "🇸🇴 Soomaali", "ar" to "🇸🇦 العربية"))
             .firstOrNull { it.first == AppUi.lang }?.second.orEmpty(),
             color = P.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         LanguageDarkButtons(primary)
@@ -691,7 +721,10 @@ internal val ArStrings = mapOf(
 
 @Composable
 internal fun Storefront(catalog: JSONObject, providerId: String?, selectProvider: (String?) -> Unit, loadNotifications: (String) -> org.json.JSONArray, loadPayments: (JSONObject) -> org.json.JSONArray, signedInPhone: String, loadSupportContacts: (String) -> JSONObject, catalogRevision: Int = 0) {
-    val classicBar = if (usesClassicStorefront(catalog))
+    val classicDesign = usesClassicStorefront(catalog)
+    val context = LocalContext.current
+    LaunchedEffect(classicDesign) { AppUi.applyDesign(context, classicDesign) }
+    val classicBar = if (classicDesign)
         themeColor(catalog.getJSONObject("tenant").optString("primary_color"), Color(0xFF344252)) else null
     AppUiRoot(systemBarColor = classicBar) { StorefrontInner(catalog, providerId, selectProvider, loadNotifications, loadPayments, signedInPhone, loadSupportContacts, catalogRevision) }
 }
@@ -773,6 +806,13 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     var profileSheet by remember { mutableStateOf(false) }
     val flags = catalog.optJSONObject("nativeFeatures")
     val classic = usesClassicStorefront(catalog)
+    var voiceMuted by remember { mutableStateOf(NativeVoicePrompts.isMuted(context)) }
+    fun toggleVoice() {
+        if (classic) return
+        voiceMuted = !voiceMuted
+        NativeVoicePrompts.setMuted(context, voiceMuted)
+        if (!voiceMuted) NativeVoicePrompts.replay(context)
+    }
     val offlineEnabled = flags?.optBoolean("offline_mode", true) ?: true
     val nativeConfig = catalog.optJSONObject("nativeConfig") ?: JSONObject()
     val isHargeisa = usesHargeisaMarket(tenant)
@@ -1041,6 +1081,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
         purchaseId = null
         offlinePurchaseId = null
         offline = true
+        if (!classic) NativeVoicePrompts.play(context, "offline")
         selectProvider(id)
         offlineSetup = false
     }
@@ -1063,6 +1104,7 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     LaunchedEffect(tenant.optString("id"), signedInPhone) {
         withContext(Dispatchers.IO) { preloadFeatures(preloadContext, tenant.optString("id"), signedInPhone) }
     }
+    LaunchedEffect(featureScreen) { if (featureScreen != null) NativeVoicePrompts.stop() }
     when (featureScreen) {
         "rewards" -> { RewardsScreen(tenant, primary, signedInPhone, { featureScreen = null }) { openSupport(true) }; return }
         "shop" -> { ShopScreen(tenant, primary, { featureScreen = null }) { supportSheet = true }; return }
@@ -1071,6 +1113,18 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
     }
     val home = providerId == null && tab == 0 && !offline && !offlineSetup && purchase == null
     val grid = showPackages && purchase == null && tab == 0
+    // Xirmo voice prompts only; Classic stays silent.
+    LaunchedEffect(classic, home, providerId, categoryId, grid, purchase?.optString("id"), offline, featureScreen) {
+        if (classic || featureScreen != null) { NativeVoicePrompts.stop(); return@LaunchedEffect }
+        when {
+            offline -> Unit // offline voice already played by openSavedOffline
+            purchase != null -> NativeVoicePrompts.play(context, "payment-method")
+            grid -> NativeVoicePrompts.play(context,
+                if (providerName.contains("hormuud", true)) "packages-hormuud" else "packages")
+            providerId != null && tab == 0 -> NativeVoicePrompts.play(context, "categories")
+            home -> NativeVoicePrompts.play(context, "provider-selection")
+        }
+    }
     val screenStates = rememberSaveableStateHolder()
     val screenKey = listOf(providerId, categoryId, offline, tab, purchase != null).joinToString("|")
     if (offlinePurchase != null && offlineEnabled) {
@@ -1166,6 +1220,14 @@ private fun StorefrontInner(catalog: JSONObject, providerId: String?, selectProv
                     Text(name, color = if (AppUi.dark) Color(0xFF8FB8FF) else Color(0xFF1E3A8A),
                         fontSize = nameSize.sp, maxLines = 1, softWrap = false,
                         overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                IconButton(onClick = ::toggleVoice, modifier = Modifier.size(44.dp)
+                    .background(if (AppUi.dark) Color(0xFF16324F) else Color(0xFFE3F0FF), RoundedCornerShape(14.dp))) {
+                    Icon(if (voiceMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
+                        if (voiceMuted) tr("Codka shid") else tr("Codka demi"),
+                        tint = if (AppUi.dark) Color(0xFF7FB3FF) else Color(0xFF2563EB),
+                        modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -1828,6 +1890,17 @@ private fun PurchasePreview(catalog: JSONObject, pack: JSONObject, providerId: S
         val configuredReceiverRules = catalog.optJSONObject("nativeConfig")?.optJSONArray("receiver_prefixes") != null
         var receiver by rememberSaveable(methodId, providerId) { mutableStateOf(if (offline) offlineNumber(context, tenant.getString("id"), "receiver") else if (isHargeisa) allowedReceiverPrefixes.firstOrNull().orEmpty() else "") }
         var review by rememberSaveable(methodId, offline) { mutableStateOf(offline) }
+        val voiceContext = LocalContext.current
+        LaunchedEffect(review, methodId, classic) {
+            if (classic) return@LaunchedEffect // Classic: no voice
+            if (review) NativeVoicePrompts.play(voiceContext, "confirmation")
+            else NativeVoicePrompts.playSequence(voiceContext, listOf("payer-number",
+                NativeVoicePrompts.receiverKind(
+                    catalogProviders.firstOrNull { it.optString("id") == providerId }
+                        ?.optString("provider_name").orEmpty(),
+                    pack.optString("category_name"), pack.optString("package_name").ifBlank { pack.optString("name") },
+                    pack.optString("connection_type_label"))))
+        }
         val isAdsl = pack.optString("connection_type_label").contains("ADSL", ignoreCase = true)
         val senderPrefixes = if (selected.optBoolean("is_waafipay")) emptyList() else paymentSenderPrefixes(selected)
         val senderPrefix = senderPrefixes.firstOrNull().orEmpty()
@@ -3123,13 +3196,15 @@ private fun TenantSettings(tenant: JSONObject, primary: Color, signedInPhone: St
             SettingsPrefToggle(Icons.Outlined.ReceiptLong, tr("Dalabyada"), tr("La soco dalabkaaga"), primary, tenantId, "pref_orders", true, scale)
             SettingsDivider()
             SettingsPrefToggle(Icons.Outlined.Campaign, tr("Dalacsiinta"), tr("Qiimo-dhimis iyo xirmooyin cusub"), Color(0xFF6840AC), tenantId, "pref_offers", true, scale)
+            SettingsDivider()
+            SettingsPrefToggle(Icons.Outlined.VolumeUp, tr("Codka"), tr("Codka ogeysiisyada"), Color(0xFF996009), tenantId, "pref_sound", false, scale)
         } } }
         item(key = "look") { Column { SettingsGroupTitle(tr("Muuqaalka"), scale)
         SettingsBlock {
             SettingsToggle(Icons.Outlined.TextFields, tr("Qoraal weyn"), tr("Ogeysiisyada iyo dejinta"), Color(0xFF236BAC), bigText, scale, onBigTextChange)
             SettingsDivider()
             Column(Modifier.padding(vertical = 10.dp)) {
-                Text(tr("Luqadda"), fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = P.ink)
+                Text(tr("Luqadda") + " · " + tr("Dark Mode"), fontWeight = FontWeight.SemiBold, fontSize = (14 * scale).sp, color = P.ink)
                 AppUiControls(primary)
             }
         } } }
