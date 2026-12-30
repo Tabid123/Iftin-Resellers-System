@@ -1,0 +1,3 @@
+ALTER FUNCTION public.list_unmatched_bank_receipts(timestamptz,integer,integer,boolean) SECURITY INVOKER;
+GRANT SELECT(id,account_no,tran_no,received_at,parsed_sender_phone,parsed_receiver_phone,payload,delivery_note,narration_issue,state,tenant_id) ON public.iftin_bank_inbox TO authenticated;
+CREATE POLICY iftin_bank_inbox_tenant_unmatched_read ON public.iftin_bank_inbox FOR SELECT TO authenticated USING (state='unmatched' AND tenant_id=public.effective_tenant_id() AND ids_security.staff_has_grants(tenant_id,ARRAY['view_transactions']::text[]));
