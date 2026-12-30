@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
     }
 
     const trial = is_trial === true
-    const billingCycle = trial ? 'yearly' : billing_cycle
+    const billingCycle = billing_cycle // Trial is an access status, not a commercial plan.
     if (!['monthly', 'yearly'].includes(billingCycle)) {
       return json({ error: 'Billing cycle must be monthly or yearly' }, 400)
     }

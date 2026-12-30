@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { toast } from '@/hooks/use-toast'
 import { Loader2 } from 'lucide-react'
+import { findBillingPlan } from '@/lib/billingPlan'
 
 export default function ResellerNewPage() {
   const navigate = useNavigate()
@@ -42,8 +43,7 @@ export default function ResellerNewPage() {
       .eq('is_active', true).then(({ data }) => {
         const list = data ?? []
         setPlans(list)
-        const yearly = list.find(p => p.name === 'Yearly')
-        if (yearly) setForm(f => ({ ...f, plan_id: yearly.id }))
+        setForm(f => ({ ...f, plan_id: findBillingPlan(list, f.billing_cycle)?.id ?? '' }))
       })
     const tenantsQuery = (supabase.from('tenants') as any).select('id, name, slug, market').order('name')
     tenantsQuery.then(({ data }: { data: { id: string; name: string; slug: string; market?: string }[] | null }) => {
@@ -72,9 +72,9 @@ export default function ResellerNewPage() {
         }
       }
 
-      const selectedPlan = plans.find(p => p.id === form.plan_id)
-      const expectedPlan = form.is_trial || form.billing_cycle === 'yearly' ? 'Yearly' : 'Monthly $15'
-      if (!selectedPlan || selectedPlan.name !== expectedPlan) {
+      const selectedPlan = findBillingPlan(plans, form.billing_cycle)
+      const expectedPlan = form.billing_cycle === 'yearly' ? 'Yearly' : 'Monthly $15'
+      if (!selectedPlan || selectedPlan.id !== form.plan_id) {
         throw new Error('Plan-ka ' + expectedPlan + ' lama helin. Dib u fur bogga.')
       }
       const { data, error } = await supabase.functions.invoke('platform-create-tenant', {
@@ -205,38 +205,30 @@ export default function ResellerNewPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <Label>Plan</Label>
-                <div className="flex h-10 items-center rounded-md border bg-slate-50 px-3 text-sm font-semibold">
-                  {form.is_trial ? 'Trial — 3 maalmood' : form.billing_cycle === 'monthly' ? 'Monthly — $15 / bishii' : 'Yearly — $50 sanadka koowaad'}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">Qalabka iyo dalabyada xad ma laha.</p>
-              </div>
-
-              <div>
-                <Label>Nooca lacag-bixinta</Label>
-                <select
-                  className="w-full h-10 rounded-md border bg-background px-3"
-                  value={form.is_trial ? 'trial' : form.billing_cycle}
+                <Label htmlFor="create-billing-plan">Plan</Label>
+                <select id="create-billing-plan" className="w-full h-10 rounded-md border bg-background px-3"
+                  value={form.billing_cycle}
                   onChange={e => {
-                    const trial = e.target.value === 'trial'
-                    const monthly = e.target.value === 'monthly'
-                    const nextPlan = plans.find(p => p.name === (monthly ? 'Monthly $15' : 'Yearly'))
-                    setForm({
-                      ...form,
-                      is_trial: trial,
-                      billing_cycle: monthly ? 'monthly' : 'yearly',
-                      plan_id: nextPlan?.id ?? form.plan_id,
-                      period_days: trial ? 3 : monthly ? 30 : 365,
-                    })
-                  }}
-                >
+                    const cycle = e.target.value === 'monthly' ? 'monthly' : 'yearly'
+                    const nextPlan = findBillingPlan(plans, cycle)
+                    setForm(f => ({ ...f, billing_cycle: cycle, plan_id: nextPlan?.id ?? '',
+                      period_days: f.is_trial ? 3 : cycle === 'monthly' ? 30 : 365 }))
+                  }}>
                   <option value="yearly">Yearly — $50 sanadka koowaad</option>
                   <option value="monthly">Monthly — $15 / bishii</option>
-                  <option value="trial">Trial — 3 maalmood</option>
                 </select>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Monthly: bil kalandar ah. Yearly: hal sano. Trial: 3 maalmood.
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">Qalabka iyo dalabyada xad ma laha.</p>
+              </div>
+              <div>
+                <Label>Nooca bilowga</Label>
+                <label className="flex h-10 items-center gap-2 rounded-md border px-3 text-sm">
+                  <input type="checkbox" checked={form.is_trial} onChange={e => {
+                    const is_trial = e.target.checked
+                    setForm(f => ({ ...f, is_trial, period_days: is_trial ? 3 : f.billing_cycle === 'monthly' ? 30 : 365 }))
+                  }} />
+                  3-day trial (bilaash)
+                </label>
+                <p className="mt-1 text-xs text-muted-foreground">Trial-ku ma beddelayo plan-ka aad dooratay.</p>
               </div>
             </div>
 
@@ -278,7 +270,7 @@ export default function ResellerNewPage() {
               </div>
             ) : (
               <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                {form.is_trial ? 'Trial reseller — 3 maalmood bilaash ah.' : 'Monthly reseller — $15 bishii, wuxuu dhacayaa bisha xigta. Renewal-ku waa $15.'}
+                {form.is_trial ? 'Trial reseller — 3 maalmood bilaash ah; plan-ka la doortay wuu sii jiraa.' : 'Monthly reseller — $15 bishii, wuxuu dhacayaa bisha xigta. Renewal-ku waa $15.'}
               </div>
             )}
             {market === 'muqdisho' && (
