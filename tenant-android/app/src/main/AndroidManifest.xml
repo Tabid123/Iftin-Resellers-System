@@ -7,6 +7,7 @@
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_tenant_notification" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/tenant_notification_color" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="tenant_service_updates" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.invoices" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/invoice_paths" />

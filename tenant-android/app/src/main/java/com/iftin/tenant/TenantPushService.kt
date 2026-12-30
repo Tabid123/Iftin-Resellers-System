@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -31,8 +32,17 @@ class TenantPushService : FirebaseMessagingService() {
         }
         val action = PendingIntent.getActivity(this, id, open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Large icon (full-color tenant logo) and accent color are generated per
+        // tenant at build time; look them up by name so stub/CI resource sets
+        // without them still compile and simply skip them.
+        val largeIconId = resources.getIdentifier("tenant_notification_large", "drawable", packageName)
+        val colorId = resources.getIdentifier("tenant_notification_color", "color", packageName)
         val notification = NotificationCompat.Builder(this, TENANT_PUSH_CHANNEL)
             .setSmallIcon(R.drawable.ic_tenant_notification)
+            .apply {
+                if (largeIconId != 0) setLargeIcon(BitmapFactory.decodeResource(resources, largeIconId))
+                if (colorId != 0) setColor(ContextCompat.getColor(this@TenantPushService, colorId))
+            }
             .setContentTitle(title.take(100))
             .setContentText(body.take(500))
             .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(500)))

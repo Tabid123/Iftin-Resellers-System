@@ -340,3 +340,19 @@ test('Xirmo header bold, dark provider logos stripped, sheet raised',()=>{
  assert.match(src,/Modifier\.padding\(bottom = 18\.dp\)/);
  assert.match(src,/padding\(bottom = if \(review \|\| classicDialog\) 16\.dp else 34\.dp\)/);
 });
+
+test('notification icon is tenant logo mask, never a solid square',()=>{
+ const prep=read('tenant-android/prepare-pilot-assets.mjs').toString();
+ // Trim transparent canvas padding before sampling the logo background corner.
+ assert.match(prep,/tenant-notification-source\.png[\s\S]{0,200}'-trim', '\+repage'/);
+ assert.match(prep,/coverage < 0\.025 \|\| coverage > 0\.8/);
+ assert.match(prep,/'-alpha', 'copy'/);
+ assert.match(prep,/tenant_notification_large\.png/);
+ assert.match(prep,/tenant_notification_color/);
+ const manifest=read('tenant-android/app/src/main/AndroidManifest.xml').toString();
+ assert.match(manifest,/default_notification_icon" android:resource="@drawable\/ic_tenant_notification"/);
+ const push=read('tenant-android/app/src/main/java/com/iftin/tenant/TenantPushService.kt').toString();
+ assert.match(push,/setSmallIcon\(R\.drawable\.ic_tenant_notification\)/);
+ assert.match(push,/getIdentifier\("tenant_notification_large", "drawable", packageName\)/);
+ assert.match(push,/getIdentifier\("tenant_notification_color", "color", packageName\)/);
+});
