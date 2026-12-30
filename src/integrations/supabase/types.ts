@@ -1832,6 +1832,92 @@ export type Database = {
         }
         Relationships: []
       }
+      native_telemetry_events: {
+        Row: {
+          android_sdk: number | null
+          app_version: string | null
+          crash_class: string | null
+          created_at: string
+          event: string
+          id: number
+          jank_frames: number | null
+          startup_ms: number | null
+          tenant_slug: string
+          total_frames: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          android_sdk?: number | null
+          app_version?: string | null
+          crash_class?: string | null
+          created_at?: string
+          event: string
+          id?: never
+          jank_frames?: number | null
+          startup_ms?: number | null
+          tenant_slug?: string
+          total_frames?: number | null
+        }
+        Update: {
+          android_sdk?: number | null
+          app_version?: string | null
+          crash_class?: string | null
+          created_at?: string
+          event?: string
+          id?: never
+          jank_frames?: number | null
+          startup_ms?: number | null
+          tenant_slug?: string
+          total_frames?: number | null
+        }
+        Relationships: []
+      }
+      notification_send_log: {
+        Row: {
+          channel: string
+          created_at: string
+          id: string
+          is_super_admin: boolean
+          notification_id: string | null
+          sender_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel: string
+          created_at?: string
+          id?: string
+          is_super_admin?: boolean
+          notification_id?: string | null
+          sender_id: string
+          tenant_id: string
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          id?: string
+          is_super_admin?: boolean
+          notification_id?: string | null
+          sender_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_send_log_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: false
+            referencedRelation: "notifications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_send_log_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           created_at: string
@@ -3021,9 +3107,10 @@ export type Database = {
           tx_id: string | null
           tx_type: string | null
           zaad_shilling_candidate: Json | null
+          sync_amtel_sim_balance: undefined | null
           sync_kaafiye_sim_balance: undefined | null
         }
-        ComputedFields: "sync_kaafiye_sim_balance"
+        ComputedFields: "sync_amtel_sim_balance" | "sync_kaafiye_sim_balance"
         Insert: {
           amount?: number | null
           counterpart_phone?: string | null
@@ -3269,6 +3356,39 @@ export type Database = {
             foreignKeyName: "tenant_native_app_features_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tenant_notification_limits: {
+        Row: {
+          cooldown_hours: number
+          daily_limit: number
+          tenant_id: string
+          updated_at: string
+          weekly_limit: number
+        }
+        ComputedFields: never
+        Insert: {
+          cooldown_hours?: number
+          daily_limit?: number
+          tenant_id: string
+          updated_at?: string
+          weekly_limit?: number
+        }
+        Update: {
+          cooldown_hours?: number
+          daily_limit?: number
+          tenant_id?: string
+          updated_at?: string
+          weekly_limit?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_notification_limits_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
             referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
@@ -3588,6 +3708,7 @@ export type Database = {
           plan_id: string | null
           primary_color: string | null
           renewal_yearly_price: number | null
+          show_iftin_banner: boolean
           slug: string
           status: string
           support_phone: string | null
@@ -3623,6 +3744,7 @@ export type Database = {
           plan_id?: string | null
           primary_color?: string | null
           renewal_yearly_price?: number | null
+          show_iftin_banner?: boolean
           slug: string
           status?: string
           support_phone?: string | null
@@ -3657,6 +3779,7 @@ export type Database = {
           plan_id?: string | null
           primary_color?: string | null
           renewal_yearly_price?: number | null
+          show_iftin_banner?: boolean
           slug?: string
           status?: string
           support_phone?: string | null
@@ -4114,6 +4237,10 @@ export type Database = {
         Args: { p_target_type?: string }
         Returns: number
       }
+      can_manage_tenant_notifications: {
+        Args: { p_tenant_id: string }
+        Returns: boolean
+      }
       claim_discovery_selection: {
         Args: { p_device_id: string }
         Returns: Json
@@ -4130,6 +4257,15 @@ export type Database = {
         Returns: Json
       }
       claim_next_discovery: { Args: { p_device_id: string }; Returns: Json }
+      claim_notification_send: {
+        Args: {
+          p_channel: string
+          p_is_super_admin: boolean
+          p_sender_id: string
+          p_tenant_id: string
+        }
+        Returns: Json
+      }
       complete_discovery: {
         Args: {
           p_device_id: string
@@ -4412,6 +4548,7 @@ export type Database = {
           id: string
         }[]
       }
+      get_notification_quota: { Args: { p_tenant_id: string }; Returns: Json }
       get_package_discovery:
         | { Args: { p_id: string }; Returns: Json }
         | { Args: { p_id: string; p_tenant_id: string }; Returns: Json }
@@ -4602,6 +4739,9 @@ export type Database = {
         Args: { p_narration: string }
         Returns: Json
       }
+      iftin_banner_is_enabled:
+        | { Args: Record<PropertyKey, never>; Returns: boolean }
+        | { Args: { p_tenant_id: string }; Returns: boolean }
       is_212_discovery_root: {
         Args: { p_package_id: string; p_tenant_id: string }
         Returns: boolean
@@ -4628,6 +4768,14 @@ export type Database = {
       mark_delivery_dispatched: {
         Args: { p_device_id: string; p_queue_id: string }
         Returns: boolean
+      }
+      notification_quota_status: {
+        Args: { p_tenant_id: string }
+        Returns: Json
+      }
+      parse_kaafiye_extra_shilling: {
+        Args: { p_body: string; p_sender: string; p_slot: number }
+        Returns: Json
       }
       platform_attach_new_owner: {
         Args: { p_email: string; p_tenant_id: string; p_user_id: string }
@@ -4873,6 +5021,15 @@ export type Database = {
           p_sim: number
         }
         Returns: string
+      }
+      sync_amtel_sim_balance: {
+        Args: {
+          s: Omit<
+            Database["public"]["Tables"]["sms_logs"]["Row"],
+            Database["public"]["Tables"]["sms_logs"]["ComputedFields"]
+          >
+        }
+        Returns: undefined
       }
       sync_kaafiye_sim_balance: {
         Args: {
