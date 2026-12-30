@@ -80,7 +80,7 @@ serve(async (req) => {
   if (action === 'send' && (!title || !message)) return json({ error: 'title_and_message_required' }, 400);
 
   const [{ data: tenant }, { data: membership }, { data: role }] = await Promise.all([
-    admin.from('tenants').select('id, owner_user_id, status, logo_url').eq('id', tenantId).maybeSingle(),
+    admin.from('tenants').select('id, owner_user_id, status, logo_url, primary_color').eq('id', tenantId).maybeSingle(),
     admin.from('tenant_members').select('id, role').eq('tenant_id', tenantId).eq('user_id', user.id).maybeSingle(),
     admin.from('user_roles').select('role').eq('user_id', user.id).eq('role', 'super_admin').maybeSingle(),
   ]);
@@ -159,7 +159,8 @@ serve(async (req) => {
         topic: 'public_announcements_' + tenantId.toLowerCase(),
         notification: { title, body: message },
         data: { kind: 'public_announcement', tenant_id: tenantId.toLowerCase(), notification_id: notification.id, path: '/notifications' },
-        android: { notification: { channel_id: 'tenant_service_updates', icon: 'ic_tenant_notification' } },
+        android: { notification: { channel_id: 'tenant_service_updates', icon: 'ic_tenant_notification',
+          ...(/^#[0-9a-f]{6}$/i.test(String(tenant.primary_color || '')) ? { color: String(tenant.primary_color) } : {}) } },
       }, false);
       return json({ success: true, notification, push_configured: true, push_sent: true,
         push_scope: 'fcm_public_tenant', push_accepted: true, recipients: null, quota });

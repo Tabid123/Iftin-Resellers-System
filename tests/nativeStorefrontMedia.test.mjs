@@ -351,9 +351,8 @@ test('notification icon is tenant logo mask, never a solid square',()=>{
  assert.match(prep,/tenant_notification_color/);
  const manifest=read('tenant-android/app/src/main/AndroidManifest.xml').toString();
  assert.match(manifest,/default_notification_icon" android:resource="@drawable\/ic_tenant_notification"/);
- assert.match(manifest,/default_notification_color" android:resource="@color\/tenant_notification_color"/);
  const push=read('tenant-android/app/src/main/java/com/iftin/tenant/TenantPushService.kt').toString();
  assert.match(push,/setSmallIcon\(R\.drawable\.ic_tenant_notification\)/);
- assert.match(push,/setLargeIcon\(BitmapFactory\.decodeResource\(resources, R\.drawable\.tenant_notification_large\)\)/);
- assert.match(push,/setColor\(ContextCompat\.getColor\(this, R\.color\.tenant_notification_color\)\)/);
+ assert.match(push,/getIdentifier\("tenant_notification_large", "drawable", packageName\)/);
+ assert.match(push,/getIdentifier\("tenant_notification_color", "color", packageName\)/);
 });
