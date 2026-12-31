@@ -1156,6 +1156,63 @@ export const BannersCustomView = ({ isSo }: { isSo: boolean }) => {
 };
 
 // ========== PAYMENT SETTINGS (with Edit) ==========
+function PaymentOrder({ rows, isSo, reload }: { rows: any[]; isSo: boolean; reload: () => Promise<void> }) {
+  const [ids, setIds] = useState<string[]>(() => rows.map(row => row.id));
+  const [saving, setSaving] = useState(false);
+  const first = ids.find(id => rows.some(row => row.id === id && row.is_active !== false));
+  const move = (from: number, to: number) => {
+    if (saving || from < 0 || to < 0 || to >= ids.length || from === to) return;
+    const next = [...ids];
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    setIds(next);
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      const { error } = await (supabase as any).rpc('save_payment_order', { p_ids: ids });
+      if (error) throw error;
+      toast.success(isSo ? 'Kala horraynta waa la kaydiyey' : 'Payment order saved');
+      await reload();
+    } catch {
+      toast.error(isSo ? 'Kaydintu way fashilantay. Cusboonaysii bogga.' : 'Save failed. Refresh the page.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <details className="rounded-xl border bg-white dark:bg-gray-800 p-3 text-sm">
+      <summary className="font-semibold cursor-pointer">{isSo ? 'Kala hormari hababka lacag-bixinta' : 'Reorder payment methods'}</summary>
+      <p className="my-2 text-xs text-gray-500">{isSo ? 'Jiid ama isticmaal fallaadhaha. Habka ugu horreeya ee shaqaynaya ayaa la sii dooranayaa.' : 'Drag or use arrows. The first active method is preselected.'}</p>
+      {ids.map((id, i) => {
+        const row = rows.find(r => r.id === id);
+        return (
+          <div key={id} draggable={!saving} onDragStart={e => e.dataTransfer.setData('text/plain', id)}
+            onDragOver={e => e.preventDefault()} onDrop={e => {
+              e.preventDefault();
+              move(ids.indexOf(e.dataTransfer.getData('text/plain')), i);
+            }} className="flex items-center gap-2 border-t py-1 cursor-grab">
+            <span className="text-gray-500">{i + 1}</span>
+            <span className="flex-1 truncate">{row.provider_name}</span>
+            {row.is_active === false ? <small>{isSo ? 'Damsan' : 'Off'}</small> :
+              id === first && <small className="text-green-600">{isSo ? 'Doorashada hore' : 'Default'}</small>}
+            {[-1, 1].map(step => (
+              <button type="button" key={step} disabled={saving || !ids[i + step]}
+                aria-label={row.provider_name + ' ' + (step < 0 ? (isSo ? 'Kor' : 'Up') : (isSo ? 'Hoos' : 'Down'))}
+                className="h-10 w-10 rounded-lg border text-lg disabled:opacity-30" onClick={() => move(i, i + step)}>
+                {step < 0 ? '↑' : '↓'}
+              </button>
+            ))}
+          </div>
+        );
+      })}
+      <button type="button" disabled={saving || ids.every((id, i) => rows[i].id === id)} onClick={save}
+        className="mt-2 w-full rounded-lg bg-violet-600 py-2 font-semibold text-white disabled:opacity-40">
+        {saving ? '…' : isSo ? 'Kaydi kala horraynta' : 'Save order'}
+      </button>
+    </details>
+  );
+}
+
 export const PaymentSettingsCustomView = ({ isSo }: { isSo: boolean }) => {
   const [providers, setProviders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1165,7 +1222,7 @@ export const PaymentSettingsCustomView = ({ isSo }: { isSo: boolean }) => {
   const [newPay, setNewPay] = useState({ provider_name: '', payment_number: '', commission_rate: '0', prefix_code: '', ussd_code_template: '', provider_logo: '', is_waafipay: false });
 
   const loadPaymentProviders = useCallback(async () => {
-    const { data } = await supabase.from('payment_providers_config').select('*').order('display_order');
+    const { data } = await supabase.from('payment_providers_config').select('*').order('checkout_order', { nullsFirst: false }).order('provider_name').order('id');
     setProviders(data || []);
     setLoading(false);
   }, []);
@@ -1240,6 +1297,7 @@ export const PaymentSettingsCustomView = ({ isSo }: { isSo: boolean }) => {
         { label: 'Total', value: providers.length, icon: CreditCard, color: 'bg-violet-500' },
         { label: 'Active', value: providers.filter(p => p.is_active).length, icon: CheckCircle, color: 'bg-green-500' },
       ]} />
+      {providers.length > 1 && <PaymentOrder key={providers.map(p => p.id).join()} rows={providers} isSo={isSo} reload={loadPaymentProviders} />}
       <button onClick={() => { setShowAdd(!showAdd); setEditingId(null); setNewPay({ provider_name: '', payment_number: '', commission_rate: '0', prefix_code: '', ussd_code_template: '', provider_logo: '', is_waafipay: false }); }}
         className="w-full py-2.5 bg-gradient-to-r from-violet-500 to-violet-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]">
         <Plus className="w-4 h-4" /> {isSo ? 'Payment Provider Cusub' : 'Add Payment Provider'}
